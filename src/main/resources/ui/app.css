@@ -1,0 +1,394 @@
+.root {
+    -fx-background-color: #121114;
+    -fx-font-family: "Segoe UI", sans-serif;
+}
+
+/* --- Gornja "lepljiva" traka: logo levo, izvoz/podesavanja desno --- */
+
+.top-bar {
+    -fx-background-color: #0c0c0f;
+    -fx-background-radius: 18;
+    -fx-border-color: rgba(255, 255, 255, 0.10);
+    -fx-border-width: 1.2;
+    -fx-border-radius: 18;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.45), 14, 0, 0, 4);
+}
+
+.topbar-button {
+    -fx-background-color: rgba(255, 255, 255, 0.06);
+    -fx-background-radius: 14;
+    -fx-border-color: rgba(255, 255, 255, 0.15);
+    -fx-border-width: 1;
+    -fx-border-radius: 14;
+    -fx-text-fill: #e5e5e5;
+    -fx-font-size: 12px;
+    -fx-padding: 7 14 7 14;
+    -fx-cursor: hand;
+}
+
+.topbar-button:hover {
+    -fx-background-color: rgba(255, 255, 255, 0.13);
+    -fx-border-color: rgba(255, 255, 255, 0.25);
+}
+
+/* --- Podesavanja (modalni popup) --- */
+
+.settings-panel {
+    -fx-background-color: #121114;
+    -fx-background-radius: 20;
+    -fx-border-color: rgba(255, 255, 255, 0.15);
+    -fx-border-width: 1.2;
+    -fx-border-radius: 20;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.6), 26, 0, 0, 8);
+}
+
+.settings-title {
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #ffffff;
+}
+
+.settings-check {
+    -fx-text-fill: #e5e5e5;
+    -fx-font-size: 13px;
+}
+
+.settings-check .box {
+    -fx-background-color: rgba(255, 255, 255, 0.06);
+    -fx-border-color: rgba(255, 255, 255, 0.3);
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+}
+
+.settings-check:selected .mark {
+    -fx-background-color: #e8a856;
+}
+
+.settings-label {
+    -fx-font-size: 12px;
+    -fx-text-fill: rgba(255, 255, 255, 0.6);
+}
+
+.settings-combo {
+    -fx-background-color: #1a1a1e;
+    -fx-background-radius: 10;
+    -fx-border-color: rgba(255, 255, 255, 0.18);
+    -fx-border-width: 1;
+    -fx-border-radius: 10;
+}
+
+.settings-combo .list-cell {
+    -fx-text-fill: #ffffff;
+    -fx-background-color: transparent;
+    -fx-padding: 6 10 6 10;
+}
+
+.settings-combo .arrow {
+    -fx-background-color: #cfcfcf;
+}
+
+.settings-combo .list-view {
+    -fx-background-color: #1a1a1e;
+    -fx-border-color: rgba(255, 255, 255, 0.18);
+}
+
+.settings-combo .list-cell:filled:hover {
+    -fx-background-color: rgba(255, 255, 255, 0.1);
+}
+
+/* --- Gornje kartice: dashed border, diagonalni gradijent, meki zaobljeni uglovi --- */
+
+.type-card {
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.55), 14, 0, 0, 4);
+    -fx-cursor: hand;
+}
+
+.card-shape {
+    -fx-stroke: rgba(255, 255, 255, 0.4);
+    -fx-stroke-width: 1.6;
+    -fx-stroke-dash-array: 7 6;
+}
+
+.card-fill-extract {
+    -fx-fill: linear-gradient(from 0% 0% to 100% 100%,
+            #182541 0%, #182541 38%,
+            #5a2a38 46%, #5a2a38 58%,
+            #1c3a29 66%, #1c3a29 100%);
+}
+
+.card-fill-form {
+    -fx-fill: linear-gradient(from 0% 0% to 100% 100%,
+            #182541 0%, #182541 42%,
+            #5a2a38 50%, #5a2a38 100%);
+}
+
+.cloud-icon {
+    -fx-font-size: 22px;
+    -fx-text-fill: rgba(255, 255, 255, 0.85);
+}
+
+.zone-title {
+    -fx-font-size: 15px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #ffffff;
+}
+
+.zone-subtitle {
+    -fx-font-size: 12px;
+    -fx-text-fill: rgba(230, 230, 230, 0.75);
+}
+
+.status-label {
+    -fx-font-size: 11px;
+    -fx-text-fill: rgba(255, 255, 255, 0.65);
+}
+
+.dot-legend {
+    -fx-font-size: 11px;
+    -fx-text-fill: #d0d0d0;
+}
+
+.dot-doc {
+    -fx-fill: #5b8def;
+}
+
+.dot-pdf {
+    -fx-fill: #e05a5a;
+}
+
+.dot-xls {
+    -fx-fill: #4caf7d;
+}
+
+/* --- Istorija ucitanih fajlova (levo od cet-a) --- */
+
+.history-title {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: rgba(255, 255, 255, 0.45);
+    -fx-padding: 0 0 4 2;
+}
+
+.history-empty {
+    -fx-font-size: 11px;
+    -fx-text-fill: rgba(255, 255, 255, 0.35);
+    -fx-font-style: italic;
+}
+
+.history-item {
+    -fx-background-color: rgba(255, 255, 255, 0.04);
+    -fx-background-radius: 12;
+    -fx-border-color: rgba(255, 255, 255, 0.08);
+    -fx-border-width: 1;
+    -fx-border-radius: 12;
+    -fx-padding: 8 10 8 10;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.3), 6, 0, 0, 1);
+    -fx-cursor: hand;
+}
+
+.history-item:hover {
+    -fx-background-color: rgba(255, 255, 255, 0.08);
+    -fx-border-color: rgba(255, 255, 255, 0.18);
+}
+
+.history-filename {
+    -fx-font-size: 12px;
+    -fx-text-fill: #ffffff;
+}
+
+.history-meta {
+    -fx-font-size: 10px;
+    -fx-text-fill: rgba(255, 255, 255, 0.5);
+}
+
+/* --- Cet oblast --- */
+
+.chat-scroll {
+    -fx-background-color: #0c0c0f;
+    -fx-background: #0c0c0f;
+    -fx-background-radius: 22;
+    -fx-border-color: rgba(255, 255, 255, 0.10);
+    -fx-border-width: 1.2;
+    -fx-border-radius: 22;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.45), 16, 0, 0, 4);
+}
+
+.chat-scroll > .viewport {
+    -fx-background-color: transparent;
+    -fx-background-radius: 22;
+}
+
+.chat-box {
+    -fx-background-color: transparent;
+    -fx-background-radius: 22;
+}
+
+.chat-name {
+    -fx-font-size: 12px;
+    -fx-font-style: italic;
+    -fx-font-weight: bold;
+    -fx-text-fill: #d98fce;
+}
+
+.chat-time {
+    -fx-font-size: 11px;
+    -fx-font-style: italic;
+    -fx-text-fill: #6b6b6b;
+}
+
+.chat-avatar {
+    -fx-fill: #1c1c1e;
+    -fx-stroke: rgba(255, 255, 255, 0.18);
+    -fx-stroke-width: 1;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.4), 6, 0, 0, 1);
+}
+
+.chat-avatar-label {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #ffffff;
+}
+
+.chat-bubble {
+    -fx-font-size: 14px;
+    -fx-background-radius: 18;
+    -fx-padding: 12 16 12 16;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.35), 8, 0, 0, 2);
+}
+
+/* --- Moderna, tanka crna scrollbar (bez strelica) --- */
+
+.chat-scroll .scroll-bar:vertical,
+.chat-scroll .scroll-bar:horizontal {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+}
+
+.chat-scroll .scroll-bar:vertical {
+    -fx-pref-width: 10;
+}
+
+.chat-scroll .scroll-bar:horizontal {
+    -fx-pref-height: 10;
+}
+
+.chat-scroll .scroll-bar .track,
+.chat-scroll .scroll-bar .track-background {
+    -fx-background-color: transparent;
+    -fx-background-radius: 8;
+    -fx-border-color: transparent;
+}
+
+.chat-scroll .scroll-bar .thumb {
+    -fx-background-color: #2c2c2e;
+    -fx-background-radius: 8;
+    -fx-background-insets: 2;
+}
+
+.chat-scroll .scroll-bar .thumb:hover,
+.chat-scroll .scroll-bar .thumb:pressed {
+    -fx-background-color: #48484a;
+}
+
+.chat-scroll .scroll-bar .increment-button,
+.chat-scroll .scroll-bar .decrement-button {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.chat-scroll .scroll-bar .increment-arrow,
+.chat-scroll .scroll-bar .decrement-arrow {
+    -fx-background-color: transparent;
+    -fx-shape: " ";
+    -fx-padding: 0;
+}
+
+.chat-scroll .corner {
+    -fx-background-color: transparent;
+}
+
+.chat-bubble-ai {
+    -fx-background-color: #1c1c1e;
+    -fx-text-fill: #f2f2f2;
+}
+
+.chat-bubble-user {
+    -fx-background-color: #141414;
+    -fx-text-fill: #ffffff;
+    -fx-border-color: rgba(255, 255, 255, 0.45);
+    -fx-border-width: 1;
+    -fx-border-radius: 18;
+}
+
+/* --- Prompt polje --- */
+
+.prompt-container {
+    -fx-background-color: #0c0c0c;
+    -fx-background-radius: 22;
+    -fx-border-radius: 22;
+    -fx-border-color: rgba(255, 255, 255, 0.12);
+    -fx-border-width: 1.2;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.5), 16, 0, 0, 4);
+}
+
+.prompt-field {
+    -fx-background-color: transparent;
+    -fx-background-radius: 18;
+    -fx-border-width: 0;
+    -fx-font-size: 15px;
+    -fx-text-fill: #ffffff;
+    -fx-prompt-text-fill: #777777;
+    -fx-highlight-fill: #4f46e5;
+    -fx-highlight-text-fill: #ffffff;
+}
+
+.prompt-field .content {
+    -fx-background-color: transparent;
+    -fx-background-radius: 18;
+}
+
+.prompt-field:focused {
+    -fx-background-color: transparent;
+    -fx-background-radius: 18;
+    -fx-border-width: 0;
+}
+
+.prompt-field .scroll-pane,
+.prompt-field .scroll-pane > .viewport {
+    -fx-background-color: transparent;
+}
+
+.studio-chip {
+    -fx-background-color: rgba(255, 255, 255, 0.06);
+    -fx-background-radius: 14;
+    -fx-border-color: rgba(255, 255, 255, 0.15);
+    -fx-border-width: 1;
+    -fx-border-radius: 14;
+    -fx-padding: 5 12 5 12;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.35), 6, 0, 0, 1);
+}
+
+.studio-chip-dot {
+    -fx-fill: #e8a856;
+}
+
+.studio-chip-label {
+    -fx-font-size: 11px;
+    -fx-text-fill: #cfcfcf;
+}
+
+.send-button {
+    -fx-background-radius: 22;
+    -fx-background-color: #e8a856;
+    -fx-text-fill: #201400;
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+    -fx-padding: 9 22 9 22;
+    -fx-cursor: hand;
+    -fx-effect: dropshadow(gaussian, rgba(232, 168, 86, 0.35), 10, 0, 0, 3);
+}
+
+.send-button:hover {
+    -fx-background-color: #f0b96f;
+    -fx-effect: dropshadow(gaussian, rgba(232, 168, 86, 0.55), 14, 0, 0, 4);
+}

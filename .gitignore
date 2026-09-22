@@ -1,0 +1,39 @@
+### Maven ###
+target/
+
+### Model state ###
+# ai-model.bin cuva NAUCENO stanje (prompti, /nauci entiteti i aliasi) - menja se posle svakog prompta i namerno
+# nije deljeno izmedju racunara; bez njega aplikacija pri sledecem pokretanju sama napravi pocetni model
+# (loadOrBootstrapModel u AppWindow), pa svaki klon repozitorijuma kreće od istog, cistog stanja
+ai-model.bin
+
+### IntelliJ IDEA ###
+out/
+!**/src/main/**/out/
+!**/src/test/**/out/
+.kotlin
+
+### Eclipse ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+bin/
+!**/src/main/**/bin/
+!**/src/test/**/bin/
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+
+### VS Code ###
+.vscode/
+
+### Mac OS ###
+.DS_Store
