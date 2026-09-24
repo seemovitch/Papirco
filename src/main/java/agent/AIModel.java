@@ -79,17 +79,41 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
     public record EntityTrainingExample(String text, List<String> entityTokens) {
     }
 
-    private record RangeCondition(Double min, Double max) {
+    // "vece od X" / "manje od X" su STROGO (X se ne racuna), "izmedju X i Y" je zatvoren interval
+    private record RangeCondition(Double min, Double max, boolean minExclusive, boolean maxExclusive) {
     }
 
     private enum Aggregate {
         MAX, MIN, AVERAGE, SUM
     }
 
+    // Verzija ugradjenog korpusa za trening namere (vidi IntentCorpus) kojim je ovaj model vec treniran; stariji
+    // sacuvani modeli ovo polje nemaju (deserijalizuje se kao 0) pa se pri sledecem pokretanju dotrenira
+    private int intentCorpusVersion = 0;
+
+    public int getIntentCorpusVersion() {
+        return intentCorpusVersion;
+    }
+
+    // Ponovo trenira klasifikator namere od nule nad datim primerima (entiteti, aliasi i naucene reci se ne diraju)
+    public void retrainIntent(List<TrainingExample> examples, int corpusVersion) {
+        wordCountsByIntent.clear();
+        totalWordsByIntent.clear();
+        exampleCountByIntent.clear();
+        train(examples);
+        intentCorpusVersion = corpusVersion;
+    }
+
+    // Tokeni za klasifikaciju namere: cirilica->latinica, bez dijakritika, mala slova - "Napravi uplatnicu",
+    // "napravi uplatnicu" i "НАПРАВИ УПЛАТНИЦУ" su isti primer
+    private List<String> intentTokens(String text) {
+        return tokenizer.tokenize(grammarUtils.normalizeForMatch(text == null ? "" : text.replace('_', ' ')).toLowerCase(Locale.ROOT));
+    }
+
     public void train(List<TrainingExample> examples) {
         for (TrainingExample example : examples) {
             Map<String, Integer> counts = wordCountsByIntent.computeIfAbsent(example.intent(), i -> new HashMap<>());
-            for (String token : tokenizer.tokenize(example.text().toLowerCase(Locale.ROOT))) {
+            for (String token : intentTokens(example.text())) {
                 counts.merge(token, 1, Integer::sum);
                 totalWordsByIntent.merge(example.intent(), 1, Integer::sum);
             }
@@ -207,12 +231,16 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
             throw new IllegalStateException("Model nije treniran - pozovi train() pre klasifikacije.");
         }
 
-        List<String> tokens = tokenizer.tokenize(userRequest.toLowerCase(Locale.ROOT));
+        List<String> tokens = intentTokens(userRequest);
         int totalExamples = exampleCountByIntent.values().stream().mapToInt(Integer::intValue).sum();
-        int vocabSize = (int) wordCountsByIntent.values().stream()
-                .flatMap(counts -> counts.keySet().stream())
-                .distinct()
-                .count();
+        Set<String> vocabulary = new HashSet<>();
+        for (Map<String, Integer> counts : wordCountsByIntent.values()) {
+            vocabulary.addAll(counts.keySet());
+        }
+        int vocabSize = vocabulary.size();
+        // Reci koje model nikad nije video (imena, nazivi ustanova...) se ne racunaju - inace bi klasu sa MANJE reci u
+        // treningu (cija je verovatnoca nepoznate reci veca) favorizovale bez ikakvog razloga
+        tokens = tokens.stream().filter(vocabulary::contains).toList();
 
         Intent best = null;
         double bestScore = Double.NEGATIVE_INFINITY;
@@ -386,7 +414,7 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
     private RangeCondition parseRange(String query) {
         Matcher between = RANGE_BETWEEN.matcher(query);
         if (between.find()) {
-            return new RangeCondition(parseNumber(between.group(1)), parseNumber(between.group(2)));
+            return new RangeCondition(parseNumber(between.group(1)), parseNumber(between.group(2)), false, false);
         }
 
         Double min = null;
@@ -400,7 +428,32 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
             max = parseNumber(lessThan.group(1));
         }
 
-        return (min != null || max != null) ? new RangeCondition(min, max) : null;
+        return (min != null || max != null) ? new RangeCondition(min, max, true, true) : null;
+    }
+
+    // Upit bez izraza opsega ("vece od 10000", "izmedju 3 i 5"): brojevi iz opsega nisu vrednosti celija za filtriranje
+    // (inace bi "veca od 10000" trazila i red sa TACNO 10000, pa bi se uslovi medjusobno iskljucili)
+    private String withoutRangePhrases(String query) {
+        String q = RANGE_BETWEEN.matcher(query).replaceAll(" ");
+        q = RANGE_MORE_THAN.matcher(q).replaceAll(" ");
+        return RANGE_LESS_THAN.matcher(q).replaceAll(" ");
+    }
+
+    // "objekat visokogradnje visine preko 50 m" - "preko 50" je deo VREDNOSTI celije, a ne uslov opsega
+    private static final Pattern RANGE_WORD_IN_VALUE = Pattern.compile("(?iu)\\b(?:vise|vece|manje|preko|ispod|iznad|izmedju)(?:\\s+od)?\\s+\\p{N}");
+
+    private boolean rangeIsPartOfValue(DocumentData data, String query) {
+        if (parseRange(query) == null) {
+            return false;
+        }
+        for (TableData table : data.getTables()) {
+            for (String value : buildValueFilters(query, table.getRows()).values()) {
+                if (RANGE_WORD_IN_VALUE.matcher(grammarUtils.normalizeForMatch(value)).find()) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private boolean isNegated(String query) {
@@ -514,7 +567,8 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
     // Vraca kolone/vrednosti SVAKOG reda koji zadovoljava upit (vrednosti, opseg, negacija - isti mehanizam
     // kao filterRows), kao listu mapa header->vrednost - jedna mapa po osobi/redu.
     public List<Map<String, String>> extractAllFields(DocumentData data, String request) {
-        RangeCondition range = parseRange(request);
+        boolean rangeInValue = rangeIsPartOfValue(data, request);
+        RangeCondition range = rangeInValue ? null : parseRange(request);
         boolean negated = isNegated(request);
         List<Map<String, String>> results = new ArrayList<>();
 
@@ -522,9 +576,12 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
             List<String> headers = table.getHeaders();
             List<List<String>> rows = table.getRows();
 
-            Map<Integer, String> filters = resolveSameValueConflicts(buildValueFilters(request, rows), headers, rows, request);
-            filters.putAll(explicitColumnFilters(request, headers, rows));
-            List<Map<Integer, String>> groups = negated ? List.of(filters) : buildFilterGroups(request, headers, rows, filters);
+            String valueQuery = rangeInValue ? request : withoutRangePhrases(request);
+            Map<Integer, String> filters = dropHeaderEchoFilters(dropSubsumedFilters(
+                    resolveSameValueConflicts(buildValueFilters(valueQuery, rows), headers, rows, valueQuery)), headers);
+            filters.putAll(explicitColumnFilters(valueQuery, headers, rows));
+            List<Map<Integer, String>> groups = negated ? List.of(filters)
+                    : orAcrossSameValueColumns(buildFilterGroups(valueQuery, headers, rows, filters), rows, negated);
             if (groups.size() > 1) {
                 filters = unionOfGroups(groups);
             }
@@ -550,20 +607,36 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
                 }
             }
 
+            // "za najvecu uplatu" / "najmanji iznos": obrazac za red(ove) sa ekstremnom vrednoscu brojne kolone
+            Aggregate aggregate = parseAggregate(request);
+            int aggregateCol = -1;
+            if (aggregate == Aggregate.MAX || aggregate == Aggregate.MIN) {
+                aggregateCol = findExplicitOrNumericColumn(headers, rows, request, usedCols);
+                if (aggregateCol == -1) {
+                    continue;
+                }
+            }
+
             // Bez ijednog prepoznatog uslova (nema pronadjenu vrednost, boolean header, niti opseg), upit
             // ne kaze nista o tome sta treba filtrirati - vraca SVAKI red bi bilo pogresno (npr. slucaj kad
             // se viserecna vrednost poput "Novi Sad" ne prepozna u deklinisanom obliku "Novog Sada")
-            if (filters.isEmpty() && fixedFilters.isEmpty() && rangeCol == -1) {
+            if (filters.isEmpty() && fixedFilters.isEmpty() && rangeCol == -1 && aggregateCol == -1) {
                 continue;
             }
 
+            List<List<String>> matched = new ArrayList<>();
             for (List<String> row : rows) {
                 boolean valuesOk = clauses != null ? rowMatchesClauses(row, clauses)
                         : rowMatchesAnyGroup(row, groups, negated) && rowMatchesFilters(row, fixedFilters, false);
-                if (!valuesOk || !rowMatchesRange(row, rangeCol, range)) {
-                    continue;
+                if (valuesOk && rowMatchesRange(row, rangeCol, range)) {
+                    matched.add(row);
                 }
+            }
+            if (aggregateCol != -1) {
+                matched = extremeRows(matched, aggregateCol, aggregate == Aggregate.MAX);
+            }
 
+            for (List<String> row : matched) {
                 Map<String, String> fields = new LinkedHashMap<>();
                 for (int c = 0; c < headers.size() && c < row.size(); c++) {
                     fields.put(headers.get(c), row.get(c));
@@ -743,6 +816,16 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
             if (applied.isEmpty()) {
                 continue;
             }
+            // Recenica koja samo IMENUJE osobu ("Zoran Zoric") ne nosi nikakav podatak - ne pravi se red sa praznim
+            // poljima (npr. kad korisnik samo pomene osobu uz ucitan sablon)
+            Set<String> identityHeaders = new HashSet<>();
+            for (int c : identity.keySet()) {
+                identityHeaders.add(headers.get(c));
+            }
+            boolean identityIsName = imeCol != -1 || prezimeCol != -1 || fullNameCol != -1;
+            if (identityIsName && identityHeaders.containsAll(applied.keySet()) && explicitColumnAssignments.isEmpty()) {
+                continue;
+            }
             rows.add(newRow);
             return new FillOutcome(headers, rows, true, applied, addedColumns, tableIndex);
         }
@@ -885,7 +968,86 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
                 }
             }
         }
+
+        // Bez "=": "ID 5", "id: 5", "poziv na broj 731262-13" - naziv kolone, pa vrednost koja TACNO postoji u toj
+        // koloni (ako vrednosti nema u koloni, reci se ne tumace kao uslov)
+        String normalizedQuery = grammarUtils.normalizeForMatch(query).toLowerCase(Locale.ROOT);
+        for (int c = 0; c < headers.size(); c++) {
+            List<String> headerWords = wordList(headers.get(c));
+            if (headerWords.isEmpty() || result.containsKey(c)) {
+                continue;
+            }
+            Pattern p = Pattern.compile("(?<![\\p{L}\\p{N}])" + String.join("\\s+", headerWords.stream().map(Pattern::quote).toList())
+                    + "\\s*[:=]?\\s*([\\p{L}\\p{N}](?:[\\p{L}\\p{N}\\-/.]*[\\p{L}\\p{N}])?)");
+            Matcher hm = p.matcher(normalizedQuery);
+            while (hm.find()) {
+                String cell = matchingCell(rows, c, hm.group(1));
+                if (cell != null) {
+                    result.put(c, cell);
+                    break;
+                }
+            }
+        }
         return result;
+    }
+
+    // Prva celija kolone koja je jednaka vrednosti (bez obzira na velika slova/dijakritike, ili numericki isto), ili null
+    private String matchingCell(List<List<String>> rows, int col, String value) {
+        Double wanted = parseNumber(value);
+        for (List<String> row : rows) {
+            if (col >= row.size() || row.get(col).isBlank()) {
+                continue;
+            }
+            String cell = row.get(col).trim();
+            Double cellNumber = wanted == null ? null : parseNumber(cell);
+            if (grammarUtils.normalizeForMatch(cell).equalsIgnoreCase(grammarUtils.normalizeForMatch(value))
+                    || (wanted != null && cellNumber != null && wanted.doubleValue() == cellNumber.doubleValue())) {
+                return row.get(col);
+            }
+        }
+        return null;
+    }
+
+    // Da li upit trazi agregat (najveca/najmanja/prosecna/zbir) - to je pitanje o podacima, a ne popunjavanje obrasca
+    // Fraza od 2+ reci koja se pojavljuje unutar neke celije baze (istim redosledom) - to je vrednost iz baze, ne ukucana vrednost
+    public boolean anyCellContainsPhrase(DocumentData data, String phrase) {
+        List<String> words = wordList(phrase);
+        if (words.size() < 2) {
+            return false;
+        }
+        for (TableData table : data.getTables()) {
+            for (List<String> row : table.getRows()) {
+                for (String cell : row) {
+                    if (cell != null && cell.length() >= phrase.length() - 2 && indexOfPhrase(wordList(cell), words) >= 0) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    public boolean hasAggregateWord(String query) {
+        return parseAggregate(query) != null;
+    }
+
+    // Svaki red (prve neprazne tabele) kao mapa header -> vrednost - za "sve uplate" bez ikakvog dodatnog uslova
+    public List<Map<String, String>> extractEveryRow(DocumentData data) {
+        List<Map<String, String>> all = new ArrayList<>();
+        for (TableData table : data.getTables()) {
+            List<String> headers = table.getHeaders();
+            for (List<String> row : table.getRows()) {
+                Map<String, String> fields = new LinkedHashMap<>();
+                for (int c = 0; c < headers.size() && c < row.size(); c++) {
+                    fields.put(headers.get(c), row.get(c));
+                }
+                all.add(fields);
+            }
+            if (!all.isEmpty()) {
+                break;
+            }
+        }
+        return all;
     }
 
     private static final Set<String> FILL_COMMAND_WORDS = Set.of("popuni", "ispuni", "napravi", "kreiraj", "izradi",
@@ -1196,7 +1358,8 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
     private record TableExtraction(List<String> headers, List<List<String>> rows, String aggregateLabel) {}
 
     private TableExtraction computeExtraction(DocumentData data, String query) {
-        RangeCondition range = parseRange(query);
+        boolean rangeInValue = rangeIsPartOfValue(data, query);
+        RangeCondition range = rangeInValue ? null : parseRange(query);
         boolean negated = isNegated(query);
         Aggregate aggregate = parseAggregate(query);
 
@@ -1204,9 +1367,12 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
             List<String> headers = table.getHeaders();
             List<List<String>> rows = table.getRows();
 
-            Map<Integer, String> filters = resolveSameValueConflicts(buildValueFilters(query, rows), headers, rows, query);
-            filters.putAll(explicitColumnFilters(query, headers, rows));
-            List<Map<Integer, String>> groups = negated ? List.of(filters) : buildFilterGroups(query, headers, rows, filters);
+            String valueQuery = rangeInValue ? query : withoutRangePhrases(query);
+            Map<Integer, String> filters = dropHeaderEchoFilters(dropSubsumedFilters(
+                    resolveSameValueConflicts(buildValueFilters(valueQuery, rows), headers, rows, valueQuery)), headers);
+            filters.putAll(explicitColumnFilters(valueQuery, headers, rows));
+            List<Map<Integer, String>> groups = negated ? List.of(filters)
+                    : orAcrossSameValueColumns(buildFilterGroups(valueQuery, headers, rows, filters), rows, negated);
             if (groups.size() > 1) {
                 filters = unionOfGroups(groups);
             }
@@ -1296,6 +1462,13 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
                     outputCols.add(c);
                 }
             }
+            // Nepotpun naziv kolone ("budzet", "telefon direktora") - pokusaj sa delimicnim poklapanjem i sinonimima
+            if (outputCols.isEmpty() && aggregate == null) {
+                final Map<Integer, String> filterCols = filters;
+                final Map<Integer, String> fixedCols = fixedFilters;
+                outputCols.addAll(HeaderResolver.resolve(headerQuery, headers, rows,
+                        c -> !filterCols.containsKey(c) && !fixedCols.containsKey(c)));
+            }
 
             // Ako su SVE eksplicitno pomenute kolone ujedno i kolone po kojima se filtrira (npr. upit samo
             // trazi "iz mesne zajednice Dorćol", bez pominjanja bilo cega drugog) ILI kolona po kojoj se
@@ -1352,7 +1525,8 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
     private Map<Integer, String> buildValueFilters(String query, List<List<String>> rows) {
         Map<Integer, String> filters = new LinkedHashMap<>();
         Map<Integer, Integer> strengths = new HashMap<>();
-        Set<String> queryWords = wordSet(query);
+        List<String> queryList = withoutConjunctionDa(wordList(query));
+        Set<String> queryWords = new HashSet<>(queryList);
         for (List<String> row : rows) {
             for (int c = 0; c < row.size(); c++) {
                 String cell = row.get(c);
@@ -1363,9 +1537,9 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
                 // Jako poklapanje (sve reci celije prisutne u upitu) uvek pobedjuje slabo (samo tolerancija za
                 // padeze/prefiks); medju jakim se bira celija sa VISE reci ("Vozd Karadjordje" pre "Karadjordje"),
                 // a pri istom broju reci ostaje prva pronadjena
-                int strength = strongScore(queryWords, cell);
+                int strength = strongScore(queryWords, queryList, cell);
                 if (strength == 0) {
-                    if (best > 0 || !queryMatchesValue(query, cell)) {
+                    if (best > 0 || !queryMatchesValue(query, cell) || !weakAdjacent(queryList, cell)) {
                         continue;
                     }
                     strength = 1;
@@ -1377,6 +1551,20 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
             }
         }
         return filters;
+    }
+
+    private static final Set<String> MODAL_BEFORE_DA = Set.of("li", "hocu", "zelim", "zelis", "zelimo", "bih", "mozes", "mozete", "molim", "trebam", "treba", "trebaju", "moram", "mora");
+
+    // "mozes li DA napravis", "hocu DA": veznik "da", a ne vrednost Da (kolona Da/Ne)
+    private List<String> withoutConjunctionDa(List<String> words) {
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < words.size(); i++) {
+            if (words.get(i).equals("da") && ((i > 0 && MODAL_BEFORE_DA.contains(words.get(i - 1))) || (i + 1 < words.size() && words.get(i + 1).equals("li")))) {
+                continue;
+            }
+            out.add(words.get(i));
+        }
+        return out;
     }
 
     // Reci teksta (bez dijakritika, malim slovima, bez interpunkcije/donjih crta) - za proveru "cele reci"
@@ -1393,11 +1581,156 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
     // "Jako" poklapanje: svaka rec celije se u upitu pojavljuje ili doslovno ili u nekom svom PRAVOM padeznom obliku
     // (npr. "Luka" -> "Luku", "Petar" -> "Petra", "Nikolic" -> "Nikolica") - a ne samo kao prefiks neke druge reci
     // 0 = celija se ne poklapa "jako"; inace 100 + veca vrednost sto celija ima vise reci (pa vise slova)
-    private int strongScore(Set<String> queryWords, String cell) {
-        if (!allWordsPresent(queryWords, cell)) {
+    private int strongScore(Set<String> queryWords, List<String> queryList, String cell) {
+        if (!allWordsPresent(queryWords, cell) || !wordsAdjacent(queryList, cell)) {
             return 0;
         }
-        return 100 + 50 * wordSet(cell).size() + Math.min(cell.length(), 49);
+        // datum/broj sa vise delova ("05.07.2025." nije "07.05.2025."): delovi moraju doci istim redosledom
+        if (cell.matches("[\\p{N}\\s.,/:\\-]+") && wordList(cell).size() > 1 && indexOfPhrase(queryList, wordList(cell)) < 0) {
+            return 0;
+        }
+        // iste reci istim redosledom kao u upitu ("Vredne ruke" nije "Ruke vredne") - blagi prioritet
+        int orderBonus = wordList(cell).size() > 1 && indexOfPhrase(queryList, wordList(cell)) >= 0 ? 1 : 0;
+        return 100 + 50 * wordSet(cell).size() + Math.min(cell.length(), 49) + orderBonus;
+    }
+
+    // Reci viserecne celije ("Novi Sad") moraju stajati JEDNA UZ DRUGU u upitu (u bilo kom redosledu - "Jovanovic Luka"),
+    // inace "napravi novi nalog ... sad" pogresno trazi grad Novi Sad
+    private boolean wordsAdjacent(List<String> queryList, String cell) {
+        List<String> cellWords = new ArrayList<>(new java.util.LinkedHashSet<>(wordList(cell)));
+        if (cellWords.size() < 2) {
+            return true;
+        }
+        List<List<Integer>> positions = new ArrayList<>();
+        for (String w : cellWords) {
+            Set<String> forms = caseForms(w);
+            List<Integer> at = new ArrayList<>();
+            for (int i = 0; i < queryList.size() && at.size() < 6; i++) {
+                String q = queryList.get(i);
+                if (q.equals(w) || forms.contains(q)) {
+                    at.add(i);
+                }
+            }
+            if (at.isEmpty()) {
+                return false;
+            }
+            positions.add(at);
+        }
+        return minSpan(positions, 0, Integer.MAX_VALUE, Integer.MIN_VALUE) <= cellWords.size();
+    }
+
+    // Isto za "slabo" poklapanje (tolerancija prefiksa: "Beogradskom" ~ "Beograd"): reci viserecne celije opet moraju
+    // stajati jedna uz drugu
+    private boolean weakAdjacent(List<String> queryList, String cell) {
+        List<String> cellWords = new ArrayList<>(new java.util.LinkedHashSet<>(wordList(cell)));
+        if (cellWords.size() < 2) {
+            return true;
+        }
+        List<List<Integer>> positions = new ArrayList<>();
+        for (String w : cellWords) {
+            String stem = w.length() > 4 ? w.substring(0, w.length() - 2) : w;
+            Set<String> forms = caseForms(w);
+            List<Integer> at = new ArrayList<>();
+            for (int i = 0; i < queryList.size() && at.size() < 6; i++) {
+                String q = queryList.get(i);
+                if (q.equals(w) || forms.contains(q) || q.startsWith(stem)) {
+                    at.add(i);
+                }
+            }
+            if (at.isEmpty()) {
+                return false;
+            }
+            positions.add(at);
+        }
+        return minSpan(positions, 0, Integer.MAX_VALUE, Integer.MIN_VALUE) <= cellWords.size();
+    }
+
+    // Najmanji raspon [najmanji indeks, najveci indeks] koji sadrzi po jednu poziciju svake reci (pretraga sa vracanjem)
+    // Dve razlicite reci celije ne mogu da se poklope sa ISTOM reci upita ("Mihajlo Mihajlovic" nije "Mihajlovic")
+    private int minSpan(List<List<Integer>> positions, int idx, int lo, int hi) {
+        return minSpan(positions, idx, lo, hi, new HashSet<>());
+    }
+
+    private int minSpan(List<List<Integer>> positions, int idx, int lo, int hi, Set<Integer> used) {
+        if (idx == positions.size()) {
+            return hi - lo + 1;
+        }
+        int best = Integer.MAX_VALUE;
+        for (int p : positions.get(idx)) {
+            if (!used.add(p)) {
+                continue;
+            }
+            best = Math.min(best, minSpan(positions, idx + 1, Math.min(lo, p), Math.max(hi, p), used));
+            used.remove(p);
+        }
+        return best;
+    }
+
+    // Filter cije su reci sadrzane u JEDNOM DUZEM filteru se izbacuje: "Univerzitet u Beogradu" (naziv primaoca) vec
+    // znaci i "Beogradu", pa grad Beograd ne sme da postane dodatan uslov ("sve uplate za Univerzitet u Beogradu")
+    private Map<Integer, String> dropSubsumedFilters(Map<Integer, String> filters) {
+        Map<Integer, String> result = new LinkedHashMap<>(filters);
+        for (Map.Entry<Integer, String> longer : filters.entrySet()) {
+            List<String> longWords = wordList(longer.getValue());
+            for (Map.Entry<Integer, String> shorter : filters.entrySet()) {
+                if (longer.getKey().equals(shorter.getKey())) {
+                    continue;
+                }
+                List<String> shortWords = wordList(shorter.getValue());
+                if (longWords.size() > shortWords.size() && wordsContainedIn(shortWords, longWords)) {
+                    result.remove(shorter.getKey());
+                }
+            }
+        }
+        return result;
+    }
+
+    // "Skolska uprava Cacak" kao filter je samo ime kolone + mesto koje je vec navedeno u drugom filteru ("OS Stefan Nemanja Cacak") -
+    // upit tada trazi KOLONU, ne red sa tom vrednoscu
+    private Map<Integer, String> dropHeaderEchoFilters(Map<Integer, String> filters, List<String> headers) {
+        Map<Integer, String> result = new LinkedHashMap<>(filters);
+        for (Map.Entry<Integer, String> f : filters.entrySet()) {
+            if (f.getKey() >= headers.size()) {
+                continue;
+            }
+            Set<String> headerWords = wordSet(headers.get(f.getKey()).replace('_', ' '));
+            List<String> rest = new ArrayList<>();
+            int echoed = 0;
+            for (String w : wordList(f.getValue())) {
+                if (headerWords.contains(w)) {
+                    echoed++;
+                } else {
+                    rest.add(w);
+                }
+            }
+            if (echoed == 0 || rest.isEmpty()) {
+                continue;
+            }
+            for (Map.Entry<Integer, String> other : filters.entrySet()) {
+                if (!other.getKey().equals(f.getKey()) && wordsContainedIn(rest, wordList(other.getValue()))) {
+                    result.remove(f.getKey());
+                    break;
+                }
+            }
+        }
+        return result;
+    }
+
+    private boolean wordsContainedIn(List<String> small, List<String> big) {
+        for (String w : small) {
+            Set<String> forms = caseForms(w);
+            boolean found = false;
+            for (String b : big) {
+                if (b.equals(w) || forms.contains(b)) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                return false;
+            }
+        }
+        return !small.isEmpty();
     }
 
     private boolean allWordsPresent(Set<String> queryWords, String cell) {
@@ -1450,6 +1783,12 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
                 String dropped = w.substring(0, w.length() - 2) + last;
                 for (String e : new String[]{"a", "u", "om", "e", "em"}) {
                     forms.add(dropped + e);
+                    // Sabac -> Sapca/Sapcu (ozvucenje se gubi ispred "c")
+                    int before = dropped.length() - 2;
+                    int voiced = w.endsWith("ac") && before >= 0 ? "bdgz".indexOf(dropped.charAt(before)) : -1;
+                    if (voiced >= 0) {
+                        forms.add(dropped.substring(0, before) + "ptks".charAt(voiced) + dropped.substring(before + 1) + e);
+                    }
                 }
             }
         }
@@ -1521,6 +1860,46 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
                 }
                 if (hits.size() > 1) {
                     break;
+                }
+            }
+        }
+        // Ista vrednost u vise kolona bez ikakvog nagovestaja koja je (grad i gradska opstina "Pozarevac"): ako redovi jedne
+        // kolone OBUHVATAJU redove svih ostalih, upit znaci tu, sirsu kolonu - inace bi presek suzio rezultat
+        for (List<Integer> cols : byValue.values()) {
+            List<Integer> left = new ArrayList<>();
+            for (int c : cols) {
+                if (result.containsKey(c)) {
+                    left.add(c);
+                }
+            }
+            if (left.size() < 2) {
+                continue;
+            }
+            Map<Integer, Set<Integer>> rowSets = new HashMap<>();
+            for (int c : left) {
+                Set<Integer> set = new HashSet<>();
+                for (int r = 0; r < rows.size(); r++) {
+                    if (c < rows.get(r).size() && filters.get(c).equalsIgnoreCase(rows.get(r).get(c))) {
+                        set.add(r);
+                    }
+                }
+                rowSets.put(c, set);
+            }
+            int widest = left.get(0);
+            for (int c : left) {
+                if (rowSets.get(c).size() > rowSets.get(widest).size()) {
+                    widest = c;
+                }
+            }
+            boolean covers = true;
+            for (int c : left) {
+                covers &= rowSets.get(widest).containsAll(rowSets.get(c));
+            }
+            if (covers) {
+                for (int c : left) {
+                    if (c != widest) {
+                        result.remove(c);
+                    }
                 }
             }
         }
@@ -1649,18 +2028,116 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
         return fixedFilters;
     }
 
+    // Deli upit na delove po "i", "te", "ili", zarezu i tacka-zarezu - ali "i" unutar naziva iz baze ("Vez i cipka",
+    // "Kralj Petar I") nije razdvajac
+    private static final Pattern QUERY_TOKEN = Pattern.compile("[\\p{L}\\p{N}]+|[,;]");
+    private static final Pattern SEPARATOR_WORD = Pattern.compile("(?iu)(?<![\\p{L}\\p{N}])(?:i|te|ili)(?![\\p{L}\\p{N}])");
+    private static final Map<List<List<String>>, List<List<String>>> separatorValueCache = new java.util.WeakHashMap<>();
+
+    private List<List<String>> valuesWithSeparatorWords(List<List<String>> rows) {
+        synchronized (separatorValueCache) {
+            List<List<String>> cached = separatorValueCache.get(rows);
+            if (cached != null) {
+                return cached;
+            }
+        }
+        Set<List<String>> found = new java.util.LinkedHashSet<>();
+        for (List<String> row : rows) {
+            for (String cell : row) {
+                if (cell != null && cell.length() < 100 && SEPARATOR_WORD.matcher(grammarUtils.normalizeForMatch(cell)).find()) {
+                    List<String> words = wordList(cell);
+                    if (words.size() > 2) {
+                        found.add(words);
+                    }
+                }
+            }
+        }
+        List<List<String>> result = new ArrayList<>(found);
+        synchronized (separatorValueCache) {
+            separatorValueCache.put(rows, result);
+        }
+        return result;
+    }
+
+    private List<String> splitAtSeparators(String query, List<List<String>> rows, boolean protectValues) {
+        List<String> raw = new ArrayList<>();
+        List<String> norm = new ArrayList<>();
+        Matcher m = QUERY_TOKEN.matcher(query);
+        while (m.find()) {
+            raw.add(m.group());
+            norm.add(grammarUtils.normalizeForMatch(m.group()).toLowerCase(Locale.ROOT));
+        }
+        boolean[] inValue = new boolean[raw.size()];
+        for (List<String> value : protectValues ? valuesWithSeparatorWords(rows) : List.<List<String>>of()) {
+            for (int i = 0; i + value.size() <= norm.size(); i++) {
+                if (norm.subList(i, i + value.size()).equals(value)) {
+                    for (int k = i; k < i + value.size(); k++) {
+                        inValue[k] = true;
+                    }
+                }
+            }
+        }
+        List<String> parts = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        for (int i = 0; i < raw.size(); i++) {
+            String n = norm.get(i);
+            boolean separator = n.equals(",") || n.equals(";") || (!inValue[i] && (n.equals("i") || n.equals("te") || n.equals("ili")));
+            if (separator) {
+                parts.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(raw.get(i)).append(' ');
+            }
+        }
+        parts.add(current.toString());
+        return parts;
+    }
     // "Luka Jovanovic i Milan Stojanovic", "iz Beograda i Nisa": ako delovi upita (odvojeni sa "i", "te", "ili" ili
     // zarezom) traze ISTE kolone sa RAZLICITIM vrednostima, ti uslovi ne mogu vaziti istovremeno za isti red - znaci
     // ILI, pa se vraca po jedna grupa filtera za svaki deo. Inace (npr. "ime Marko i grad Beograd" = I) vraca se
     // samo zajednicki filter, kao i ranije.
     private List<Map<Integer, String>> buildFilterGroups(String query, List<String> headers, List<List<String>> rows,
                                                          Map<Integer, String> combined) {
+        List<Map<Integer, String>> protectedGroups = buildFilterGroups(query, headers, rows, combined, true);
+        // "Novi Sad i Mladeno..." - "Novi Sad I" je i naziv katastarske opstine: ako tako podeljen upit nista ne nalazi,
+        // pokusava se podela na svako "i"
+        List<Map<Integer, String>> plainGroups = buildFilterGroups(query, headers, rows, combined, false);
+        return groupsWithRows(rows, plainGroups) > groupsWithRows(rows, protectedGroups) ? plainGroups : protectedGroups;
+    }
+
+    // Koliko grupa uslova ima bar jedan red koji ih zadovoljava (bolja podela upita ima vise takvih grupa)
+    private int groupsWithRows(List<List<String>> rows, List<Map<Integer, String>> groups) {
+        if (groups.size() < 2) {
+            return rowsMatchAny(rows, groups) ? 1 : 0;
+        }
+        int n = 0;
+        for (Map<Integer, String> group : groups) {
+            if (rowsMatchAny(rows, List.of(group))) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private boolean rowsMatchAny(List<List<String>> rows, List<Map<Integer, String>> groups) {
+        for (List<String> row : rows) {
+            if (rowMatchesAnyGroup(row, groups, false)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private List<Map<Integer, String>> buildFilterGroups(String query, List<String> headers, List<List<String>> rows,
+                                                         Map<Integer, String> combined, boolean protectValues) {
         List<Map<Integer, String>> groups = new ArrayList<>();
-        for (String part : query.split("(?iu)\\s*(?:[,;]|(?<![\\p{L}\\p{N}])(?:i|te|ili)(?![\\p{L}\\p{N}]))\\s*")) {
+        for (String part : splitAtSeparators(query, rows, protectValues)) {
             if (part.isBlank()) {
                 continue;
             }
-            Map<Integer, String> partFilters = buildValueFilters(part, rows);
+            // isto ciscenje kao za ceo upit: kraca vrednost koja je deo duze ("Omladinski centar" u nazivu) nije uslov
+            Map<Integer, String> partFilters = dropHeaderEchoFilters(dropSubsumedFilters(
+                    resolveSameValueConflicts(buildValueFilters(part, rows), headers, rows, part)), headers);
             partFilters.putAll(explicitColumnFilters(part, headers, rows));
             if (!partFilters.isEmpty()) {
                 groups.add(partFilters);
@@ -1687,6 +2164,53 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
         return groups;
     }
 
+    // Ista vrednost u vise kolona (osoba je i uplatilac i blagajnik u razlicitim redovima): ako nijedan red ne zadovoljava
+    // SVE te kolone odjednom, znaci da korisnik misli na bilo koju od njih (ILI) - svaka kolona postaje zasebna grupa.
+    private List<Map<Integer, String>> orAcrossSameValueColumns(List<Map<Integer, String>> groups, List<List<String>> rows,
+                                                                boolean negated) {
+        if (negated) {
+            return groups;
+        }
+        List<Map<Integer, String>> result = new ArrayList<>();
+        boolean changed = false;
+        for (Map<Integer, String> filters : groups) {
+            boolean anyRow = false;
+            for (List<String> row : rows) {
+                if (rowMatchesFilters(row, filters, false)) {
+                    anyRow = true;
+                    break;
+                }
+            }
+            List<Integer> duplicated = null;
+            if (!anyRow) {
+                Map<String, List<Integer>> byValue = new LinkedHashMap<>();
+                for (Map.Entry<Integer, String> e : filters.entrySet()) {
+                    byValue.computeIfAbsent(String.join(" ", wordList(e.getValue())), k -> new ArrayList<>()).add(e.getKey());
+                }
+                for (List<Integer> cols : byValue.values()) {
+                    if (cols.size() > 1) {
+                        duplicated = cols;
+                        break;
+                    }
+                }
+            }
+            if (duplicated == null) {
+                result.add(filters);
+                continue;
+            }
+            changed = true;
+            for (int keep : duplicated) {
+                Map<Integer, String> g = new LinkedHashMap<>(filters);
+                for (int c : duplicated) {
+                    if (c != keep) {
+                        g.remove(c);
+                    }
+                }
+                result.add(g);
+            }
+        }
+        return changed ? result : groups;
+    }
     private Map<Integer, String> unionOfGroups(List<Map<Integer, String>> groups) {
         Map<Integer, String> union = new LinkedHashMap<>();
         for (Map<Integer, String> g : groups) {
@@ -1706,10 +2230,23 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
         return false;
     }
 
+    private static String valueKey(String s) {
+        return grammarUtils.normalizeForMatch(s == null ? "" : s).toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", " ").trim();
+    }
+
+    private static boolean sameValue(String a, String b) {
+        if (a == null || b == null || a.length() < 3 || Math.abs(a.length() - b.length()) > 3) {
+            return false;
+        }
+        return valueKey(a).equals(valueKey(b));
+    }
+
     private boolean rowMatchesFilters(List<String> row, Map<Integer, String> filters, boolean negated) {
         for (Map.Entry<Integer, String> filter : filters.entrySet()) {
             int col = filter.getKey();
-            boolean equalsValue = col < row.size() && filter.getValue().equalsIgnoreCase(row.get(col));
+            // isto ime sa drugim navodnicima/pismom ("Vredne ruke" / „Вредне руке”) je ista vrednost
+            boolean equalsValue = col < row.size() && (filter.getValue().equalsIgnoreCase(row.get(col))
+                    || sameValue(filter.getValue(), row.get(col)));
             if (negated ? equalsValue : !equalsValue) {
                 return false;
             }
@@ -1728,10 +2265,10 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
         if (value == null) {
             return false;
         }
-        if (range.min() != null && value < range.min()) {
+        if (range.min() != null && (range.minExclusive() ? value <= range.min() : value < range.min())) {
             return false;
         }
-        return range.max() == null || value <= range.max();
+        return range.max() == null || (range.maxExclusive() ? value < range.max() : value <= range.max());
     }
 
     // Trazi kolonu eksplicitno pomenutu u prompt-u (osim vec iskoriscenih kolona), a ako je nema,
@@ -1743,6 +2280,12 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
             if (!excludeCols.contains(c) && queryMatchesValue(query, headers.get(c)) && isNumericColumn(rows, c)) {
                 return c;
             }
+        }
+
+        // Nepotpun naziv ("budzet", "ukupno") - delimicno poklapanje i sinonimi, samo medju brojnim kolonama
+        List<Integer> resolved = HeaderResolver.resolve(query, headers, rows, c -> !excludeCols.contains(c) && isNumericColumn(rows, c));
+        if (!resolved.isEmpty()) {
+            return resolved.get(0);
         }
 
         // Bez eksplicitnog pominjanja prvo se traze "pravi" brojni podaci (iznos, plata...), a tek ako ih nema i
@@ -1850,7 +2393,8 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
             return false;
         }
         String normalizedQuery = grammarUtils.normalizeForMatch(query);
-        String trimmedValue = grammarUtils.normalizeForMatch(value.trim());
+        // "MATICNI_BROJ" (naziv kolone sa donjim crtama) znaci "maticni broj"
+        String trimmedValue = grammarUtils.normalizeForMatch(value.replace('_', ' ').trim());
 
         if (matchesSingleValue(normalizedQuery, trimmedValue)) {
             return true;
@@ -1861,7 +2405,7 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
             if (alias.getKey() == null || alias.getKey().isBlank() || alias.getValue() == null) {
                 continue;
             }
-            String canonical = grammarUtils.normalizeForMatch(alias.getValue().trim());
+            String canonical = grammarUtils.normalizeForMatch(alias.getValue().replace('_', ' ').trim());
             if (canonical.equalsIgnoreCase(trimmedValue)
                     && matchesSingleValue(normalizedQuery, grammarUtils.normalizeForMatch(alias.getKey().trim()))) {
                 return true;
@@ -1920,6 +2464,13 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
             if (matchesExactForm(normalizedQuery, vowelDroppedStem)) {
                 return true;
             }
+            // ozvucenje se gubi ispred "c" (Sabac -> u Sapcu, Vrbac -> Vrpca)
+            int before = vowelDroppedStem.length() - 2;
+            int voiced = before >= 0 ? "bdgz".indexOf(vowelDroppedStem.charAt(before)) : -1;
+            if (voiced >= 0 && matchesExactForm(normalizedQuery,
+                    vowelDroppedStem.substring(0, before) + "ptks".charAt(voiced) + vowelDroppedStem.substring(before + 1))) {
+                return true;
+            }
         }
         return false;
     }
@@ -1928,11 +2479,13 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
         String quoted = Pattern.quote(form);
         // Prag je 3 (ne 4) da bi kratka mesta poput "Sad" (u "Novi Sad") mogla da se prefiksno poklope sa
         // svojim deklinisanim oblikom ("Sada") - "Da"/"Ne" (2 karaktera) ostaju ispod praga i dalje trazi tacnu rec
-        String pattern = form.length() >= 3 ? "\\b" + quoted : "\\b" + quoted + "\\b";
+        // troslovna vrednost ("kom", "Sad") sme da ima najvise 2 slova nastavka - inace "kom" pogadja "kompetencija"
+        String pattern = form.length() > 3 ? "\\b" + quoted : form.length() == 3 ? "\\b" + quoted + "\\p{L}{0,2}\\b" : "\\b" + quoted + "\\b";
         // "Da li ...?" je fiksna upitna konstrukcija ("Is it true that...") - to "Da" ne referise na
         // vrednost celije "Da" (npr. Zaposlen=Da), pa ga tu ne racunamo kao poklapanje
         if (form.equalsIgnoreCase("da")) {
-            pattern = pattern + "(?!\\s+li\\b)";
+            // "da" posle "mozes li", "hocu", "zelim"... je veznik ("mozes li da napravis"), ne vrednost Da
+            pattern = "(?<!\\bli\\s)(?<!\\b(?:hocu|zelim|zelis|zelimo|bih|mozes|mozete|molim|trebam|treba|trebaju|moram|mora)\\s)" + pattern + "(?!\\s+li\\b)";
         }
         // UNICODE_CHARACTER_CLASS - inace \b posmatra samo ASCII slova, pa bi granica reci pogresno pukla
         // na diakritickim slovima koja prezive normalizaciju na latinicu (đ, ć, č, š, ž)

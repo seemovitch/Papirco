@@ -23,22 +23,63 @@ Svaki upit se klasifikuje kao **EXTRACT_INFORMATION** (pitanje/pretraga) ili **F
 podataka ili popunjavanje obrasca), preko ručno treniranog Naive Bayes klasifikatora. Dijalog za potvrdu
 omogućava ispravku pogrešne klasifikacije u trenutku, a ispravka odmah dodatno trenira model.
 
+**Ugrađeni korpus za trening** (`agent.IntentCorpus`, ~2.500 primera, uravnoteženo: 1.385 popunjavanje / 1.133
+pitanja): stotine načina da se traži popunjavanje
+obrasca (glagoli, nazivi obrasca, "možeš li da…", "trebam…", "hajde…", sa imenima u padežu, sa uslovima i ukucanim
+vrednostima), pitanja o podacima i izjave koje dodaju podatke. Generiše se deterministički iz kombinacija, pa je
+uvek isti. Klasifikator gleda reči bez dijakritika i pisma ("Napravi", "napravi", "НАПРАВИ" su isto). Kad se korpus
+promeni, poveća se `IntentCorpus.VERSION` i svaki sačuvan model (`ai-model.bin`) se pri sledećem pokretanju
+**jednom ponovo istrenira** — naučeni entiteti i aliasi se ne diraju.
+
+**Usmerivač promptova** (`agent.PromptRouter`): uz učitan šablon i dokument, odluku šta prompt znači ne donosi
+sam klasifikator (koji može da pogreši) nego pravila, a prikazana namera se uskladi sa tom odlukom. Redosled:
+
+1. počinje glagolom izmene ("Dodaj…", "Unesi…", "Upiši…", "Izmeni…") → **izmena tabele**;
+2. sadrži glagol koji znači "napravi/popuni" (popuni, ispuni, napravi, kreiraj, izradi, generiši, pripremi, izdaj,
+   štampaj, sastavi… uključujući oblike "popunite", "napraviš", i **slova pogrešno ukucana za jedno mesto**:
+   "popuny", "narpavi") → **popuni šablon**, čak i ako je rečenica pitanje ("Možeš li da napraviš…?");
+3. pominje sam obrazac (nalog, uplatnica, obrazac, formular, šablon, naziv ili nadimak šablona) → **popuni
+   šablon**, osim ako počinje upitnom rečju bez učtivosti ("Koliki je iznos uplatnice za Luku?" je pitanje);
+4. sadrži ukucane vrednosti polja ("iznos 5000, svrha članarina") → **popuni šablon**;
+5. izjava sa novim podacima ("Marko Markovic je iz Beograda") → **izmena tabele**;
+6. pitanje (upitnik, upitna reč — Ko/Koliko/Kada/Kad/Gde/Da li/Ima li/Je li/Postoji li…, "Zanima me…", agregat
+   najveća/prosečna/zbir) → **odgovor u četu**;
+7. gola osoba ili uslov koji nađe redove ("Luka Jovanović", "za Luku Jovanovića", "svi iz Beograda") → **popuni šablon**.
+
+Reči koje su vrednosti u bazi (npr. prezime Popović ili Štampar) se ne mešaju sa glagolima. Ako korisnik u dijalogu
+ispravi nameru, njegova ispravka ima prednost nad odlukom usmerivača.
+
 **Pitanja i naredbe ne menjaju podatke.** Upit sa upitnikom ili upitnom rečju na početku ("Ko…", "Koliko…",
 "Da li…", "Prikaži…") i naredba za pravljenje obrasca ("Popuni…", "Ispuni…", "Napravi…", "Kreiraj…", "Izradi…",
 "Pripremi…") se nikad ne tumače kao izjava sa novim podacima, pa ne mogu da dodaju red ili kolonu niti da naprave
 `… - dopuna - …xlsx` (čak ni kad sadrže "=", npr. "Napravi uplatnicu za korisnika sa ID = 1"). Podaci se menjaju
 samo izjavama ("Marko Markovic je iz Beograda", "Dodaj Petra Petrovića…").
 
+**Trening nad bazama podataka** (`src/main/resources/training/intent-data.tsv`, korpus verzija 3, ~6.700 primera): pored
+ručnog korpusa, uključeni su primeri generisani iz baza `Desktop\Data\01–08` — pitanja o kolonama ("telefon direktora
+za OŠ …"), redovima, grupama i agregatima (EXTRACT_INFORMATION) i zahtevi za popunjavanje svih 10 obrazaca sa
+nadimcima obrasca, osobama, grupama i ukucanim vrednostima (FILL_FORM). Klasifikator ignoriše reči koje nikad nije video
+(imena ustanova). Na primerima koji nisu korišćeni za trening: FILL 100%, EXTRACT ~96%. Delimični nazivi kolona
+("budžet", "telefon direktora", "naziv prve aktivnosti") rešava `agent.HeaderResolver` (sinonimi, redni brojevi, reči iz
+vrednosti kolone); Excel listovi sa opisom kolona/napomenama i latinična kopija ćiriličnog lista se ne pretražuju.
+Provera nad bazama 01–08: izvlačenje 2.697/2.700, popunjavanje obrazaca 727/727 (jedan red, "za sve iz X", više osoba,
+ukucane vrednosti, baza + ukucano).
 ### 2. Pretraga / izvlačenje informacija
 - **Vrednosni filteri** — bilo koja pomenuta vrednost ćelije, kombinovano sa AND (npr. "ljudi iz Beograda koji su zaposleni").
 - **Više vrednosti u istoj koloni = ILI** — "iz Beograda i Novog Sada", "Luka Jovanović i Milan Stojanović": ako delovi
   upita (razdvojeni sa "i", "te", "ili" ili zarezom) traže iste kolone sa različitim vrednostima, uslovi se ne mogu
   ispuniti istovremeno pa znače ILI. "Ime Marko i grad Beograd" ostaje I.
-- **Pretraga preko `Kolona = Vrednost`** — "korisnik sa ID = 1", "id=7": ako kolona postoji i neki red ima tu
-  vrednost, to je pretraga tog reda (radi i za vrednosti od jednog znaka, koje se inače ne prepoznaju). Više
-  vrednosti iste kolone znači ILI: "ID = 4 i ID = 5" vraća oba reda. Radi i za pitanja ("Koliki je iznos za
-  korisnika sa ID = 1?" → `5000`).
+- **Pretraga preko `Kolona = Vrednost` i "Kolona Vrednost"** — "korisnik sa ID = 1", "id=7", "ID 5", "id: 5",
+  "poziv na broj 731262-13": ako kolona postoji i neki red ima TAČNO tu vrednost, to je pretraga tog reda (radi i za
+  vrednosti od jednog znaka, koje se inače ne prepoznaju). Više vrednosti iste kolone znači ILI: "ID = 4 i ID = 5"
+  vraća oba reda. Radi i za pitanja ("Koliki je iznos za korisnika sa ID = 1?" → `5000`).
 - **Brojni opsezi** — "veća plata od X", "manje od X", "između X i Y", fleksibilan red reči, komparativni pridevi.
+  "Veće/više od", "preko", "iznad", "manje od", "ispod" su **stroge** granice (X se ne računa), "između" je zatvoren
+  interval. Broj iz izraza opsega nije ujedno i vrednost ćelije: "veće od 10000" ne traži i red sa TAČNO 10000.
+- **Reči višečlane ćelije stoje jedna uz drugu** — "Novi Sad" se prepoznaje samo kad su "novi" i "sad" susedne
+  (u bilo kom redosledu, sa padežima: "u Novom Sadu", "Jovanović Luka"); "napravi novi nalog … sad" ne traži grad.
+- **Duža vrednost obuhvata kraću** — "sve uplate za Univerzitet u Beogradu" ne dodaje i grad Beograd kao uslov, jer
+  je "Beogradu" već deo naziva primaoca.
 - **Agregati** — MAX ("najveća/najveći/maksimalna"), MIN ("najmanja/minimalna"), AVERAGE ("prosečna/prosek") i
   SUM ("zbir/suma/sabir"). Bez eksplicitno pomenute kolone bira se "prava" brojna kolona (iznos, plata…), a ne
   kolone-identifikatori (ID, poštanski broj, šifra, model, poziv na broj…) — "najveća uplata" vraća najveći
@@ -68,14 +109,37 @@ Na EXTRACT_INFORMATION upit, korisnik bira da rezultat vidi **u četu** ili kao 
 fajl sadrži samo kolone stvarno relevantne za taj upit.
 
 ### 4. Popunjavanje obrazaca (Word i PDF)
-Učitava `.docx` ili `.pdf` šablon, poklapa labelu svakog praznog polja sa odgovarajućom kolonom podataka
+Učitava `.docx` ili `.pdf` šablon (ili ugrađeni Excel budžet), poklapa labelu svakog praznog polja sa odgovarajućom kolonom podataka
 (deklinaciono/pismo-tolerantno) i popunjava ga — za **jednu** osobu ili za **sve** osobe koje odgovaraju upitu
 odjednom ("za Luku i Milana", "za sve iz Beograda"), svaka u svom fajlu.
 
+- **Šta se tačno popunjava (uslovi)** — pored imena osobe, obrazac se može tražiti i uslovom: "za sve uplate veće od
+  10000" / "manje od 2500" / "između 3000 i 8000", "za sve koji su uplatili članarinu", "za sve uplate sa svrhom
+  Uplata školarine", "za sve uplate za Univerzitet u Beogradu", "za korisnika sa ID = 5" / "ID 5", "za poziv na
+  broj 731262-13", "za najveću / najmanju uplatu", "za sve uplate Luke Jovanovića" (svaka uplata jedan fajl). Više
+  osoba u jednom promptu: "za A i B", "za A, B i C".
+- **"Za sve"** — bez ikakvog uslova ("napravi uplatnice za sve", "za sve uplate") znači SVAKI red baze; ako u
+  rečenici ostane bilo šta što liči na uslov ("za sve iz Atlantide") ne pravi se ništa. Više od 20 fajlova odjednom
+  traži potvrdu (`Biće napravljeno N popunjenih fajlova. Nastaviti?`).
+- **Vrednosti ukucane u prompt** (`agent.FieldOverrides`) — za šablone koji navode nazive polja (Nalog za uplatu)
+  vrednosti se mogu ukucati direktno i imaju prednost nad bazom: "napravi uplatnicu: uplatilac Marko Marković,
+  primalac Škola programiranja, iznos 12500 dinara, račun 160-1234567890123-12, svrha školarina, model 97, poziv na
+  broj 55-123". Dozvoljeni su i oblici "iznos = 800", "iznos: 3.500,50", "iznos je 1000", "sa iznosom 12500",
+  "svrha uplate: pomoć", razdvajači zarez / tačka-zarez, cirilica, i naziv polja u padežu ("svrhom", "iznosom").
+  **Bez naziva polja** se prepoznaju iznos uz valutu ("3500 dinara", "7.200,00 rsd", "100 eur" → i polje valuta) i
+  broj računa oblika `160-1234567890123-12`. Iznos se formatira `12.500,00`, a slova prve reči postaju velika.
+  - **Baza + ukucano** — "napravi uplatnicu za Luku Jovanovića, iznos 7000" uzima red Luke Jovanovića iz baze, a
+    iznos zamenjuje ukucanim; bez ijednog reda u bazi pravi se jedan obrazac samo od ukucanih vrednosti (polja bez
+    vrednosti ostaju prazna, fajl se zove po prvoj ukucanoj vrednosti).
+  - **Vrednost kao pretraga, a ne kao unos** — iza "za"/"na ime" polja uplatilac, primalac, poziv na broj i račun su
+    pretraga baze ("za uplatioca Luku Jovanovića", "za poziv na broj 731262-13"); bez "za" isti tekst je ukucana
+    vrednost ("uplatilac Zoran Zorić"). Kad rečenica ima "sve", vrednost koja postoji u bazi je uslov ("za sve uplate
+    sa svrhom Članarina"), a ne ukucan unos.
 - **Polje bez odgovarajuće kolone se preskače** — ostaje prazno, ne dobija "najbližu" vrednost. Nema pogađanja
   prve kolone, a tabela sinonima ("grad"~"mesto"~"odakle"~"iz") važi samo za labele koje ne govore ništa
   drugo ("koji je iz" → Grad, ali "Mesto i datum prijema" se preskače). Aplikacija u četu navodi šta je
-  preskočeno: `Preskočena polja (nema odgovarajuće kolone u bazi): potpis uplatioca`.
+  preskočeno: `Preskočena polja (nema odgovarajuće kolone u bazi ni ukucane vrednosti): potpis uplatioca`, a pre
+  snimanja ispisuje vrednosti koje će se upisati u polja (prvih nekoliko obrazaca).
 - **Ime i prezime u svim oblicima baze:**
   - razdvojene kolone `Ime`, `Prezime` → polje "Ime i prezime" dobija `Luka Jovanović`, "Prezime i ime" dobija
     `Jovanović Luka`;
@@ -97,16 +161,46 @@ odjednom ("za Luku i Milana", "za sve iz Beograda"), svaka u svom fajlu.
 - **Izlazni folderi** — popunjeni PDF-ovi idu na Desktop u `<naziv šablona> - popunjeno` (npr.
   `Nalog_Za_Uplatu - popunjeno`), jedan fajl po osobi (`… - Luka Jovanović.pdf`, uz " (2)" kod istog imena).
   Popunjeni `.docx` idu u `AI-Obrazac-<timestamp>`.
-- **Koji šablon se popunjava** — upit se odnosi na učitani šablon ako (a) pominje njegov naziv, sa razmacima
-  ili donjim crtama ("nalog za uplatu", "Nalog_Za_Uplatu"), u padežu, velikim slovima i bez dijakritika,
-  (b) pominje neki njegov **nadimak** ("uplatnica", "uplatni nalog" za Nalog za uplatu — vidi odeljak 5), ili
-  (v) počinje naredbom za popunjavanje ("Popuni za Luku Jovanovića", "Napravi uplatnicu za …"). Naredba uz
-  učitan šablon važi za taj šablon bez obzira na to koju je nameru model predvideo. Upit koji ne poklopi ništa
-  od ovoga ide na pretragu ili izmenu tabele, kao i ranije.
+- **Koji šablon se popunjava** — uz učitan šablon o tome odlučuje usmerivač (vidi odeljak 1): prompt se odnosi na
+  šablon ako sadrži glagol "napravi/popuni", pominje obrazac (naziv sa razmacima ili donjim crtama — "nalog za
+  uplatu", "Nalog_Za_Uplatu" — u padežu, velikim slovima i bez dijakritika; opšte reči nalog/uplatnica/obrazac/
+  formular/šablon; ili neki njegov **nadimak** — vidi odeljak 5), sadrži ukucane vrednosti polja, ili je gola osoba/
+  uslov koji nađe redove ("Luka Jovanović", "Uplatnica za Luku"). Pitanja i izjave sa novim podacima ne popunjavaju
+  šablon. Primeri koji svi popunjavaju nalog: "trebam nalog za uplatu za Luku Jovanovića", "Ajde napravi ono za
+  Milana Nikolića", "Nalog Luke Jovanovića", "Uplatnica: Luka Jovanović", "da li možeš da napraviš uplatnicu za …",
+  "Штампај налог за уплату за Луку Јовановића", "molim te, ako možeš, popuni nalog za …".
 
 ### 5. Gotovi šabloni (desni panel)
 Panel "ČESTI ŠABLONI" sadrži šablone ugrađene u aplikaciju (`src/main/resources/templates/`); klik na red učitava
-šablon u karticu "Popuni formular". Šabloni **ne ulaze u istoriju fajlova**.
+šablon u karticu "Popuni formular". Šabloni **ne ulaze u istoriju fajlova**. Panel se skroluje, a tačka i oznaka
+tipa pokazuju vrstu fajla (crveno PDF, plavo Word, zeleno Excel). Novi šablon se dodaje tako što se fajl stavi u
+`templates/` i doda jedan red `addTemplateEntry(...)` u `buildTemplatesPanel()`.
+
+Ugrađeno je 10 šablona (zvanični obrasci) i **svih 10 se popunjava**; svaki ima bazu podataka (`Desktop\Data\01…08`, list
+"Polje u obrascu" u svakoj bazi kaže koja kolona ide u koje polje):
+
+| Šablon | Tip | Kako se popunjava |
+|---|---|---|
+| Nalog za uplatu | PDF | 12 polja formulara mapirana u labele; vrednosti iz baze i ukucane (vidi dole) |
+| Priznanica – republička taksa i troškovi posebne usluge | PDF | 15 polja (`TextField1[0..14]`) mapirano u labele (DKP, broj, datum, ime i prezime, konzularna usluga, tarifni broj/iznos za odeljke A i B, član 10 i 11, ukupno, potpis službenog lica); iznosi u formatu novca, "ukupno" sa valutom |
+| Zahtev – informacije od javnog značaja | DOCX | organ vlasti, 7 kućica (☒ za izabrane opcije), opis tražene informacije po redovima, podaci tražioca ispod crta, mesto/datum |
+| Zahtev – informacije o lokaciji | DOCX | datum, podaci podnosioca, parcela/opština/namena u tabelama, Da/Ne za ostale podatke |
+| Prijava na javni konkurs 2025 | DOCX | 11 polja tabele + datum |
+| Predlog programa | DOCX | 161 polje: tabele, tekstualni odeljci ispod naslova, tabele troškova (aktivnosti, organizacioni, ostali, ukupno) i vremenski plan (X) |
+| Prijava – učeničke zadruge 2024 | DOCX | 14 polja tabele + datum |
+| Predlog projekta – učeničke zadruge 2024 | DOCX | 30 polja: podaci zadruge, projekat, dugi tekstovi ispod naslova, oprema, iznosi |
+| Javni poziv – učeničke zadruge 2024 (budžet) | XLSX | 30 ćelija: podnosilac, naziv programa, 5 stavki troškova × 5 kolona, zbirovi; brojevi se upisuju kao brojevi |
+| Diploma – radnik meseca | DOCX | prazna polja `___` |
+
+Položaj svakog polja u Word/Excel obrascima definiše `form.DocxFormTemplates` (vrste: ćelija tabele, dodavanje na kraj
+paragrafa, prvi prazan red ispod naslova, zamena crta `____` u paragrafu, crta iznad natpisa, više redova crta, kućica,
+Da/Ne, zamena celog paragrafa), a upisuje ih `form.DocxFormFiller` (čuva font ćelije, kućice su znaci liste pa se
+za izabrane pravi kopija numeracije sa ☒, ćirilični obrazac dobija ćirilične vrednosti). Excel obrazac upisuje
+`Filler.fillXlsxBytes`. Provera: za svaki red svake baze (ukupno 2.900+ redova, 77.000+ polja) popunjen fajl se ponovo
+otvori i proveri se da je svaka vrednost upisana tačno na svoje mesto — 100%.
+
+Napomene: polje čija je kolona u redu prazna ostaje prazno (ne popunjava se "sličnom" kolonom); ako se ista osoba
+javlja u dve kolone (npr. uplatilac i blagajnik) a nijedan red ne zadovoljava obe, traži se u bilo kojoj (ILI).
 
 **Nalog za uplatu** (`Nalog_Za_Uplatu.pdf`, Obrazac br. 1) — PDF sa besmislenim imenima polja (`Z3[0]`…)
 mapiran je u čitljive labele (`form.PdfTemplateFields`): uplatilac, svrha uplate, primalac, šifra plaćanja, valuta,
@@ -177,10 +271,10 @@ Sve posebne komande (ne obični prompt) počinju sa `/`, isto kao slash-komande 
 | Paket | Sadržaj |
 |---|---|
 | `ui` | `AppWindow` (ceo JavaFX prozor), `Launcher` |
-| `agent` | `AIModel` (klasifikator namere, entiteti, filtriranje, agregati, popunjavanje polja), `AIInfoExtractor` (rešavanje polja obrazaca, šabloni vrednosti, format novca), `IntentClassifier`, `EntityExtractor`, `Tokenizer` |
-| `form` | `Filler` (popunjavanje `.docx`/`.pdf`, izvoz Excela, izlazni folderi), `PdfTemplateFields` (mapa polja i šabloni vrednosti za ugrađene PDF šablone) |
+| `agent` | `AIModel` (klasifikator namere, entiteti, filtriranje, agregati, popunjavanje polja), `AIInfoExtractor` (rešavanje polja obrazaca, šabloni vrednosti, format novca, red(ovi) iz baze + ukucane vrednosti), `PromptRouter` (šta prompt znači uz učitan šablon), `FieldOverrides` (vrednosti polja ukucane u prompt), `IntentCorpus` (ugrađeni korpus za trening namere), `IntentClassifier`, `EntityExtractor`, `Tokenizer` |
+| `form` | `Filler` (popunjavanje `.docx`/`.pdf`/budžet `.xlsx`, izvoz Excela, izlazni folderi), `PdfTemplateFields` (mapa polja, šabloni vrednosti, nazivi polja i nadimci za ugrađene PDF šablone), `DocxFormTemplates` (položaj polja u Word/Excel obrascima) i `DocxFormFiller` (upis u Word obrasce) |
 | `parser`, `service` | Čitanje Excel/Word/PDF u `DocumentData` (tabele + tekst) |
-| `model` | `Document`, `DocumentData`, `TableData`, `TextData`, `FormTemplate` |
+| `model` | `Document`, `DocumentData`, `TableData`, `TextData`, `FormTemplate` (polja, šabloni vrednosti, nazivi polja) |
 | `utils` | `grammarUtils` (ćirilica↔latinica, dijakritici, padeži), `NameNormalizer` (ime/prezime u nominativ), `docUtils` |
 | `resources` | `templates/` (ugrađeni PDF šabloni), `fonts/` (Liberation Sans), `ui/` (CSS, logo, ikonice) |
 
@@ -193,6 +287,21 @@ učitavanje fajlova, klik na šablon, unos prompta, potvrda dijaloga). Test-harn
   padež, bez dijakritika, `Nalog_Za_Uplatu`, prezime pa ime, VELIKA SLOVA…) — namera, prepoznavanje šablona,
   pronalaženje reda i sva polja 100%. Za svih 100 redova napravljen je stvarni PDF, ponovo učitan i upoređen:
   1100/1100 polja tačno. Upiti sa 2 i 3 osobe: 66/66.
+- **Trening "šta god korisnik napiše"** (~4.300 generisanih promptova, isti usmerivač i ekstraktor kao u
+  aplikaciji, čist model koji se pokreće od ugrađenog korpusa): 3.200 kombinacija glagol × obrazac × ime (46 glagola
+  i fraza, 13 naziva obrasca, 8 oblika imena — padež, ASCII, VELIKA SLOVA, prezime-ime, "na ime", "za uplatioca",
+  učtivi/nestrpljivi repovi, uključujući pogrešno ukucane glagole) → usmerivač i pronađeni red **100%**; 700
+  promptova bez glagola ("uplatnica za Luku", "Luka Jovanović", "za Luku…?") 100%; upiti za više osoba 99/99;
+  uslovi (svrha, primalac, iznos veći/manji/između, najveća/najmanja, "sve uplate jedne osobe", "za sve") 100%; ID
+  u 4 oblika (133) i poziv na broj (14) 100%; nepostojeće (nula redova) 4/4; ukucane vrednosti (sva polja,
+  implicitni iznos/valuta/račun, cirilica, baza + ukucano) 100%; negativni primeri — 28 pitanja i 8 izmena tabele
+  ne popunjavaju obrazac (36/36). NB klasifikator sam (bez usmerivača) tačno predviđa nameru u 99,97% kombinacija
+  glagol × obrazac × ime.
+- **Held-out provera** (rečenice napisane odvojeno od generatora, nisu korišćene pri podešavanju): 30 načina da se
+  zatraži nalog ("Trebam nalog…", "Nalog Luke Jovanovića", "Uplatnica: Luka Jovanović", "Popuniti nalog…", cirilica,
+  engleska reč, "Izbaci uplatnicu — Luka Jovanović — sad"…) 29/30 (jedini promašaj je nerazrešiva skraćenica "lk
+  jovanovic"), 11 novih pitanja 11/11 (uključujući "Ima li…", "Postoji li…", "kad je…"), izmene 2/2, ukucane
+  vrednosti + baza 5/5.
 - **Ostale baze:** škole (173 škole → opština, 17 opština → spisak) 100%; `test.xlsx` (plata/grad/zaposlen za sve
   osobe, agregati, "ko živi u <grad>") 100%; `tabela_popunjena caki.xlsx` (ćirilična zaglavlja, upiti u
   nominativu i genitivu) 100%.
@@ -215,8 +324,13 @@ učitavanje fajlova, klik na šablon, unos prompta, potvrda dijaloga). Test-harn
   presek — npr. "uplate iz Novog Sada" traži i mesto primaoca i mesto uplate.
 - Trodelna imena ("Ana Marija Ilić") se razdvajaju na ime i prezime samo ako su obe prve reči poznata imena.
 - Potpis u PDF nalogu se ne popunjava (baza nema odgovarajuću kolonu) — polje ostaje prazno.
-- Dok je šablon učitan, rečenica koja počinje sa "Popuni…/Napravi…/Ispuni…" uvek popunjava taj šablon. Za izmenu
-  Excel tabele koristi izjavu ("Dodaj …", "Marko Markovic ima platu 55000") — te reči nisu naredbe za obrasce.
+- Dok je šablon učitan, rečenica sa glagolom "popuni/napravi/ispuni…" uvek popunjava taj šablon. Za izmenu Excel
+  tabele koristi izjavu ("Dodaj …", "Marko Markovic ima platu 55000") — te reči nisu naredbe za obrasce.
+- Ukucane vrednosti polja rade samo za šablone koji navode nazive polja (`PdfTemplateFields.fieldAliasesFor` — sada
+  Nalog za uplatu); za `.docx` šablone i dalje popunjava baza. Vrednost se završava na prvom zarezu (osim decimalnog
+  "3.500,50"), pa adresa sa zarezom u vrednosti mora da se ukuca bez njega ili posle tačka-zareza.
+- Nema uslova po datumu ("uplate od 12. maja", "iz maja") — datum se zadaje preko `Kolona = Vrednost`
+  ("Datum uplate = 2026-05-12"). Skraćenice imena ("lk jovanovic") se ne prepoznaju.
 - Ugrađeni nadimci šablona (npr. "uplatnica") su u kodu (`PdfTemplateFields.aliasesFor`) i isti su na svakom
   računaru; sopstveni nadimci se uče preko `/nauci` i čuvaju se u `ai-model.bin`, pa važe samo tamo gde se taj
   fajl koristi.

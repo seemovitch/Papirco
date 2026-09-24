@@ -20,9 +20,44 @@ public class FormTemplate {
     // umesto pronaci jednu kolonu istog naziva - labela polja -> sablon sa {Kolona} oznakama, redovi razdvojeni \n
     private Map<String, String> valueSpecs = Map.of();
 
+    // Opciono: drugi nazivi kojima korisnik zove POLJE u recenici ("racun" za "racun primaoca", "suma" za "iznos") -
+    // ako su navedeni, vrednosti polja se mogu ukucati direktno u prompt ("iznos 5000, svrha clanarina"), vidi
+    // agent.FieldOverrides. Labela polja -> lista naziva (mala slova, bez dijakritika).
+    private Map<String, List<String>> fieldAliases = Map.of();
+    // Polja cija vrednost iz recenice moze biti i KLJUC za pretragu baze ("za uplatioca Luku Jovanovica"), a ne
+    // samo ukucana vrednost
+    private java.util.Set<String> lookupLabels = java.util.Set.of();
+
+    // Drugi nazivi kojima korisnik zove ceo obrazac ("prijava", "uplatnica") - da se ne tumace kao uslov pretrage
+    private List<String> nicknames = List.of();
+
+    public List<String> getNicknames() {
+        return nicknames;
+    }
+
+    public void setNicknames(List<String> nicknames) {
+        this.nicknames = nicknames == null ? List.of() : nicknames;
+    }
+
     public FormTemplate(String name, List<String> fields) {
         this.name = name;
         this.fields = fields;
+    }
+
+    public Map<String, List<String>> getFieldAliases() {
+        return fieldAliases;
+    }
+
+    public void setFieldAliases(Map<String, List<String>> fieldAliases) {
+        this.fieldAliases = fieldAliases == null ? Map.of() : fieldAliases;
+    }
+
+    public java.util.Set<String> getLookupLabels() {
+        return lookupLabels;
+    }
+
+    public void setLookupLabels(java.util.Set<String> lookupLabels) {
+        this.lookupLabels = lookupLabels == null ? java.util.Set.of() : lookupLabels;
     }
 
     public Map<String, String> getValueSpecs() {

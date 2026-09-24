@@ -27,8 +27,11 @@ public class ExcelParser {
 
             List<TableData> tables = new ArrayList<>();
             for (Sheet sheet : workbook) {
+                if (isAuxiliarySheet(sheet.getSheetName())) {
+                    continue;
+                }
                 TableData table = parseSheet(sheet);
-                if (table != null) {
+                if (table != null && tables.stream().noneMatch(t -> isTransliteratedCopy(t, table))) {
                     tables.add(table);
                 }
             }
@@ -36,6 +39,39 @@ public class ExcelParser {
         }
     }
 
+    // Listovi sa opisom kolona, izvorima i napomenama nisu podaci - ne smeju da se pretrazuju kao podaci
+    private static boolean isAuxiliarySheet(String name) {
+        String n = utils.grammarUtils.normalizeForMatch(name == null ? "" : name).toLowerCase(java.util.Locale.ROOT).replace('_', ' ');
+        return n.startsWith("opis") || n.startsWith("izvori") || n.startsWith("napomen") || n.startsWith("legenda")
+                || n.startsWith("readme") || n.startsWith("polje u obrazc") || n.startsWith("uputstvo");
+    }
+
+    // List koji je samo latinicna kopija cirilicnog (ista zaglavlja i broj redova, skoro sve celije iste nakon transliteracije;
+    // ne mora biti savrseno - "inox"/"inoks", "MW"/"MV"): bez ovoga bi svaki red bio pronadjen dvaput
+    private static boolean isTransliteratedCopy(TableData original, TableData other) {
+        if (original.getRows().size() != other.getRows().size() || original.getHeaders().size() != other.getHeaders().size()
+                || original.getRows().isEmpty()) {
+            return false;
+        }
+        int same = 0;
+        int total = 0;
+        for (int r = 0; r < original.getRows().size(); r++) {
+            List<String> a = original.getRows().get(r);
+            List<String> b = other.getRows().get(r);
+            for (int c = 0; c < Math.max(a.size(), b.size()); c++) {
+                String x = c < a.size() ? a.get(c) : "";
+                String y = c < b.size() ? b.get(c) : "";
+                if (x.isBlank() && y.isBlank()) {
+                    continue;
+                }
+                total++;
+                if (utils.grammarUtils.cyrToLat(x).equalsIgnoreCase(utils.grammarUtils.cyrToLat(y))) {
+                    same++;
+                }
+            }
+        }
+        return total > 0 && same >= 0.9 * total;
+    }
     private TableData parseSheet(Sheet sheet) {
         int firstRowNum = sheet.getFirstRowNum();
         int lastRowNum = sheet.getLastRowNum();

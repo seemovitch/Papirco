@@ -8,6 +8,9 @@ import agent.AIModel;
 import agent.AIModel.EntityTrainingExample;
 import agent.AIModel.TrainingExample;
 import agent.IntentClassifier.Intent;
+import agent.IntentCorpus;
+import agent.PromptRouter;
+import form.DocxFormTemplates;
 import form.Filler;
 import form.PdfTemplateFields;
 import javafx.animation.FadeTransition;
@@ -71,6 +74,8 @@ import java.util.function.Consumer;
 public class AppWindow extends Application {
 
     private static final Path MODEL_FILE = Path.of("ai-model.bin");
+    // Vise popunjenih fajlova od ovoga odjednom trazi potvrdu korisnika
+    private static final int MAX_FORMS_WITHOUT_CONFIRM = 20;
 
     private static final double CARD_WIDTH = 430;
     private static final double CARD_HEIGHT = 150;
@@ -81,6 +86,7 @@ public class AppWindow extends Application {
 
     private AIModel model;
     private AIInfoExtractor extractor;
+    private PromptRouter router;
 
     private DocumentData currentDocument;
     private Document.DocumentType currentDocumentType;
@@ -128,6 +134,7 @@ public class AppWindow extends Application {
         primaryStage = stage;
         model = loadOrBootstrapModel();
         extractor = new AIInfoExtractor(model);
+        router = new PromptRouter(model);
 
         BorderPane root = new BorderPane();
         root.setTop(buildHeader());
@@ -507,14 +514,28 @@ public class AppWindow extends Application {
                 currentFormTemplate = pdfFields.isEmpty()
                         ? FormTemplate.detectBlanks(file.getName(), data.getText())
                         : new FormTemplate(file.getName(), pdfFields);
+            } else if (DocxFormTemplates.has(file.getName())) {
+                // Poznat Word obrazac (prazne celije tabele, redovi ispod naslova...) - polja i kolone baze su definisani
+                currentFormTemplate = new FormTemplate(file.getName(), new ArrayList<>(DocxFormTemplates.labelsFor(file.getName())));
             } else {
                 currentFormTemplate = FormTemplate.detectBlanks(file.getName(), data.getText());
             }
 
-            currentFormTemplate.setValueSpecs(PdfTemplateFields.specsFor(file.getName()));
+            Map<String, String> specs = PdfTemplateFields.specsFor(file.getName());
+            currentFormTemplate.setValueSpecs(specs.isEmpty() ? DocxFormTemplates.specsFor(file.getName()) : specs);
+            currentFormTemplate.setFieldAliases(PdfTemplateFields.fieldAliasesFor(file.getName()));
+            currentFormTemplate.setLookupLabels(PdfTemplateFields.lookupLabelsFor(file.getName()));
+            currentFormTemplate.setNicknames(PdfTemplateFields.aliasesFor(file.getName()));
             currentFormPath = file.getAbsolutePath();
             formLabel.setText("Učitano: " + file.getName());
-            log("Sablon učitan: " + file.getName() + " - prazna polja: " + currentFormTemplate.getFields());
+            List<String> shownFields = currentFormTemplate.getFields();
+            String fieldList = shownFields.size() <= 16 ? shownFields.toString()
+                    : shownFields.subList(0, 16) + " … (ukupno " + shownFields.size() + " polja)";
+            log("Sablon učitan: " + file.getName() + " - prazna polja: " + fieldList);
+            if (!isFillableForm(file.getName())) {
+                log("Napomena: šabloni tipa ." + type.name() + " se mogu samo učitati i pregledati - popunjavanje je podržano "
+                        + "za .docx i .pdf. Otvori ga u Wordu/Excelu i sačuvaj kao .docx (ili .pdf sa poljima) pa ga učitaj ponovo.");
+            }
             pulseCard(fillFormCard);
             animateCardColor(fillFormColorOverlay, type);
             if (recordInHistory) {
@@ -565,6 +586,15 @@ public class AppWindow extends Application {
         templatesBox.getStyleClass().add("chat-box");
 
         addTemplateEntry("Nalog za uplatu", "/templates/Nalog_Za_Uplatu.pdf", Document.DocumentType.pdf);
+        addTemplateEntry("Priznanica – republička taksa i troškovi posebne usluge", "/templates/Priznanica_Republicka_Taksa_I_Troskovi_Posebne_Usluge.pdf", Document.DocumentType.pdf);
+        addTemplateEntry("Zahtev – informacije od javnog značaja", "/templates/Zahtev-Informacije-Od-Javnog-znacaja.docx", Document.DocumentType.docx);
+        addTemplateEntry("Zahtev – informacije o lokaciji", "/templates/Zahtev_Za_Informacije_O_Lokaciji.docx", Document.DocumentType.docx);
+        addTemplateEntry("Prijava na javni konkurs 2025", "/templates/Prijava-na-javni-konkurs-2025.docx", Document.DocumentType.docx);
+        addTemplateEntry("Predlog programa", "/templates/Predlog-programa.docx", Document.DocumentType.docx);
+        addTemplateEntry("Prijava – učeničke zadruge 2024", "/templates/Prijava-Javni-poziv-ucenicke-zadruge-osnovne-skole-2024.docx", Document.DocumentType.docx);
+        addTemplateEntry("Predlog projekta – učeničke zadruge 2024", "/templates/Predlog-projekta-Javni-poziv-ucenicke-zadruge-osnovne-skole-2024.docx", Document.DocumentType.docx);
+        addTemplateEntry("Diploma – radnik meseca", "/templates/diploma.docx", Document.DocumentType.docx);
+        addTemplateEntry("Javni poziv – učeničke zadruge 2024 (budžet)", "/templates/Javni-poziv-ucenicke-zadruge-osnovne-skole-2024.xlsx", Document.DocumentType.xlsx);
 
         templatesScroll.setContent(templatesBox);
         templatesScroll.setFitToWidth(true);
@@ -590,7 +620,7 @@ public class AppWindow extends Application {
         nameLabel.getStyleClass().add("history-filename");
         nameLabel.setWrapText(true);
 
-        Label metaLabel = new Label((type == Document.DocumentType.pdf ? "PDF" : "DOCX") + " • Šablon");
+        Label metaLabel = new Label(type.name().toUpperCase(Locale.ROOT) + " • Šablon");
         metaLabel.getStyleClass().add("history-meta");
 
         HBox row = new HBox(8, dot, new VBox(2, nameLabel, metaLabel));
@@ -819,6 +849,22 @@ public class AppWindow extends Application {
         }
 
         Intent predicted = model.classify(input);
+
+        // Uz ucitan sablon i dokument odluku o tome sta prompt znaci donosi PromptRouter (pravila + prepoznavanje
+        // glagola, naziva obrasca, pitanja i izjava) - klasifikator namere moze da pogresi, pa se prikazana namera
+        // uskladjuje sa tom odlukom
+        PromptRouter.Route route = PromptRouter.Route.OTHER;
+        boolean formMode = currentDocument != null && currentFormTemplate != null;
+        if (formMode) {
+            route = router.route(currentDocument, currentFormTemplate, formBaseName(currentFormPath),
+                    PdfTemplateFields.aliasesFor(Path.of(currentFormPath).getFileName().toString()), input);
+            if (route == PromptRouter.Route.FILL_TEMPLATE || route == PromptRouter.Route.EDIT_TABLE) {
+                predicted = Intent.FILL_FORM;
+            } else if (route == PromptRouter.Route.ANSWER_QUESTION) {
+                predicted = Intent.EXTRACT_INFORMATION;
+            }
+        }
+
         List<String> entities = model.extractEntities(input);
         log("Namera: " + predicted + "   Entiteti: " + entities);
 
@@ -831,25 +877,23 @@ public class AppWindow extends Application {
             return;
         }
 
-        // Naredba za popunjavanje ("Popuni za Luku Jovanovica", "Napravi uplatnicu za ...") uz ucitan sablon se
-        // odnosi na TAJ sablon, i kad njegov naziv nije pomenut
-        boolean fillCommandForLoadedForm = currentFormTemplate != null && model.startsWithFillCommand(input);
-
-        if (label == Intent.EXTRACT_INFORMATION && !fillCommandForLoadedForm) {
-            handleExtraction(input);
-            return;
+        if (formMode) {
+            // Korisnikova ispravka namere u dijalogu ima prednost nad odlukom usmerivaca
+            if (label != predicted) {
+                route = label == Intent.FILL_FORM ? PromptRouter.Route.FILL_TEMPLATE : PromptRouter.Route.ANSWER_QUESTION;
+            }
+            if (route == PromptRouter.Route.FILL_TEMPLATE) {
+                fillLoadedForm(input);
+                return;
+            }
+            if (route == PromptRouter.Route.ANSWER_QUESTION) {
+                handleExtraction(input);
+                return;
+            }
         }
 
-        boolean mentionsLoadedForm = currentFormTemplate != null
-                && (fillCommandForLoadedForm
-                || model.mentionsTerm(input, formBaseName(currentFormPath))
-                || PdfTemplateFields.aliasesFor(Path.of(currentFormPath).getFileName().toString()).stream()
-                        .anyMatch(alias -> model.mentionsTerm(input, alias)));
-
-        if (mentionsLoadedForm) {
-            Map<String, String> results = extractor.process(currentDocument, input);
-            logResults(results);
-            fillLoadedForm(input);
+        if (label == Intent.EXTRACT_INFORMATION) {
+            handleExtraction(input);
             return;
         }
 
@@ -958,16 +1002,57 @@ public class AppWindow extends Application {
         }
     }
 
+    // Popunjavanje je podrzano samo za .docx (prazna polja ___) i .pdf (AcroForm polja ili ___)
+    private static boolean isFillableFormType(Document.DocumentType type) {
+        return type == Document.DocumentType.docx || type == Document.DocumentType.pdf;
+    }
+
+    // Excel sablon se popunjava samo ako je poznat obrazac (budzet) - inace je samo za pregled
+    private static boolean isFillableForm(String formPath) {
+        Document.DocumentType type = docUtils.determineType(formPath);
+        return isFillableFormType(type)
+                || (type == Document.DocumentType.xlsx && DocxFormTemplates.has(Path.of(formPath).getFileName().toString()));
+    }
+
     private void fillLoadedForm(String input) {
+        if (!isFillableForm(currentFormPath)) {
+            log("Ovaj šablon (" + Path.of(currentFormPath).getFileName() + ") se ne može popuniti - podržani su .docx i .pdf šabloni.");
+            return;
+        }
         try {
             List<Map<String, String>> resolvedFieldsList = extractor.resolveFormFieldsForAll(currentFormTemplate, currentDocument, input);
             log("Pronađeno osoba za popunjavanje: " + resolvedFieldsList.size());
+            // Vrednosti koje ce se STVARNO upisati u polja (prvih nekoliko obrazaca)
+            for (int i = 0; i < Math.min(resolvedFieldsList.size(), 3); i++) {
+                List<String> parts = new ArrayList<>();
+                for (Map.Entry<String, String> e : resolvedFieldsList.get(i).entrySet()) {
+                    if (e.getValue() != null && !e.getValue().isBlank()) {
+                        parts.add(e.getKey() + " = " + e.getValue().replace("\n", " / "));
+                    }
+                }
+                log("  " + (i + 1) + ". " + String.join(" | ", parts));
+            }
+            if (resolvedFieldsList.size() > 3) {
+                log("  ... i još " + (resolvedFieldsList.size() - 3));
+            }
+            // Veliki broj fajlova odjednom ("za sve") trazi potvrdu - inace jedan nespretan prompt zatrpa Desktop
+            if (resolvedFieldsList.size() > MAX_FORMS_WITHOUT_CONFIRM) {
+                Alert confirm = new Alert(AlertType.CONFIRMATION);
+                confirm.setTitle("Potvrda");
+                confirm.setHeaderText(null);
+                confirm.setContentText("Biće napravljeno " + resolvedFieldsList.size() + " popunjenih fajlova. Nastaviti?");
+                Optional<ButtonType> answer = confirm.showAndWait();
+                if (answer.isEmpty() || answer.get() != ButtonType.OK) {
+                    log("Otkazano - nijedan fajl nije napravljen.");
+                    return;
+                }
+            }
             // Polja za koja baza nema odgovarajucu kolonu (ili je ta celija prazna) ostaju prazna - korisniku se kaze koja
             List<String> skippedFields = currentFormTemplate.getFields().stream()
                     .filter(f -> resolvedFieldsList.stream().noneMatch(r -> r.get(f) != null && !r.get(f).isBlank()))
                     .toList();
             if (!resolvedFieldsList.isEmpty() && !skippedFields.isEmpty()) {
-                log("Preskočena polja (nema odgovarajuće kolone u bazi): " + String.join(", ", skippedFields));
+                log("Preskočena polja (nema odgovarajuće kolone u bazi ni ukucane vrednosti): " + String.join(", ", skippedFields));
             }
             boolean isPdf = currentFormPath.toLowerCase(Locale.ROOT).endsWith(".pdf");
             Path folder = isPdf
@@ -1117,6 +1202,12 @@ public class AppWindow extends Application {
                     new TrainingExample("Popuni polja u dokumentu", Intent.FILL_FORM),
                     new TrainingExample("Napravi formular za registraciju", Intent.FILL_FORM)
             ));
+        }
+
+        // Ugradjeni korpus za klasifikaciju namere (stotine nacina da se trazi popunjavanje obrasca / postavi pitanje):
+        // model koji nije treniran ovom verzijom korpusa (novi ili stari ai-model.bin) se jednom dotrenira
+        if (model.getIntentCorpusVersion() < IntentCorpus.VERSION) {
+            model.retrainIntent(IntentCorpus.examples(), IntentCorpus.VERSION);
         }
 
         if (!model.isEntityModelTrained()) {

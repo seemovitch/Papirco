@@ -163,11 +163,17 @@ public class Filler {
     // osobi, svi u jednom zajednickom folderu na Desktop. Vraca putanju do foldera, ili null ako nijedna
     // osoba nije rezultovala bar jednim popunjenim poljem.
     public Path fillDocxTemplateForAll(String templatePath, List<Map<String, String>> allFieldValues) throws IOException {
+        return fillDocxTemplateForAllTo(templatePath, allFieldValues,
+                resolveDesktop().resolve("AI-Obrazac-" + LocalDateTime.now().format(TIMESTAMP)));
+    }
+
+    // Isto, ali u zadati folder (koristi se za proveru bez zatrpavanja Desktopa).
+    public Path fillDocxTemplateForAllTo(String templatePath, List<Map<String, String>> allFieldValues, Path folder) throws IOException {
         String baseName = baseName(templatePath);
-        Path folder = resolveDesktop().resolve("AI-Obrazac-" + LocalDateTime.now().format(TIMESTAMP));
 
         boolean wroteAny = false;
         int count = 0;
+        java.util.Set<String> usedNames = new java.util.HashSet<>();
         for (Map<String, String> fieldValues : allFieldValues) {
             byte[] filled = fillDocxBytes(templatePath, fieldValues);
             if (filled == null) {
@@ -177,7 +183,14 @@ public class Filler {
                 Files.createDirectories(folder);
             }
             count++;
-            Files.write(folder.resolve(outputName(baseName, fieldValues, count, "docx")), filled);
+            String ext = templatePath.toLowerCase(java.util.Locale.ROOT).endsWith(".xlsx") ? "xlsx" : "docx";
+            String name = outputName(baseName, fieldValues, count, ext);
+            // isto ime (npr. ista ustanova u vise redova) - " (2)", " (3)"... umesto pregazivanja
+            String unique = name;
+            for (int n = 2; !usedNames.add(unique.toLowerCase(java.util.Locale.ROOT)); n++) {
+                unique = name.replaceFirst("\\.\\w+$", "") + " (" + n + ")." + ext;
+            }
+            Files.write(folder.resolve(unique), filled);
             wroteAny = true;
         }
 
@@ -316,7 +329,60 @@ public class Filler {
     // Otvara .docx sablon, popunjava svako prazno polje (___) cijim naziv (tekst pre crta na tom redu)
     // odgovara nekom kljucu u fieldValues, i vraca popunjeni dokument kao bajtove. Vraca null ako nijedno
     // polje nije popunjeno.
+    // Poznati Excel obrazac (budzet): vrednosti idu u tacno odredjene celije prvog lista; brojevi se upisuju kao brojevi.
+    // Vraca null ako nijedna celija nije popunjena.
+    private byte[] fillXlsxBytes(String templatePath, Map<String, String> fieldValues) throws IOException {
+        DocxFormTemplates.Definition known = DocxFormTemplates.forFile(Path.of(templatePath).getFileName().toString());
+        if (known == null) {
+            return null;
+        }
+        try (InputStream in = Files.newInputStream(Path.of(templatePath));
+             XSSFWorkbook workbook = new XSSFWorkbook(in)) {
+            boolean filledAny = false;
+            for (DocxFormTemplates.Field f : known.fields()) {
+                String value = fieldValues.get(f.label());
+                if (value == null || value.isBlank()) {
+                    continue;
+                }
+                Sheet sheet = workbook.getSheetAt(f.table());
+                Row row = sheet.getRow(f.row()) != null ? sheet.getRow(f.row()) : sheet.createRow(f.row());
+                org.apache.poi.ss.usermodel.Cell cell = row.getCell(f.col()) != null ? row.getCell(f.col()) : row.createCell(f.col());
+                String v = value.strip();
+                if (v.matches("-?\\d+([.,]\\d+)?")) {
+                    cell.setCellValue(Double.parseDouble(v.replace(',', '.')));
+                } else {
+                    cell.setCellValue(v);
+                }
+                filledAny = true;
+            }
+            if (!filledAny) {
+                return null;
+            }
+            workbook.setForceFormulaRecalculation(true);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            workbook.write(out);
+            return out.toByteArray();
+        }
+    }
+
     private byte[] fillDocxBytes(String templatePath, Map<String, String> fieldValues) throws IOException {
+        if (templatePath.toLowerCase(java.util.Locale.ROOT).endsWith(".xlsx")) {
+            return fillXlsxBytes(templatePath, fieldValues);
+        }
+        // Poznati obrasci (prazne celije tabele, redovi ispod naslova, kucice...) - polozaj polja je definisan u DocxFormTemplates
+        DocxFormTemplates.Definition known = DocxFormTemplates.forFile(Path.of(templatePath).getFileName().toString());
+        if (known != null) {
+            try (InputStream in = Files.newInputStream(Path.of(templatePath));
+                 XWPFDocument document = new XWPFDocument(in)) {
+                if (!DocxFormFiller.fill(document, known.fields(), fieldValues)) {
+                    return null;
+                }
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                document.write(out);
+                return out.toByteArray();
+            }
+        }
+
         boolean[] filledAny = {false};
         try (InputStream in = Files.newInputStream(Path.of(templatePath));
              XWPFDocument document = new XWPFDocument(in)) {
@@ -434,7 +500,25 @@ public class Filler {
     // se da ime izlaznog fajla bude "<Naziv originalnog dokumenta> - <Osoba>.<extension>". Kada se popunjava
     // za vise osoba odjednom i ime nije poznato, redni broj cuva fajlove od preklapanja.
     private String outputName(String baseName, Map<String, String> fieldValues, Integer index, String extension) {
-        String personName = fieldValues.values().stream().findFirst().orElse(null);
+        // Ime fajla po osobi: polje sa imenom ako ga sablon ima ("ime i prezime", "uplatilac"), inace prva vrednost
+        String personName = null;
+        // polje po kojem se fajl zove za poznate obrasce (npr. "naziv ustanove"), pa opsta polja sa imenom osobe
+        List<String> nameFields = new ArrayList<>();
+        DocxFormTemplates.Definition known = DocxFormTemplates.forFile(baseName + "." + extension);
+        if (known != null && known.nameLabel() != null) {
+            nameFields.add(known.nameLabel());
+        }
+        nameFields.addAll(List.of("ime i prezime", "uplatilac", "ime", "prezime"));
+        for (String nameField : nameFields) {
+            String v = fieldValues.get(nameField);
+            if (v != null && !v.isBlank()) {
+                personName = v;
+                break;
+            }
+        }
+        if (personName == null) {
+            personName = fieldValues.values().stream().findFirst().orElse(null);
+        }
         // Vrednost moze imati vise redova (npr. ime + adresa) - za ime fajla se koristi samo prvi red
         if (personName != null) {
             personName = personName.strip().split("\\R", 2)[0];
