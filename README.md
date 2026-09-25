@@ -13,8 +13,15 @@ JavaFX 21.0.8 (GUI).
   missing" grešku kad se pokreće direktno iz IDE-a bez modularnog classpath-a).
 - **CLI:** pokreni `Main` za interaktivni rad u konzoli (`/file <putanja>`, `/form <putanja>`, `/nauci ...`, `/exit`, prompt).
 
-Stanje modela (naučeni intenti/entiteti/aliasi) se čuva u `ai-model.bin` (u radnom direktorijumu) i učitava pri
-sledećem pokretanju. Svaki poslati prompt dodatno trenira klasifikator namere, pa se `ai-model.bin` menja tokom rada.
+**Arhiva modela** (`agent.ModelArchive`) — naučeno stanje (intenti/entiteti/aliasi) čuva se kao verzija u `models/`,
+popisana u `models/models.txt` (naziv verzije → `.bin` fajl → vreme). Prva/podrazumevana verzija se zove
+**"Zorka 1.0"** (`models/zorka-1.0.bin`). Svaki poslati prompt dodatno trenira aktivnu verziju, pa se njen `.bin`
+menja tokom rada. GUI ima **meni modela** (padajuća lista levo dole, pored dugmeta za slanje) koji prikazuje sve
+verzije iz arhive — trenutno samo "Zorka 1.0", ali svaka buduća verzija dodata pozivom `ModelArchive.register(...)`
+se odmah pojavljuje u meniju, bez ikakve druge izmene; biranje druge stavke menja aktivan model za ostatak sesije.
+CLI (`Main`) uvek koristi prvu (podrazumevanu) verziju iz arhive, istu koju koristi i GUI. Ako je projekat pokrenut
+sa starijim `ai-model.bin` (iz vremena pre arhive), on se pri prvom pokretanju automatski premesti u
+`models/zorka-1.0.bin` — naučeno stanje se ne gubi.
 
 ## Funkcionalnosti
 
@@ -28,8 +35,8 @@ pitanja): stotine načina da se traži popunjavanje
 obrasca (glagoli, nazivi obrasca, "možeš li da…", "trebam…", "hajde…", sa imenima u padežu, sa uslovima i ukucanim
 vrednostima), pitanja o podacima i izjave koje dodaju podatke. Generiše se deterministički iz kombinacija, pa je
 uvek isti. Klasifikator gleda reči bez dijakritika i pisma ("Napravi", "napravi", "НАПРАВИ" su isto). Kad se korpus
-promeni, poveća se `IntentCorpus.VERSION` i svaki sačuvan model (`ai-model.bin`) se pri sledećem pokretanju
-**jednom ponovo istrenira** — naučeni entiteti i aliasi se ne diraju.
+promeni, poveća se `IntentCorpus.VERSION` i svaka sačuvana verzija modela (vidi "Arhiva modela" gore) se pri
+sledećem pokretanju **jednom ponovo istrenira** — naučeni entiteti i aliasi se ne diraju.
 
 **Usmerivač promptova** (`agent.PromptRouter`): uz učitan šablon i dokument, odluku šta prompt znači ne donosi
 sam klasifikator (koji može da pogreši) nego pravila, a prikazana namera se uskladi sa tom odlukom. Redosled:
@@ -289,7 +296,7 @@ Sve posebne komande (ne obični prompt) počinju sa `/`, isto kao slash-komande 
 | Paket | Sadržaj |
 |---|---|
 | `ui` | `AppWindow` (ceo JavaFX prozor), `Launcher` |
-| `agent` | `AIModel` (klasifikator namere, entiteti, filtriranje, agregati, popunjavanje polja), `AIInfoExtractor` (rešavanje polja obrazaca, šabloni vrednosti, format novca, red(ovi) iz baze + ukucane vrednosti), `PromptRouter` (šta prompt znači uz učitan šablon), `FieldOverrides` (vrednosti polja ukucane u prompt), `TableJoiner` (spajanje tabela više dokumenata po identitetu osobe), `HeaderResolver` (delimično/sinonimsko poklapanje naziva kolone), `IntentCorpus` (ugrađeni korpus za trening namere), `IntentClassifier`, `EntityExtractor`, `Tokenizer` |
+| `agent` | `AIModel` (klasifikator namere, entiteti, filtriranje, agregati, popunjavanje polja), `AIInfoExtractor` (rešavanje polja obrazaca, šabloni vrednosti, format novca, red(ovi) iz baze + ukucane vrednosti), `PromptRouter` (šta prompt znači uz učitan šablon), `FieldOverrides` (vrednosti polja ukucane u prompt), `TableJoiner` (spajanje tabela više dokumenata po identitetu osobe), `HeaderResolver` (delimično/sinonimsko poklapanje naziva kolone), `ModelArchive` (arhiva verzija modela — "Zorka 1.0"...), `IntentCorpus` (ugrađeni korpus za trening namere), `IntentClassifier`, `EntityExtractor`, `Tokenizer` |
 | `form` | `Filler` (popunjavanje `.docx`/`.pdf`/budžet `.xlsx`, izvoz Excela, izlazni folderi), `PdfTemplateFields` (mapa polja, šabloni vrednosti, nazivi polja i nadimci za ugrađene PDF šablone), `DocxFormTemplates` (položaj polja u Word/Excel obrascima) i `DocxFormFiller` (upis u Word obrasce) |
 | `parser`, `service` | Čitanje Excel/Word/PDF u `DocumentData` (tabele + tekst) |
 | `model` | `Document`, `DocumentData`, `TableData`, `TextData`, `FormTemplate` (polja, šabloni vrednosti, nazivi polja) |
@@ -359,5 +366,5 @@ učitavanje fajlova, klik na šablon, unos prompta, potvrda dijaloga). Test-harn
 - Nema uslova po datumu ("uplate od 12. maja", "iz maja") — datum se zadaje preko `Kolona = Vrednost`
   ("Datum uplate = 2026-05-12"). Skraćenice imena ("lk jovanovic") se ne prepoznaju.
 - Ugrađeni nadimci šablona (npr. "uplatnica") su u kodu (`PdfTemplateFields.aliasesFor`) i isti su na svakom
-  računaru; sopstveni nadimci se uče preko `/nauci` i čuvaju se u `ai-model.bin`, pa važe samo tamo gde se taj
-  fajl koristi.
+  računaru; sopstveni nadimci se uče preko `/nauci` i čuvaju se u aktivnoj verziji modela (`models/zorka-1.0.bin`),
+  pa važe samo tamo gde se taj fajl koristi.

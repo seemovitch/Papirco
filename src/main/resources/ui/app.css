@@ -394,6 +394,59 @@
     -fx-text-fill: #cfcfcf;
 }
 
+/* Meni modela (u studio-chip pilju, levo dole) - izgleda kao obican tekst dok se ne otvori, isto kao stara
+   staticka oznaka "Lokalni model", ali je sad klikabilan padajuci meni sa verzijama iz agent.ModelArchive */
+.model-menu {
+    -fx-background-color: transparent;
+    -fx-border-width: 0;
+    -fx-padding: 0;
+    -fx-mark-color: transparent;
+}
+
+.model-menu .list-cell {
+    -fx-background-color: transparent;
+    -fx-text-fill: #cfcfcf;
+    -fx-font-size: 11px;
+    -fx-padding: 0 2 0 0;
+}
+
+.model-menu:hover .list-cell,
+.model-menu:showing .list-cell {
+    -fx-text-fill: #ffffff;
+}
+
+.model-menu .arrow-button {
+    -fx-background-color: transparent;
+    -fx-padding: 0 0 0 2;
+}
+
+.model-menu .arrow {
+    -fx-background-color: rgba(255, 255, 255, 0.55);
+    -fx-scale-x: 0.7;
+    -fx-scale-y: 0.7;
+}
+
+.combo-box-popup .list-view {
+    -fx-background-color: #1c1c1e;
+    -fx-border-color: rgba(255, 255, 255, 0.15);
+    -fx-border-width: 1;
+    -fx-background-radius: 10;
+    -fx-border-radius: 10;
+}
+
+.combo-box-popup .list-cell {
+    -fx-background-color: transparent;
+    -fx-text-fill: #e5e5e5;
+    -fx-font-size: 12px;
+    -fx-padding: 6 12 6 12;
+}
+
+.combo-box-popup .list-cell:filled:hover,
+.combo-box-popup .list-cell:filled:selected {
+    -fx-background-color: rgba(232, 168, 86, 0.18);
+    -fx-text-fill: #ffffff;
+}
+
 .send-button {
     -fx-background-radius: 22;
     -fx-background-color: #e8a856;

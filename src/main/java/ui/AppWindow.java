@@ -9,6 +9,7 @@ import agent.AIModel.EntityTrainingExample;
 import agent.AIModel.TrainingExample;
 import agent.IntentClassifier.Intent;
 import agent.IntentCorpus;
+import agent.ModelArchive;
 import agent.PromptRouter;
 import agent.TableJoiner;
 import form.DocxFormTemplates;
@@ -80,7 +81,6 @@ import java.util.stream.Collectors;
 
 public class AppWindow extends Application {
 
-    private static final Path MODEL_FILE = Path.of("ai-model.bin");
     // Vise popunjenih fajlova od ovoga odjednom trazi potvrdu korisnika
     private static final int MAX_FORMS_WITHOUT_CONFIRM = 20;
     // Koliko dokumenata se moze imati prikaceno (spojeno) odjednom preko dugmeta "+" levo od prompt polja
@@ -98,6 +98,10 @@ public class AppWindow extends Application {
     private AIModel model;
     private AIInfoExtractor extractor;
     private PromptRouter router;
+    // Arhiva poznatih verzija modela ("Zorka 1.0"...) i verzija koja je trenutno AKTIVNA (prikazana u meniju
+    // modela, levo dole) - svaka verzija je zaseban .bin fajl u models/ (vidi agent.ModelArchive)
+    private final ModelArchive modelArchive = new ModelArchive();
+    private ModelArchive.ModelEntry currentModelEntry;
 
     private DocumentData currentDocument;
     private Document.DocumentType currentDocumentType;
@@ -152,7 +156,8 @@ public class AppWindow extends Application {
     @Override
     public void start(Stage stage) {
         primaryStage = stage;
-        model = loadOrBootstrapModel();
+        currentModelEntry = modelArchive.list().get(0);
+        model = loadOrBootstrapModel(modelArchive.fileFor(currentModelEntry));
         extractor = new AIInfoExtractor(model);
         router = new PromptRouter(model);
 
@@ -1019,9 +1024,24 @@ public class AppWindow extends Application {
 
         Circle chipDot = new Circle(3);
         chipDot.getStyleClass().add("studio-chip-dot");
-        Label chipLabel = new Label("Lokalni model");
-        chipLabel.getStyleClass().add("studio-chip-label");
-        HBox studioChip = new HBox(6, chipDot, chipLabel);
+
+        // Meni modela (levo dole) - lista dolazi iz arhive (agent.ModelArchive); trenutno samo "Zorka 1.0" postoji,
+        // ali svaka buduca verzija dodata u arhivu (register(...)) se ovde ODMAH pojavljuje, bez ikakve druge izmene.
+        // Biranje druge stavke MENJA aktivan model za ostatak sesije (vidi switchModel).
+        List<ModelArchive.ModelEntry> availableModels = modelArchive.list();
+        ComboBox<String> modelMenu = new ComboBox<>();
+        modelMenu.getStyleClass().add("model-menu");
+        for (ModelArchive.ModelEntry entry : availableModels) {
+            modelMenu.getItems().add(entry.name());
+        }
+        modelMenu.setValue(currentModelEntry.name());
+        modelMenu.valueProperty().addListener((obs, oldName, newName) -> {
+            if (newName != null && !newName.equals(oldName)) {
+                switchModel(newName, availableModels);
+            }
+        });
+
+        HBox studioChip = new HBox(6, chipDot, modelMenu);
         studioChip.getStyleClass().add("studio-chip");
         studioChip.setAlignment(Pos.CENTER_LEFT);
 
@@ -1367,9 +1387,28 @@ public class AppWindow extends Application {
 
     private void saveModelQuietly() {
         try {
-            model.save(MODEL_FILE.toString());
+            model.save(modelArchive.fileFor(currentModelEntry).toString());
         } catch (IOException e) {
             log("Upozorenje: model nije sačuvan (" + e.getMessage() + ")");
+        }
+    }
+
+    // Menja AKTIVAN model (izbor u meniju levo dole) - ucitava tu verziju sa diska (ili je pravi/dotrenirava od
+    // ugradjenog korpusa ako jos nema svoj .bin, isto kao pri pokretanju) i obnavlja ekstraktor/usmerivac koji
+    // ga obavijaju (oni cuvaju referencu na model, pa moraju da se naprave iznova).
+    private void switchModel(String name, List<ModelArchive.ModelEntry> models) {
+        ModelArchive.ModelEntry entry = models.stream().filter(m -> m.name().equals(name)).findFirst().orElse(null);
+        if (entry == null || entry.equals(currentModelEntry)) {
+            return;
+        }
+        try {
+            model = loadOrBootstrapModel(modelArchive.fileFor(entry));
+            extractor = new AIInfoExtractor(model);
+            router = new PromptRouter(model);
+            currentModelEntry = entry;
+            log("Aktivan model: " + entry.name());
+        } catch (Exception e) {
+            log("Greška pri učitavanju modela \"" + name + "\": " + e.getMessage());
         }
     }
 
@@ -1386,12 +1425,18 @@ public class AppWindow extends Application {
         return Path.of(formPath).getFileName().toString().replaceFirst("(?i)\\.\\w+$", "").replaceAll("[_\\-]+", " ").trim();
     }
 
+    // Podrazumevana (prva) verzija iz arhive - "Zorka 1.0"
     private static AIModel loadOrBootstrapModel() {
+        ModelArchive archive = new ModelArchive();
+        return loadOrBootstrapModel(archive.fileFor(archive.list().get(0)));
+    }
+
+    private static AIModel loadOrBootstrapModel(Path modelFile) {
         AIModel model = null;
 
-        if (Files.exists(MODEL_FILE)) {
+        if (Files.exists(modelFile)) {
             try {
-                model = AIModel.load(MODEL_FILE.toString());
+                model = AIModel.load(modelFile.toString());
             } catch (Exception e) {
                 model = null;
             }

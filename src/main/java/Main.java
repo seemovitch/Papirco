@@ -9,6 +9,7 @@ import agent.AIModel.TrainingExample;
 import agent.AIModel.EntityTrainingExample;
 import agent.AIInfoExtractor;
 import agent.IntentClassifier.Intent;
+import agent.ModelArchive;
 import form.Filler;
 
 import java.io.IOException;
@@ -23,7 +24,10 @@ import java.util.Scanner;
 //made by: @seemovitch
 public class Main {
 
-    private static final Path MODEL_FILE = Path.of("ai-model.bin");
+    // Arhiva verzija modela (agent.ModelArchive) - CLI deli ISTU aktivnu verziju ("Zorka 1.0") sa GUI-jem
+    // (ui.AppWindow), tako da naucen model ostaje isti bez obzira kroz koji je ulaz pokrenut
+    private static final ModelArchive MODEL_ARCHIVE = new ModelArchive();
+    private static final Path MODEL_FILE = MODEL_ARCHIVE.fileFor(MODEL_ARCHIVE.list().get(0));
 
     public static void main(String[] args) {
         AIModel model = loadOrBootstrapModel();

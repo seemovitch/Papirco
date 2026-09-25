@@ -34,5 +34,5 @@ bin/
 
 ### Papirco ###
 # Istorija ucitanih fajlova - sadrzi APSOLUTNE putanje sa ovog racunara, ne prenosi se izmedju masina
-# (za razliku od ai-model.bin, koji je portabilno naucen model)
+# (za razliku od models/*.bin, koji su portabilno naucene verzije modela)
 /file-history.dat
