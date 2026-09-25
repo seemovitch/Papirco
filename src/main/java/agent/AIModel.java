@@ -1209,6 +1209,14 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
         }
     }
 
+    // Kanonicno puno ime ("Ime Prezime") za jedan red opisan kao mapa header->vrednost - radi bez obzira da li
+    // tabela ima odvojene kolone Ime/Prezime ili jednu spojenu kolonu ("Ime i prezime", "Puno ime"...); null ako
+    // red/tabela nema nijednu prepoznatljivu kolonu imena. Koristi se za spajanje (JOIN) tabela po identitetu
+    // osobe kada je ista osoba upisana u vise razlicitih tabela (vidi TableJoiner).
+    String fullNameOf(Map<String, String> knownValues) {
+        return matchNameField("Ime i prezime", knownValues);
+    }
+
     private int indexOfAny(List<String> words, Set<String> targets) {
         for (int i = 0; i < words.size(); i++) {
             if (targets.contains(words.get(i))) {

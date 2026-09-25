@@ -10,6 +10,7 @@ import agent.AIModel.TrainingExample;
 import agent.IntentClassifier.Intent;
 import agent.IntentCorpus;
 import agent.PromptRouter;
+import agent.TableJoiner;
 import form.DocxFormTemplates;
 import form.Filler;
 import form.PdfTemplateFields;
@@ -563,6 +564,10 @@ public class AppWindow extends Application {
         } else {
             List<TableData> combinedTables = new ArrayList<>(currentDocument.getTables());
             combinedTables.addAll(parsed.getTables());
+            // Tabele koje dele dovoljno istih punih imena (ista osoba upisana u vise fajlova) se spajaju u jednu -
+            // "izdvoj sve o Luki Lukicu" tako nalazi njegove podatke iz SVIH prikacenih fajlova odjednom, i za
+            // pretragu i za popunjavanje obrasca (obe operacije vec nezavisno obradjuju svaku tabelu dokumenta)
+            combinedTables = TableJoiner.withJoins(combinedTables, model);
             currentDocument = new DocumentData(combinedTables, joinText(currentDocument.getText(), parsed.getText()));
         }
         currentWorkingExcelFile = null;

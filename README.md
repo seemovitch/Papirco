@@ -104,6 +104,18 @@ ukucane vrednosti, baza + ukucano).
   ime na početku rečenice ("Marko Markovic je iz Beograda" — model inače uči da je prva reč glagol).
 - Ako ništa strukturirano ne poklopi upit, pada na pretragu teksta/reda sa najvećim preklapanjem reči.
 
+**Spajanje (JOIN) više tabela** (`agent.TableJoiner`) — kad se preko dugmeta "+" prikači drugi/treći dokument (do
+3, vidi odeljak 8), tabele koje dele **dovoljno istih punih imena** (ista osoba upisana u više fajlova) se
+automatski spajaju u jednu: "izdvoj sve o Luki Lukiću" tada vrati njegove podatke iz **svih** prikačenih fajlova
+odjednom (npr. grad iz jednog fajla i telefon iz drugog, u jednom odgovoru), radi i za popunjavanje obrasca —
+polje šablona može doći iz **bilo kog** od spojenih fajlova. Ime se prepoznaje bez obzira da li je tabela
+zapisuje kao jednu kolonu ("Ime i prezime") ili dve ("Ime"/"Prezime"), tolerantno na pismo/velika slova. Red bez
+para u drugoj tabeli (nepoznato ime, ili ime kog nema nigde drugde) ostaje kao svoj red — polja iz tabele u kojoj
+ga nema jednostavno ostaju **prazna**, ništa se ne gubi (FULL OUTER JOIN). Dve tabele se spajaju samo ako dele
+**bar 2** ista puna imena KOJA POKRIVAJU BAR 30% manje tabele — obično poklapanje nekoliko čestih imena između
+dva inače nepovezana fajla (npr. dve odvojene baze od po nekoliko stotina ljudi) tu granicu ne prelazi, pa
+ostaju odvojene.
+
 ### 3. Izvoz rezultata pretrage
 Na EXTRACT_INFORMATION upit, korisnik bira da rezultat vidi **u četu** ili kao **nov Excel fajl** — izvezeni
 fajl sadrži samo kolone stvarno relevantne za taj upit.
@@ -260,7 +272,13 @@ Sve posebne komande (ne obični prompt) počinju sa `/`, isto kao slash-komande 
   menja prema tipu učitanog fajla — **zeleno** Excel, **plavo** Word, **crveno** PDF — uz kratku "pulse"
   potvrdu. Fajl se učitava prevlačenjem ili klikom na karticu.
 - **Istorija fajlova** (levo): jedan red po jedinstvenom fajlu (po apsolutnoj putanji), najsvežiji prvi, klik
-  ponovo učitava taj fajl u odgovarajuću karticu; ponovni pristup ne pravi duplikat.
+  ponovo učitava taj fajl u odgovarajuću karticu; ponovni pristup ne pravi duplikat. Red ima dugme **x** za
+  ručno uklanjanje iz istorije (učitani dokument u memoriji ostaje netaknut). Istorija se čuva u
+  `file-history.dat` (nije u git-u — sadrži apsolutne putanje sa tog računara) i učitava se pri pokretanju;
+  redovi čiji fajl više ne postoji na disku se tiho preskaču.
+- **Dugme "+"** levo od prompt polja otvara birač fajlova za dodavanje **još dokumenata preko** već učitanog
+  (do 3 ukupno) — vidi "Spajanje (JOIN) više tabela" u odeljku 2. Učitavanje jednog fajla (kartica ili klik na
+  red istorije) i dalje **zamenjuje** sve dosad prikačeno; "+" samo **dodaje**.
 - **Čet** (u sredini) sa različitim bojama za korisnikove poruke i odgovore asistenta, animacijom ulaska poruka i
   avatarima.
 - **Gotovi šabloni** (desno) — vidi odeljak 5.
@@ -271,7 +289,7 @@ Sve posebne komande (ne obični prompt) počinju sa `/`, isto kao slash-komande 
 | Paket | Sadržaj |
 |---|---|
 | `ui` | `AppWindow` (ceo JavaFX prozor), `Launcher` |
-| `agent` | `AIModel` (klasifikator namere, entiteti, filtriranje, agregati, popunjavanje polja), `AIInfoExtractor` (rešavanje polja obrazaca, šabloni vrednosti, format novca, red(ovi) iz baze + ukucane vrednosti), `PromptRouter` (šta prompt znači uz učitan šablon), `FieldOverrides` (vrednosti polja ukucane u prompt), `IntentCorpus` (ugrađeni korpus za trening namere), `IntentClassifier`, `EntityExtractor`, `Tokenizer` |
+| `agent` | `AIModel` (klasifikator namere, entiteti, filtriranje, agregati, popunjavanje polja), `AIInfoExtractor` (rešavanje polja obrazaca, šabloni vrednosti, format novca, red(ovi) iz baze + ukucane vrednosti), `PromptRouter` (šta prompt znači uz učitan šablon), `FieldOverrides` (vrednosti polja ukucane u prompt), `TableJoiner` (spajanje tabela više dokumenata po identitetu osobe), `HeaderResolver` (delimično/sinonimsko poklapanje naziva kolone), `IntentCorpus` (ugrađeni korpus za trening namere), `IntentClassifier`, `EntityExtractor`, `Tokenizer` |
 | `form` | `Filler` (popunjavanje `.docx`/`.pdf`/budžet `.xlsx`, izvoz Excela, izlazni folderi), `PdfTemplateFields` (mapa polja, šabloni vrednosti, nazivi polja i nadimci za ugrađene PDF šablone), `DocxFormTemplates` (položaj polja u Word/Excel obrascima) i `DocxFormFiller` (upis u Word obrasce) |
 | `parser`, `service` | Čitanje Excel/Word/PDF u `DocumentData` (tabele + tekst) |
 | `model` | `Document`, `DocumentData`, `TableData`, `TextData`, `FormTemplate` (polja, šabloni vrednosti, nazivi polja) |
@@ -310,6 +328,11 @@ učitavanje fajlova, klik na šablon, unos prompta, potvrda dijaloga). Test-harn
   pretraga preko `Kolona = Vrednost` i naredbe koje nisu izjave (12/12).
 - Greške nađene u pravoj sesiji korisnika (izvezeni čet) su reprodukovane i ispravljene: naredba "Napravi
   uplatnicu za korisnika sa ID = 1" je pravila kolonu, red i `dopuna` fajl umesto da popuni učitani šablon.
+- **Spajanje tabela** (`TableJoiner`): sintetičke dve tabele koje dele većinu imena — 4/4 provere spajanja (red
+  spojen iz obe tabele, red bez para u jednoj ostaje sa praznim poljima iz nje, `AIInfoExtractor` upit i
+  popunjavanje obrasca preko `+` u pravom `AppWindow` nalaze podatke iz OBE odjednom). Negativan test: dve
+  velike, nepovezane baze (svaka ~300–400 osoba) koje slučajno dele i po 40+ istih imena (isti imenik čestih
+  imena/prezimena) se **ne** spajaju — svih 8 parova baza 02–08 ostaje odvojeno.
 
 ## Poznata ograničenja
 
@@ -324,6 +347,10 @@ učitavanje fajlova, klik na šablon, unos prompta, potvrda dijaloga). Test-harn
   presek — npr. "uplate iz Novog Sada" traži i mesto primaoca i mesto uplate.
 - Trodelna imena ("Ana Marija Ilić") se razdvajaju na ime i prezime samo ako su obe prve reči poznata imena.
 - Potpis u PDF nalogu se ne popunjava (baza nema odgovarajuću kolonu) — polje ostaje prazno.
+- Spajanje tabela (`TableJoiner`) prepoznaje identitet samo preko **imena i prezimena osobe** (ne preko npr.
+  naziva ustanove/ID-ja) i samo kad tabela ima kolonu(e) imena. Prag (bar 2 ista imena, bar 30% manje tabele)
+  je heuristika — dve stvarno povezane, ali velike tabele sa malim stvarnim preklapanjem se možda neće spojiti;
+  dve tabele o istim osobama ali sa dosledno drugačije zapisanim imenima (nadimci, inicijali) se neće prepoznati.
 - Dok je šablon učitan, rečenica sa glagolom "popuni/napravi/ispuni…" uvek popunjava taj šablon. Za izmenu Excel
   tabele koristi izjavu ("Dodaj …", "Marko Markovic ima platu 55000") — te reči nisu naredbe za obrasce.
 - Ukucane vrednosti polja rade samo za šablone koji navode nazive polja (`PdfTemplateFields.fieldAliasesFor` — sada
