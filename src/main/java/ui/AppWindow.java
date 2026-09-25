@@ -58,6 +58,7 @@ import model.FormTemplate;
 import model.TableData;
 import service.DocumentService;
 import utils.docUtils;
+import utils.grammarUtils;
 
 import java.io.File;
 import java.io.IOException;
@@ -1340,7 +1341,7 @@ public class AppWindow extends Application {
         }
 
         // "Spoji ove dokumente u eksel" - samo u modelu Zorka 1.1; spaja SVE prikacene .docx (popunjene obrasce) u jedan Excel
-        if (PromptRouter.isMergeFormsRequest(input)) {
+        if (PromptRouter.isMergeFormsRequest(input) || isLearnedMergePhrase(input)) {
             if (!unlimitedDocuments()) {
                 log("Spajanje popunjenih obrazaca u Excel radi samo u modelu \"Zorka 1.1\" - izaberi ga u meniju modela dole levo.");
                 return;
@@ -1574,6 +1575,23 @@ public class AppWindow extends Application {
     // '/nauci <rec>' uci model novu rec/entitet; '/nauci <nadimak> = <vrednost>' dodaje alias/sinonim.
     // Ako <nadimak> vec postoji sa DRUGACIJOM vrednoscu, prvo trazi potvrdu kroz dijalog - inace bi se stari
     // alias necujno pregazio bez ikakvog traga.
+    // "/nauci <moja fraza> = spoji u excel" - korisnikova sopstvena fraza koja spaja prikacene obrasce u Excel; cuva se
+    // kao alias u aktivnom modelu (dakle u Zorka 1.1 fajlu), pa ne utice na druge verzije modela
+    private static boolean isMergeAliasValue(String value) {
+        return grammarUtils.normalizeForMatch(value.trim()).toLowerCase(Locale.ROOT).replaceAll("\\s+", " ").equals("spoji u excel");
+    }
+
+    private boolean isLearnedMergePhrase(String input) {
+        String in = grammarUtils.normalizeForMatch(input.trim()).toLowerCase(Locale.ROOT);
+        for (Map.Entry<String, String> a : model.getAliases().entrySet()) {
+            if (a.getKey() != null && a.getValue() != null && isMergeAliasValue(a.getValue())
+                    && in.contains(grammarUtils.normalizeForMatch(a.getKey().trim()).toLowerCase(Locale.ROOT))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void teach(String rest) {
         if (rest.isEmpty()) {
             log("Napiši: '/nauci <rec>' ili '/nauci <nadimak> = <ispravna vrednost>'.");
@@ -1597,7 +1615,9 @@ public class AppWindow extends Application {
 
                 model.addAlias(alias, value);
                 saveModelQuietly();
-                log("Naučeno: \"" + alias + "\" sada znači isto što i \"" + value + "\".");
+                log(isMergeAliasValue(value)
+                        ? "Naučeno: prompt koji sadrži \"" + alias + "\" ubuduće spaja prikačene Word obrasce u Excel (radi u modelu Zorka 1.1)."
+                        : "Naučeno: \"" + alias + "\" sada znači isto što i \"" + value + "\".");
             } else {
                 model.teachEntity(rest);
                 saveModelQuietly();

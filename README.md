@@ -226,7 +226,9 @@ između nepromenjenog teksta šablona i upisane vrednosti ne može odrediti bez 
   (`PromptRouter.isMergeFormsRequest` — glagol spajanja/pretvaranja + reč Excel, tolerantno na ćirilicu, padeže i
   grešku u "excel/eksel/ekscel/exel"; ne aktivira se ni na jedan od ~6.700 primera korpusa namere). Spaja SVE
   prikačene `.docx` fajlove. U "Zorka 1.1" broj prikačenih dokumenata (dugme "+") **nije ograničen** (u ostalim
-  modelima ostaje 3); u "Zorka 1.0" prompt samo javlja da treba izabrati "Zorka 1.1".
+  modelima ostaje 3); u "Zorka 1.0" prompt samo javlja da treba izabrati "Zorka 1.1". Sopstvene fraze se uče
+  komandom `/nauci <fraza> = spoji u excel` (npr. `/nauci saberi mi to = spoji u excel`) — čuvaju se kao alias u
+  aktivnom modelu, pa posle toga svaki prompt koji sadrži tu frazu spaja obrasce.
 - **Spajanje više popunjenih primeraka u Excel** — dok je aktivan model "Zorka 1.1" (vidi "Pokretanje" gore),
   kartica "Popuni formular" prevlačenjem ili izborom **više fajlova istog obrasca odjednom** umesto učitavanja
   jednog praznog šablona pokreće `AppWindow.loadFilledFormsAndExport`: svaki fajl se prepozna (`detectTemplate`),
