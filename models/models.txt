@@ -1,1 +1,2 @@
 Zorka 1.0	zorka-1.0.bin	1790337474090
+Zorka 1.1	zorka-1.1.bin	1790353597319

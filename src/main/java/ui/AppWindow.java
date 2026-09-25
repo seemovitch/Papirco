@@ -229,10 +229,11 @@ public class AppWindow extends Application {
                 overlay -> extractColorOverlay = overlay,
                 // Dok ima prikacenih fajlova, klik na karticu otvara modal sa spiskom (umesto birac fajlova) -
                 // birac fajlova za DODATNE fajlove je dugme "+" levo od kartice
-                () -> { if (attachedDocuments.isEmpty()) chooseFile(this::loadDocumentFile); else showAttachedFilesModal(); });
+                () -> { if (attachedDocuments.isEmpty()) chooseFile(this::loadDocumentFile); else showAttachedFilesModal(); },
+                null);
         fillFormCard = buildTypeCard("Popuni formular", "Prevuci Word ili PDF šablon — ili klikni za pregled",
                 formLabel, this::loadFormFile, "card-fill-form", new String[]{"DOC", "PDF"},
-                overlay -> fillFormColorOverlay = overlay, null);
+                overlay -> fillFormColorOverlay = overlay, null, this::tryExportMultipleForms);
 
         // "+" levo od kartice "Izvuci informacije" - dodaje jos dokumenata (do MAX_ATTACHED_DOCUMENTS) PREKO
         // vec ucitanog, bez potrebe da se prvo zameni ono sto je vec ucitano
@@ -252,9 +253,12 @@ public class AppWindow extends Application {
     // overlaySetter prima providan sloj koji ce se kasnije animirati (fade) u boju tipa ucitanog fajla - svaka
     // kartica cuva SVOJ sloj u sopstveno polje (extractColorOverlay / fillFormColorOverlay). onClickOverride,
     // ako je zadat, potpuno zamenjuje podrazumevani klik (otvaranje birača fajlova preko chooseFile).
+    // multiFileHandler (nullable, samo kartica "Popuni formular") dobija priliku da obradi VISE prevucenih ili
+    // izabranih fajlova odjednom (spajanje popunjenih obrazaca u Excel - vidi tryExportMultipleForms) - ako vrati
+    // false (npr. aktivan model nije "Zorka 1.1"), ponasanje pada nazad na staro: ucitava se samo prvi fajl.
     private StackPane buildTypeCard(String title, String hintText, Label statusLabel, Consumer<File> onFile,
                                      String fillStyleClass, String[] fileTypes, Consumer<Rectangle> overlaySetter,
-                                     Runnable onClickOverride) {
+                                     Runnable onClickOverride, java.util.function.Predicate<List<File>> multiFileHandler) {
         Rectangle base = softRect(CARD_WIDTH, CARD_HEIGHT);
         base.getStyleClass().addAll("card-shape", fillStyleClass);
 
@@ -305,7 +309,9 @@ public class AppWindow extends Application {
             List<File> files = event.getDragboard().getFiles();
             boolean success = files != null && !files.isEmpty();
             if (success) {
-                onFile.accept(files.get(0));
+                if (files.size() <= 1 || multiFileHandler == null || !multiFileHandler.test(files)) {
+                    onFile.accept(files.get(0));
+                }
             }
             event.setDropCompleted(success);
             event.consume();
@@ -313,6 +319,8 @@ public class AppWindow extends Application {
         panel.setOnMouseClicked(e -> {
             if (onClickOverride != null) {
                 onClickOverride.run();
+            } else if (multiFileHandler != null) {
+                chooseFiles(onFile, multiFileHandler);
             } else {
                 chooseFile(onFile);
             }
@@ -514,6 +522,20 @@ public class AppWindow extends Application {
         File file = chooser.showOpenDialog(promptField.getScene().getWindow());
         if (file != null) {
             onFile.accept(file);
+        }
+    }
+
+    // Kao chooseFile, ali dozvoljava izbor VISE fajlova odjednom (klik na "Popuni formular" kad kartica ima
+    // multiFileHandler) - ako je izabran vise od jednog i handler ih prihvati (spajanje popunjenih obrazaca u
+    // Excel), tu se staje; inace se ponasanje vraca na obicno ucitavanje PRVOG izabranog fajla kao sablona.
+    private void chooseFiles(Consumer<File> onFile, java.util.function.Predicate<List<File>> multiFileHandler) {
+        FileChooser chooser = new FileChooser();
+        List<File> files = chooser.showOpenMultipleDialog(promptField.getScene().getWindow());
+        if (files == null || files.isEmpty()) {
+            return;
+        }
+        if (files.size() <= 1 || !multiFileHandler.test(files)) {
+            onFile.accept(files.get(0));
         }
     }
 
@@ -725,6 +747,107 @@ public class AppWindow extends Application {
         });
 
         modal.show();
+    }
+
+    // Ugradjeni (prazan) original svakog poznatog Word obrasca - potreban DocxFormReader-u kao osnova za
+    // poredjenje pri citanju VEC POPUNJENOG primerka (vidi loadFilledFormsAndExport). Kljucevi su isti kao
+    // DocxFormTemplates.knownFileNames() (malim slovima); putanje su iste kao u addTemplateEntry gore.
+    private static final Map<String, String> KNOWN_DOCX_RESOURCES = Map.of(
+            "zahtev-informacije-od-javnog-znacaja.docx", "/templates/Zahtev-Informacije-Od-Javnog-znacaja.docx",
+            "zahtev_za_informacije_o_lokaciji.docx", "/templates/Zahtev_Za_Informacije_O_Lokaciji.docx",
+            "prijava-na-javni-konkurs-2025.docx", "/templates/Prijava-na-javni-konkurs-2025.docx",
+            "predlog-programa.docx", "/templates/Predlog-programa.docx",
+            "prijava-javni-poziv-ucenicke-zadruge-osnovne-skole-2024.docx", "/templates/Prijava-Javni-poziv-ucenicke-zadruge-osnovne-skole-2024.docx",
+            "predlog-projekta-javni-poziv-ucenicke-zadruge-osnovne-skole-2024.docx", "/templates/Predlog-projekta-Javni-poziv-ucenicke-zadruge-osnovne-skole-2024.docx"
+    );
+
+    // "Zorka 1.1" - vise POPUNJENIH primeraka istog Word obrasca odjednom (prevucenih ili izabranih na kartici
+    // "Popuni formular") spaja se u JEDAN Excel, gde je svaki red jedan fajl a zaglavlja su nazivi polja obrasca
+    // (vidi loadFilledFormsAndExport). Van "Zorka 1.1" ovo ostaje iskljuceno - kartica se ponasa kao pre
+    // (ucitava se samo prvi fajl kao prazan sablon), da se ne bi iznenadilo postojece korisnike.
+    private boolean tryExportMultipleForms(List<File> files) {
+        List<File> docxFiles = files.stream()
+                .filter(f -> f.getName().toLowerCase(Locale.ROOT).endsWith(".docx"))
+                .toList();
+        if (docxFiles.size() < 2) {
+            return false;
+        }
+        if (currentModelEntry == null || !"Zorka 1.1".equalsIgnoreCase(currentModelEntry.name())) {
+            log("Spajanje više popunjenih obrazaca u jedan Excel zahteva model \"Zorka 1.1\" "
+                    + "(izaberi ga u meniju modela dole levo) - učitan je samo prvi fajl.");
+            return false;
+        }
+        loadFilledFormsAndExport(docxFiles);
+        return true;
+    }
+
+    // Cita svaki fajl kao VEC POPUNJEN primerak nekog poznatog Word obrasca (form.DocxFormReader - poredi sa
+    // ugradjenim praznim originalom da bi izvukao upisane vrednosti), pa sve redove spaja u jedan .xlsx (Filler.
+    // exportExcel) sa zaglavljima = nazivi polja obrasca. Svi fajlovi moraju biti ISTI obrazac - fajl koji nije
+    // prepoznat ili je drugaciji obrazac od ostalih se preskace (uz poruku), ne prekida ceo posao.
+    private void loadFilledFormsAndExport(List<File> files) {
+        try {
+            String templateKey = null;
+            form.DocxFormTemplates.Definition def = null;
+            List<Map<String, String>> rows = new ArrayList<>();
+
+            for (File f : files) {
+                try (InputStream in = Files.newInputStream(f.toPath());
+                     org.apache.poi.xwpf.usermodel.XWPFDocument filledDoc = new org.apache.poi.xwpf.usermodel.XWPFDocument(in)) {
+                    String key = form.DocxFormReader.detectTemplate(filledDoc);
+                    if (key == null) {
+                        log("Obrazac nije prepoznat: " + f.getName() + " (preskočen).");
+                        continue;
+                    }
+                    if (templateKey == null) {
+                        templateKey = key;
+                        def = form.DocxFormTemplates.forFile(key);
+                    } else if (!templateKey.equals(key)) {
+                        log("Fajl " + f.getName() + " je drugačiji obrazac (" + key + ") od ostalih (" + templateKey + ") - preskočen.");
+                        continue;
+                    }
+                    String resourcePath = KNOWN_DOCX_RESOURCES.get(key);
+                    if (resourcePath == null) {
+                        log("Nema ugrađenog originala za obrazac: " + key + " - preskočen.");
+                        continue;
+                    }
+                    try (InputStream origIn = getClass().getResourceAsStream(resourcePath)) {
+                        if (origIn == null) {
+                            log("Originalni šablon nije pronađen u aplikaciji: " + resourcePath);
+                            continue;
+                        }
+                        org.apache.poi.xwpf.usermodel.XWPFDocument original = new org.apache.poi.xwpf.usermodel.XWPFDocument(origIn);
+                        rows.add(form.DocxFormReader.read(original, filledDoc, def.fields()));
+                        original.close();
+                    }
+                } catch (IOException ex) {
+                    log("Greška pri čitanju " + f.getName() + ": " + ex.getMessage());
+                }
+            }
+
+            if (def == null || rows.isEmpty()) {
+                log("Nijedan fajl nije mogao da se pročita kao poznat, popunjen obrazac.");
+                return;
+            }
+
+            List<String> headers = def.labels();
+            List<List<String>> table = new ArrayList<>();
+            for (Map<String, String> row : rows) {
+                List<String> line = new ArrayList<>();
+                for (String h : headers) {
+                    line.add(row.getOrDefault(h, ""));
+                }
+                table.add(line);
+            }
+            Path out = new Filler().exportExcel(headers, table);
+            if (out != null) {
+                log("Spojeno " + rows.size() + " popunjenih obrazaca (" + templateKey + ") u " + out.getFileName() + " (Desktop).");
+            } else {
+                log("Nije bilo šta da se izveze.");
+            }
+        } catch (Exception ex) {
+            log("Greška pri spajanju obrazaca: " + ex.getMessage());
+        }
     }
 
     // Za PDF sablon prvo pokusava da procita PRAVA (AcroForm) formularska polja - ako ih ima, TO su polja

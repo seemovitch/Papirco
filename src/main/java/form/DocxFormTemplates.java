@@ -63,6 +63,12 @@ public final class DocxFormTemplates {
         return fileName == null ? null : BY_FILE.get(fileName.toLowerCase(Locale.ROOT));
     }
 
+    // Nazivi (mala slova) SVIH poznatih obrazaca - koristi se za prepoznavanje kog obrasca je dati (mozda
+    // popunjen, mozda drugacije nazvan) fajl primerak (vidi form.DocxFormReader.detectTemplate)
+    public static java.util.Set<String> knownFileNames() {
+        return BY_FILE.keySet();
+    }
+
     public static List<String> labelsFor(String fileName) {
         Definition d = forFile(fileName);
         return d == null ? List.of() : d.labels();

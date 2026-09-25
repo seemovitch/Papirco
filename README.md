@@ -17,11 +17,18 @@ JavaFX 21.0.8 (GUI).
 popisana u `models/models.txt` (naziv verzije → `.bin` fajl → vreme). Prva/podrazumevana verzija se zove
 **"Zorka 1.0"** (`models/zorka-1.0.bin`). Svaki poslati prompt dodatno trenira aktivnu verziju, pa se njen `.bin`
 menja tokom rada. GUI ima **meni modela** (padajuća lista levo dole, pored dugmeta za slanje) koji prikazuje sve
-verzije iz arhive — trenutno samo "Zorka 1.0", ali svaka buduća verzija dodata pozivom `ModelArchive.register(...)`
-se odmah pojavljuje u meniju, bez ikakve druge izmene; biranje druge stavke menja aktivan model za ostatak sesije.
-CLI (`Main`) uvek koristi prvu (podrazumevanu) verziju iz arhive, istu koju koristi i GUI. Ako je projekat pokrenut
-sa starijim `ai-model.bin` (iz vremena pre arhive), on se pri prvom pokretanju automatski premesti u
-`models/zorka-1.0.bin` — naučeno stanje se ne gubi.
+verzije iz arhive; biranje druge stavke menja aktivan model za ostatak sesije. CLI (`Main`) uvek koristi prvu
+(podrazumevanu) verziju iz arhive, istu koju koristi i GUI. Ako je projekat pokrenut sa starijim `ai-model.bin`
+(iz vremena pre arhive), on se pri prvom pokretanju automatski premesti u `models/zorka-1.0.bin` — naučeno stanje
+se ne gubi.
+
+**"Zorka 1.1"** (`models/zorka-1.1.bin`) — registrovana kao tačna kopija naučenog stanja "Zorka 1.0" u trenutku
+kreiranja (nasleđuje sve dotad naučeno, pa se dalje samostalno dotrenirava nezavisno od "Zorka 1.0"). Aktivira se
+u istom meniju modela. Dok je aktivna, kartica **"Popuni formular"** dobija dodatnu sposobnost: prevlačenje (ili
+klik pa izbor preko birača fajlova) **više VEĆ POPUNJENIH primeraka istog Word obrasca odjednom** ne učitava samo
+jedan kao prazan šablon, nego ih **čita unazad** (`form.DocxFormReader`) i spaja u **jedan Excel** — zaglavlja su
+nazivi polja obrasca, svaki red je jedan fajl. Van "Zorka 1.1" kartica se ponaša kao pre (učitava se samo prvi
+prevučeni/izabrani fajl). Vidi "Čitanje unazad iz popunjenog Word obrasca" u odeljku 2.
 
 ## Funkcionalnosti
 
@@ -189,6 +196,38 @@ odjednom ("za Luku i Milana", "za sve iz Beograda"), svaka u svom fajlu.
   Milana Nikolića", "Nalog Luke Jovanovića", "Uplatnica: Luka Jovanović", "da li možeš da napraviš uplatnicu za …",
   "Штампај налог за уплату за Луку Јовановића", "molim te, ako možeš, popuni nalog za …".
 
+### 4a. Čitanje unazad iz popunjenog Word obrasca ("Zorka 1.1")
+`form.DocxFormReader` radi suprotno od `Filler`/`DocxFormTemplates`-punjenja: iz VEĆ POPUNJENOG `.docx` primerka
+jednog od 6 poznatih Word obrazaca (tabela iznad, oni sa `DocxFormTemplates` definicijom) izvlači nazad tačno one
+vrednosti koje su upisane, poredeći ga sa ugrađenim praznim originalom na istoj strukturnoj poziciji (tabela/red/
+kolona ili paragraf-sidro) — mnoge vrste polja samo DODAJU tekst ili delimično zamene deo paragrafa, pa se granica
+između nepromenjenog teksta šablona i upisane vrednosti ne može odrediti bez originala za poređenje.
+
+- **`DocxFormReader.detectTemplate(doc)`** — prepoznaje KOJI je od 6 poznatih obrazaca dati fajl (popunjen ili
+  prazan, drugačije nazvan) tako što proveri koliki procenat sidara/polja tog obrasca postoji u dokumentu; vraća
+  najbolje poklapanje ako je ≥ 70%. Ispravno prepoznaje svih 6 obrazaca kad im se da njihov sopstveni prazan original.
+- **Čitanje po vrsti polja** — svaka od 11 vrsta (`CELL`, `CELL_APPEND`, `CELL_REGEX`, `CELL_YESNO`, `APPEND`,
+  `AFTER_HEADING`, `REGEX`, `UNDERSCORE_ABOVE`, `UNDERSCORE_LINES`, `CHECK`, `REPLACE_PARAGRAPH`) ima svoju obrnutu
+  logiku (diff prefiksa, diff regex-a naspram crta za popunjavanje, poređenje numeracije liste za kućice…).
+  Paragraf/ćelija na koju se sidro odnosi se u popunjenom dokumentu traži i po **istoj apsolutnoj poziciji** kao u
+  originalu kad sidro samo po tekstu više ne uspe da se nađe (npr. sidro "У _" za polje "mesto" namerno obuhvata deo
+  prazne linije, pa posle popunjavanja više ne postoji doslovno u tekstu) — pozicija je pouzdana jer popunjavanje
+  ne dodaje/uklanja paragrafe, samo menja tekst unutar njih.
+- **Više praznina u istom paragrafu** (npr. "дана ___20__ године" — dan/mesec i godina u istom paragrafu, bez
+  razdvajača) razrešava se poravnanjem statičkih delova teksta počev **od kraja paragrafa unazad**, da se izbegne
+  da upisana vrednost slučajno sadrži isti kratak statički razdvajač (npr. dan="20").
+- **Kućica (CHECK)** može da se pročita samo kao označena/neoznačena ("Da"/ništa) — tačan tekst koji ju je markirao
+  (npr. "X" u bazi) se ne može povratiti, samo činjenica da je označena.
+- **Provera tačnosti** — round-trip test: isti (već 100%-tačno dokazan) tok punjenja stvarnim redovima baze u svih
+  6 obrazaca, pa čitanje popunjenog rezultata nazad i poređenje sa tačno onim što je upisano — **9806/9806** polja
+  tačno (40 redova × 6 obrazaca, uz normalizaciju pisma za poređenje i posebno pravilo za kućice).
+- **Spajanje više popunjenih primeraka u Excel** — dok je aktivan model "Zorka 1.1" (vidi "Pokretanje" gore),
+  kartica "Popuni formular" prevlačenjem ili izborom **više fajlova istog obrasca odjednom** umesto učitavanja
+  jednog praznog šablona pokreće `AppWindow.loadFilledFormsAndExport`: svaki fajl se prepozna (`detectTemplate`),
+  pročita nazad (`DocxFormReader.read`) i spoji u jedan `.xlsx` (`Filler.exportExcel`) — zaglavlja su nazivi polja
+  obrasca, svaki red jedan fajl. Fajl koji nije prepoznat, ili je drugačiji obrazac od ostalih, se preskače uz
+  poruku u četu, ne prekida ceo posao.
+
 ### 5. Gotovi šabloni (desni panel)
 Panel "ČESTI ŠABLONI" sadrži šablone ugrađene u aplikaciju (`src/main/resources/templates/`); klik na red učitava
 šablon u karticu "Popuni formular". Šabloni **ne ulaze u istoriju fajlova**. Panel se skroluje, a tačka i oznaka
@@ -283,9 +322,16 @@ Sve posebne komande (ne obični prompt) počinju sa `/`, isto kao slash-komande 
   ručno uklanjanje iz istorije (učitani dokument u memoriji ostaje netaknut). Istorija se čuva u
   `file-history.dat` (nije u git-u — sadrži apsolutne putanje sa tog računara) i učitava se pri pokretanju;
   redovi čiji fajl više ne postoji na disku se tiho preskaču.
-- **Dugme "+"** levo od prompt polja otvara birač fajlova za dodavanje **još dokumenata preko** već učitanog
-  (do 3 ukupno) — vidi "Spajanje (JOIN) više tabela" u odeljku 2. Učitavanje jednog fajla (kartica ili klik na
-  red istorije) i dalje **zamenjuje** sve dosad prikačeno; "+" samo **dodaje**.
+- **Dugme "+"** levo od kartice "Izvuci informacije" otvara birač fajlova za dodavanje **još dokumenata preko**
+  već učitanog (do 3 ukupno) — vidi "Spajanje (JOIN) više tabela" u odeljku 2. Učitavanje jednog fajla (kartica
+  ili klik na red istorije) i dalje **zamenjuje** sve dosad prikačeno; "+" samo **dodaje**. Dok ima prikačenih
+  fajlova, klik na samu karticu (umesto birača fajlova) otvara **modal** sa spiskom svih prikačenih fajlova — "X"
+  gore desno zatvara bez izmena, "x" pored svakog fajla ga uklanja pojedinačno iz upotrebe, "Ukloni sve" dole
+  prazni sve odjednom (modal se tada sam zatvara).
+- **Kartica "Popuni formular"** — dok je aktivan model "Zorka 1.1" (meni modela dole levo), prevlačenje ili izbor
+  **više fajlova odjednom** (umesto jednog) na tu karticu ne učitava prvi kao prazan šablon nego spaja sve
+  prepoznate popunjene primerke istog obrasca u jedan Excel — vidi "Čitanje unazad iz popunjenog Word obrasca" u
+  odeljku 4a.
 - **Čet** (u sredini) sa različitim bojama za korisnikove poruke i odgovore asistenta, animacijom ulaska poruka i
   avatarima.
 - **Gotovi šabloni** (desno) — vidi odeljak 5.
@@ -297,7 +343,7 @@ Sve posebne komande (ne obični prompt) počinju sa `/`, isto kao slash-komande 
 |---|---|
 | `ui` | `AppWindow` (ceo JavaFX prozor), `Launcher` |
 | `agent` | `AIModel` (klasifikator namere, entiteti, filtriranje, agregati, popunjavanje polja), `AIInfoExtractor` (rešavanje polja obrazaca, šabloni vrednosti, format novca, red(ovi) iz baze + ukucane vrednosti), `PromptRouter` (šta prompt znači uz učitan šablon), `FieldOverrides` (vrednosti polja ukucane u prompt), `TableJoiner` (spajanje tabela više dokumenata po identitetu osobe), `HeaderResolver` (delimično/sinonimsko poklapanje naziva kolone), `ModelArchive` (arhiva verzija modela — "Zorka 1.0"...), `IntentCorpus` (ugrađeni korpus za trening namere), `IntentClassifier`, `EntityExtractor`, `Tokenizer` |
-| `form` | `Filler` (popunjavanje `.docx`/`.pdf`/budžet `.xlsx`, izvoz Excela, izlazni folderi), `PdfTemplateFields` (mapa polja, šabloni vrednosti, nazivi polja i nadimci za ugrađene PDF šablone), `DocxFormTemplates` (položaj polja u Word/Excel obrascima) i `DocxFormFiller` (upis u Word obrasce) |
+| `form` | `Filler` (popunjavanje `.docx`/`.pdf`/budžet `.xlsx`, izvoz Excela, izlazni folderi), `PdfTemplateFields` (mapa polja, šabloni vrednosti, nazivi polja i nadimci za ugrađene PDF šablone), `DocxFormTemplates` (položaj polja u Word/Excel obrascima), `DocxFormFiller` (upis u Word obrasce) i `DocxFormReader` (obrnuto — čitanje vrednosti nazad iz već popunjenog Word obrasca, "Zorka 1.1") |
 | `parser`, `service` | Čitanje Excel/Word/PDF u `DocumentData` (tabele + tekst) |
 | `model` | `Document`, `DocumentData`, `TableData`, `TextData`, `FormTemplate` (polja, šabloni vrednosti, nazivi polja) |
 | `utils` | `grammarUtils` (ćirilica↔latinica, dijakritici, padeži), `NameNormalizer` (ime/prezime u nominativ), `docUtils` |
@@ -340,6 +386,13 @@ učitavanje fajlova, klik na šablon, unos prompta, potvrda dijaloga). Test-harn
   popunjavanje obrasca preko `+` u pravom `AppWindow` nalaze podatke iz OBE odjednom). Negativan test: dve
   velike, nepovezane baze (svaka ~300–400 osoba) koje slučajno dele i po 40+ istih imena (isti imenik čestih
   imena/prezimena) se **ne** spajaju — svih 8 parova baza 02–08 ostaje odvojeno.
+- **Čitanje unazad** (`DocxFormReader`, "Zorka 1.1"): round-trip test nad svih 6 poznatih Word obrazaca — isti
+  (već dokazano tačan) tok punjenja stvarnim redovima baze, pa čitanje popunjenog fajla nazad preko
+  `DocxFormReader.read` i poređenje sa tačno upisanim vrednostima — **9806/9806** polja tačno (40 redova ×
+  6 obrazaca), plus `detectTemplate` tačno prepoznaje svih 6 obrazaca nad sopstvenim praznim originalom. Provereno
+  i kroz pravi `AppWindow`: prebacivanje na "Zorka 1.1" preko menija modela, pa prevlačenje 2 popunjena primerka
+  istog obrasca na karticu "Popuni formular" — tačan spojen `.xlsx` sa 2 reda; van "Zorka 1.1" isti fajlovi
+  ispravno padaju nazad na staro ponašanje (učitava se samo prvi kao prazan šablon).
 
 ## Poznata ograničenja
 
@@ -368,3 +421,8 @@ učitavanje fajlova, klik na šablon, unos prompta, potvrda dijaloga). Test-harn
 - Ugrađeni nadimci šablona (npr. "uplatnica") su u kodu (`PdfTemplateFields.aliasesFor`) i isti su na svakom
   računaru; sopstveni nadimci se uče preko `/nauci` i čuvaju se u aktivnoj verziji modela (`models/zorka-1.0.bin`),
   pa važe samo tamo gde se taj fajl koristi.
+- `DocxFormReader` radi samo za jedan od 6 poznatih Word obrazaca (iste definicije kao punjenje) — nepoznat `.docx`
+  se ne prepoznaje (`detectTemplate` vraća `null`). Kućica (`CHECK`) se čita samo kao označena/neoznačena, ne i
+  tačan tekst koji ju je markirao (npr. "X" iz baze) — inherentno ograničenje, kućica ne pamti šta ju je zaokružilo.
+  Spajanje više popunjenih primeraka u Excel ("Zorka 1.1") zahteva da svi budu **isti** obrazac — mešoviti izbor
+  fajlova se preskače po jedan (uz poruku), ne pokušava da se pomeša u jednu tabelu.
