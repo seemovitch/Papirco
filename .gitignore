@@ -31,3 +31,8 @@ bin/
 
 ### Mac OS ###
 .DS_Store
+
+### Papirco ###
+# Istorija ucitanih fajlova - sadrzi APSOLUTNE putanje sa ovog racunara, ne prenosi se izmedju masina
+# (za razliku od ai-model.bin, koji je portabilno naucen model)
+/file-history.dat

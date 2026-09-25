@@ -31,6 +31,7 @@ import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
+import javafx.scene.control.Tooltip;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.KeyCode;
@@ -59,9 +60,13 @@ import utils.docUtils;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -70,12 +75,17 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 public class AppWindow extends Application {
 
     private static final Path MODEL_FILE = Path.of("ai-model.bin");
     // Vise popunjenih fajlova od ovoga odjednom trazi potvrdu korisnika
     private static final int MAX_FORMS_WITHOUT_CONFIRM = 20;
+    // Koliko dokumenata se moze imati prikaceno (spojeno) odjednom preko dugmeta "+" levo od prompt polja
+    private static final int MAX_ATTACHED_DOCUMENTS = 3;
+    // Fajl u koji se cuva istorija ucitanih fajlova - istorija tako prezivljava ponovno pokretanje aplikacije
+    private static final Path HISTORY_FILE = Path.of("file-history.dat");
 
     private static final double CARD_WIDTH = 430;
     private static final double CARD_HEIGHT = 150;
@@ -96,6 +106,10 @@ public class AppWindow extends Application {
     private Path currentWorkingExcelFile;
     private FormTemplate currentFormTemplate;
     private String currentFormPath;
+    // Dokumenti prikaceni preko dugmeta "+" (levo od prompt polja) u TRENUTNOJ sesiji - njihove tabele/tekst se
+    // spajaju u currentDocument, do najvise MAX_ATTACHED_DOCUMENTS. Ucitavanje JEDNOG fajla (kartica/istorija)
+    // ovu listu resetuje na tacno taj fajl; "+" dodaje NOVE preko vec ucitanog.
+    private final List<File> attachedDocuments = new ArrayList<>();
 
     private final Label documentLabel = new Label("");
     private final Label formLabel = new Label("");
@@ -112,9 +126,14 @@ public class AppWindow extends Application {
 
     // Istorija ucitanih fajlova (levo od cet-a) - jedan red po JEDINSTVENOM fajlu (po apsolutnoj putanji).
     // Ponovni pristup istom fajlu ne dodaje duplikat - postojeci red se samo pomera na vrh (najsvezije prvo).
+    // Cuva se na disk (HISTORY_FILE) pri svakoj izmeni i ucitava pri pokretanju - "pamti se" izmedju sesija.
+    // Svaki red ima kantu za smece za rucno uklanjanje iz istorije (ne dira ucitani dokument u memoriji).
     private final VBox historyBox = new VBox(8);
     private final ScrollPane historyScroll = new ScrollPane();
     private final Map<String, HBox> historyRowsByPath = new LinkedHashMap<>();
+    private final List<HistoryEntry> historyEntries = new ArrayList<>();
+
+    private record HistoryEntry(String path, Document.DocumentType type, boolean isTemplate, long timeMillis) {}
 
     // Panel sa gotovim sablonima (desno od cet-a) - sadrzaj se dodaje u sledecem koraku
     private final VBox templatesBox = new VBox(8);
@@ -480,6 +499,10 @@ public class AppWindow extends Application {
             currentDocumentType = type;
             currentDocumentFileName = file.getName();
             currentWorkingExcelFile = null;
+            // Ucitavanje JEDNOG fajla (kartica ili klik na red istorije) je uvek "pocni ispocetka" - zamenjuje
+            // sve dosad prikaceno, ne dodaje se na njega (za to sluzi dugme "+")
+            attachedDocuments.clear();
+            attachedDocuments.add(file);
             documentLabel.setText("Učitano: " + file.getName());
             log("Dokument učitan: " + file.getName());
             pulseCard(extractCard);
@@ -488,6 +511,72 @@ public class AppWindow extends Application {
         } catch (Exception e) {
             log("Greška pri učitavanju dokumenta: " + e.getMessage());
         }
+    }
+
+    // Otvara birac fajlova za VISE dokumenata odjednom (dugme "+" levo od prompt polja) - dodaju se PREKO vec
+    // ucitanog dokumenta, do najvise MAX_ATTACHED_DOCUMENTS ukupno u ovoj sesiji
+    private void chooseDocuments() {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Dodaj dokumente (do " + MAX_ATTACHED_DOCUMENTS + ")");
+        List<File> files = chooser.showOpenMultipleDialog(promptField.getScene().getWindow());
+        if (files != null && !files.isEmpty()) {
+            addDocumentFiles(files);
+        }
+    }
+
+    private void addDocumentFiles(List<File> files) {
+        int room = MAX_ATTACHED_DOCUMENTS - attachedDocuments.size();
+        if (room <= 0) {
+            log("Već je prikačeno najviše " + MAX_ATTACHED_DOCUMENTS + " dokumenta odjednom - ukloni jedan iz "
+                    + "istorije (dugme \"x\") da bi dodao novi.");
+            return;
+        }
+        List<File> toAdd = files.size() > room ? files.subList(0, room) : files;
+        if (files.size() > room) {
+            log("Može se dodati još samo " + room + " fajl(ova) odjednom (maksimum " + MAX_ATTACHED_DOCUMENTS
+                    + ") - dodati su: " + toAdd.stream().map(File::getName).collect(Collectors.joining(", ")));
+        }
+        for (File file : toAdd) {
+            try {
+                mergeDocumentFile(file);
+            } catch (Exception e) {
+                log("Greška pri učitavanju " + file.getName() + ": " + e.getMessage());
+            }
+        }
+        documentLabel.setText("Učitano: " + attachedDocuments.stream().map(File::getName).collect(Collectors.joining(" + "))
+                + " (" + attachedDocuments.size() + "/" + MAX_ATTACHED_DOCUMENTS + ")");
+        pulseCard(extractCard);
+    }
+
+    // Spaja NOV dokument sa vec ucitanim (tabele i tekst se nadovezuju na postojece) - AIModel vec obradjuje
+    // SVAKU tabelu dokumenta nezavisno (za sve upite/agregate/pretragu), pa spojene tabele iz vise fajlova
+    // rade bez ikakve druge izmene. Uredjivanje Excel podataka kroz cet i dalje radi samo dok je prikacen
+    // TACNO jedan dokument (vidi guard uz fillExcelData) - spajanje bi ucinilo koju tabelu/fajl azurirati nejasnim.
+    private void mergeDocumentFile(File file) throws IOException {
+        Document.DocumentType type = docUtils.determineType(file.getName());
+        Document document = new Document(file.getName(), file.getAbsolutePath(), type);
+        DocumentData parsed = new DocumentService().parse(document);
+        if (currentDocument == null) {
+            currentDocument = parsed;
+            currentDocumentType = type;
+            currentDocumentFileName = file.getName();
+        } else {
+            List<TableData> combinedTables = new ArrayList<>(currentDocument.getTables());
+            combinedTables.addAll(parsed.getTables());
+            currentDocument = new DocumentData(combinedTables, joinText(currentDocument.getText(), parsed.getText()));
+        }
+        currentWorkingExcelFile = null;
+        attachedDocuments.add(file);
+        addHistoryEntry(file, type, false);
+        log("Dokument dodat: " + file.getName() + " (" + attachedDocuments.size() + "/" + MAX_ATTACHED_DOCUMENTS + ")");
+        animateCardColor(extractColorOverlay, type);
+    }
+
+    private String joinText(String a, String b) {
+        if (a == null || a.isBlank()) {
+            return b == null ? "" : b;
+        }
+        return b == null || b.isBlank() ? a : a + "\n" + b;
     }
 
     // Za PDF sablon prvo pokusava da procita PRAVA (AcroForm) formularska polja - ako ih ima, TO su polja
@@ -568,6 +657,7 @@ public class AppWindow extends Application {
         historyScroll.setMinWidth(190);
         historyScroll.setMaxWidth(190);
         BorderPane.setMargin(historyScroll, new Insets(16, 0, 16, 16));
+        loadHistoryFromDisk();
         return historyScroll;
     }
 
@@ -665,6 +755,13 @@ public class AppWindow extends Application {
     // fajlovima, ne samo kao log. Fajl se prepoznaje po APSOLUTNOJ PUTANJI - ponovni pristup istom fajlu ne
     // pravi duplikat, nego samo POMERA postojeci red na vrh (najsvezije prvo), sa osvezenim vremenom.
     private void addHistoryEntry(File file, Document.DocumentType type, boolean isTemplate) {
+        insertHistoryRow(file, type, isTemplate, System.currentTimeMillis());
+        persistHistory();
+    }
+
+    // Gradi/pomera red u UI i beleži ga u historyEntries, BEZ upisa na disk - koristi se i pri obnavljanju
+    // sacuvane istorije pri pokretanju (gde se originalno vreme cuva nepromenjeno, umesto da se stavi "sada")
+    private void insertHistoryRow(File file, Document.DocumentType type, boolean isTemplate, long timeMillis) {
         if (historyBox.getChildren().size() >= 2 && historyBox.getChildren().get(1).getStyleClass().contains("history-empty")) {
             historyBox.getChildren().remove(1);
         }
@@ -673,6 +770,7 @@ public class AppWindow extends Application {
         HBox existing = historyRowsByPath.remove(key);
         if (existing != null) {
             historyBox.getChildren().remove(existing);
+            historyEntries.removeIf(entry -> entry.path().equals(key));
         }
 
         String kindLabel = isTemplate ? "Šablon" : "Podaci";
@@ -685,21 +783,114 @@ public class AppWindow extends Application {
         nameLabel.getStyleClass().add("history-filename");
         nameLabel.setWrapText(true);
 
-        Label metaLabel = new Label(kindLabel + " • " + LocalTime.now().format(TIME_FORMAT));
+        Label metaLabel = new Label(kindLabel + " • " + formatHistoryTime(timeMillis));
         metaLabel.getStyleClass().add("history-meta");
 
         VBox textColumn = new VBox(2, nameLabel, metaLabel);
-        HBox row = new HBox(8, dot, textColumn);
+        HBox.setHgrow(textColumn, Priority.ALWAYS);
+
+        // Kanta za smece - uklanja SAMO ovaj red iz istorije (ucitani dokument/sablon u memoriji ostaje netaknut).
+        // Klik se konzumira da ne bi PROSLEDIO na red (koji bi inace ponovo ucitao fajl umesto da ga ukloni).
+        // Obican ASCII karakter (ne Unicode simbol) - neki Unicode simboli (npr. "✕", "🗑") se na nekim
+        // sistemima/fontovima ne prikazuju (prazna "tofu" polja umesto znaka)
+        Button deleteButton = new Button("x");
+        deleteButton.getStyleClass().add("history-delete-button");
+        deleteButton.setTooltip(new Tooltip("Ukloni iz istorije"));
+        deleteButton.setOnMouseClicked(evt -> {
+            evt.consume();
+            removeHistoryEntry(key);
+        });
+
+        HBox row = new HBox(6, dot, textColumn, deleteButton);
         row.getStyleClass().add("history-item");
-        row.setAlignment(Pos.TOP_LEFT);
+        row.setAlignment(Pos.CENTER_LEFT);
         row.setOnMouseClicked(e -> reloadAction.accept(file));
         addHoverLift(row, 1.02);
 
         // Indeks 1 = odmah posle naslova "ISTORIJA FAJLOVA" - najsvezije UVEK na vrhu liste
         historyBox.getChildren().add(1, row);
         historyRowsByPath.put(key, row);
+        historyEntries.add(0, new HistoryEntry(key, type, isTemplate, timeMillis));
         animateBubbleIn(row);
         Platform.runLater(() -> historyScroll.setVvalue(0.0));
+    }
+
+    // Uklanja jedan red iz istorije (klik na kantu za smece) - samo iz liste za brz pristup, ucitani
+    // dokument/sablon u memoriji se ne dira. Izmena se odmah upisuje na disk.
+    private void removeHistoryEntry(String path) {
+        HBox row = historyRowsByPath.remove(path);
+        if (row == null) {
+            return;
+        }
+        historyBox.getChildren().remove(row);
+        historyEntries.removeIf(entry -> entry.path().equals(path));
+        if (historyEntries.isEmpty()) {
+            Label empty = new Label("Ovde će se pojaviti\nučitani fajlovi.");
+            empty.getStyleClass().add("history-empty");
+            empty.setWrapText(true);
+            historyBox.getChildren().add(1, empty);
+        }
+        persistHistory();
+    }
+
+    // Cuva istoriju na disk (putanja\ttip\tisTemplate\tvreme po redu, najnovije prvo) - greska pri pisanju se
+    // samo zabelezi u cet, ne prekida rad aplikacije
+    private void persistHistory() {
+        List<String> lines = new ArrayList<>();
+        for (HistoryEntry entry : historyEntries) {
+            lines.add(entry.path() + "\t" + entry.type().name() + "\t" + entry.isTemplate() + "\t" + entry.timeMillis());
+        }
+        try {
+            Files.write(HISTORY_FILE, lines, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            log("Upozorenje: istorija fajlova nije sačuvana (" + e.getMessage() + ")");
+        }
+    }
+
+    // Ucitava sacuvanu istoriju sa prethodnog pokretanja - tako istorija "pamti sebe" izmedju sesija. Redovi
+    // ciji fajl vise ne postoji na disku (premesten/obrisan u medjuvremenu) se tiho preskacu i izbace iz
+    // sacuvane liste pri sledecem pisanju.
+    private void loadHistoryFromDisk() {
+        if (!Files.exists(HISTORY_FILE)) {
+            return;
+        }
+        List<String> lines;
+        try {
+            lines = Files.readAllLines(HISTORY_FILE, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return;
+        }
+        boolean skippedAny = false;
+        // Fajl je zapisan najnovije-prvo; ucitava se OBRNUTIM redosledom da insertHistoryRow (koji uvek dodaje
+        // na vrh) rekonstruise TACNO isti redosled
+        for (int i = lines.size() - 1; i >= 0; i--) {
+            String[] parts = lines.get(i).split("\t", 4);
+            if (parts.length != 4) {
+                skippedAny = true;
+                continue;
+            }
+            File file = new File(parts[0]);
+            if (!file.isFile()) {
+                skippedAny = true;
+                continue;
+            }
+            try {
+                Document.DocumentType type = Document.DocumentType.valueOf(parts[1]);
+                boolean isTemplate = Boolean.parseBoolean(parts[2]);
+                long timeMillis = Long.parseLong(parts[3]);
+                insertHistoryRow(file, type, isTemplate, timeMillis);
+            } catch (Exception e) {
+                skippedAny = true;
+            }
+        }
+        if (skippedAny) {
+            persistHistory();
+        }
+    }
+
+    private String formatHistoryTime(long timeMillis) {
+        return LocalDateTime.ofInstant(Instant.ofEpochMilli(timeMillis), ZoneId.systemDefault())
+                .toLocalTime().format(TIME_FORMAT);
     }
 
     private String dotStyleClassFor(Document.DocumentType type) {
@@ -800,13 +991,26 @@ public class AppWindow extends Application {
         promptField.setWrapText(true);
         promptField.setPrefRowCount(2);
         promptField.setPrefHeight(64);
-        VBox.setVgrow(promptField, Priority.ALWAYS);
+        HBox.setHgrow(promptField, Priority.ALWAYS);
         promptField.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, e -> {
             if (e.getCode() == KeyCode.ENTER && !e.isShiftDown()) {
                 e.consume();
                 submitPrompt();
             }
         });
+
+        // "+" levo od prompt polja - dodaje jos dokumenata (do MAX_ATTACHED_DOCUMENTS) PREKO vec ucitanog,
+        // bez potrebe da se vraca na karticu "Izvuci informacije" gore
+        Button attachButton = new Button("+");
+        attachButton.getStyleClass().add("attach-button");
+        attachButton.setTooltip(new Tooltip("Dodaj dokument (do " + MAX_ATTACHED_DOCUMENTS + ")"));
+        addHoverLift(attachButton, 1.08);
+        addClickPulse(attachButton);
+        attachButton.setOnAction(e -> chooseDocuments());
+
+        HBox fieldRow = new HBox(10, attachButton, promptField);
+        fieldRow.setAlignment(Pos.CENTER_LEFT);
+        VBox.setVgrow(fieldRow, Priority.ALWAYS);
 
         Circle chipDot = new Circle(3);
         chipDot.getStyleClass().add("studio-chip-dot");
@@ -828,7 +1032,7 @@ public class AppWindow extends Application {
         HBox actionRow = new HBox(studioChip, spacer, sendButton);
         actionRow.setAlignment(Pos.CENTER_LEFT);
 
-        VBox container = new VBox(12, promptField, actionRow);
+        VBox container = new VBox(12, fieldRow, actionRow);
         container.getStyleClass().add("prompt-container");
         container.setPadding(new Insets(14, 16, 14, 16));
         BorderPane.setMargin(container, new Insets(0, 16, 16, 16));
@@ -897,7 +1101,7 @@ public class AppWindow extends Application {
             return;
         }
 
-        if (isExcelType(currentDocumentType) && fillExcelData(input)) {
+        if (attachedDocuments.size() <= 1 && isExcelType(currentDocumentType) && fillExcelData(input)) {
             return;
         }
 
@@ -966,7 +1170,7 @@ public class AppWindow extends Application {
     // slucaja). Inace pita korisnika da li zeli rezultat pretrage u cetu ili kao novi Excel fajl (samo sa
     // kolonama koje su stvarno koriscene u upitu, ne cela originalna tabela).
     private void handleExtraction(String input) {
-        if (isExcelType(currentDocumentType) && fillExcelData(input)) {
+        if (attachedDocuments.size() <= 1 && isExcelType(currentDocumentType) && fillExcelData(input)) {
             return;
         }
 
