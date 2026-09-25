@@ -689,6 +689,8 @@ public class AppWindow extends Application {
         closeButton.setOnAction(e -> modal.close());
 
         VBox filesList = new VBox(8);
+        // desni razmak veci od sirine scrollbara (10px), da traka ne prekriva redove sa fajlovima i dugme "x"
+        filesList.setPadding(new Insets(4, 16, 4, 4));
         Runnable[] refreshRef = new Runnable[1];
         refreshRef[0] = () -> {
             filesList.getChildren().clear();
