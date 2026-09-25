@@ -85,6 +85,7 @@ public class AppWindow extends Application {
     private static final int MAX_FORMS_WITHOUT_CONFIRM = 20;
     // Koliko dokumenata se moze imati prikaceno (spojeno) odjednom preko dugmeta "+" levo od prompt polja
     private static final int MAX_ATTACHED_DOCUMENTS = 3;
+    private static final String ZORKA_1_1 = "Zorka 1.1";
     // Fajl u koji se cuva istorija ucitanih fajlova - istorija tako prezivljava ponovno pokretanje aplikacije
     private static final Path HISTORY_FILE = Path.of("file-history.dat");
 
@@ -239,7 +240,7 @@ public class AppWindow extends Application {
         // vec ucitanog, bez potrebe da se prvo zameni ono sto je vec ucitano
         Button attachButton = new Button("+");
         attachButton.getStyleClass().add("attach-button");
-        attachButton.setTooltip(new Tooltip("Dodaj dokument (do " + MAX_ATTACHED_DOCUMENTS + ")"));
+        attachButton.setTooltip(new Tooltip("Dodaj dokument (do " + MAX_ATTACHED_DOCUMENTS + ", neograničeno u modelu Zorka 1.1)"));
         addHoverLift(attachButton, 1.08);
         addClickPulse(attachButton);
         attachButton.setOnAction(e -> chooseDocuments());
@@ -565,23 +566,36 @@ public class AppWindow extends Application {
     // ucitanog dokumenta, do najvise MAX_ATTACHED_DOCUMENTS ukupno u ovoj sesiji
     private void chooseDocuments() {
         FileChooser chooser = new FileChooser();
-        chooser.setTitle("Dodaj dokumente (do " + MAX_ATTACHED_DOCUMENTS + ")");
+        chooser.setTitle(unlimitedDocuments() ? "Dodaj dokumente" : "Dodaj dokumente (do " + MAX_ATTACHED_DOCUMENTS + ")");
         List<File> files = chooser.showOpenMultipleDialog(promptField.getScene().getWindow());
         if (files != null && !files.isEmpty()) {
             addDocumentFiles(files);
         }
     }
 
+    private boolean unlimitedDocuments() {
+        return currentModelEntry != null && ZORKA_1_1.equalsIgnoreCase(currentModelEntry.name());
+    }
+
+    private int maxAttachedDocuments() {
+        return unlimitedDocuments() ? Integer.MAX_VALUE : MAX_ATTACHED_DOCUMENTS;
+    }
+
+    private String attachedCountText() {
+        return unlimitedDocuments() ? String.valueOf(attachedDocuments.size())
+                : attachedDocuments.size() + "/" + MAX_ATTACHED_DOCUMENTS;
+    }
+
     private void addDocumentFiles(List<File> files) {
-        int room = MAX_ATTACHED_DOCUMENTS - attachedDocuments.size();
+        int room = Math.max(0, maxAttachedDocuments() - attachedDocuments.size());
         if (room <= 0) {
-            log("Već je prikačeno najviše " + MAX_ATTACHED_DOCUMENTS + " dokumenta odjednom - otvori prikačene "
+            log("Već je prikačeno najviše " + maxAttachedDocuments() + " dokumenta odjednom - otvori prikačene "
                     + "fajlove (klik na karticu \"Izvuci informacije\") da bi uklonio jedan pre dodavanja novog.");
             return;
         }
         List<File> toAdd = files.size() > room ? files.subList(0, room) : files;
         if (files.size() > room) {
-            log("Može se dodati još samo " + room + " fajl(ova) odjednom (maksimum " + MAX_ATTACHED_DOCUMENTS
+            log("Može se dodati još samo " + room + " fajl(ova) odjednom (maksimum " + maxAttachedDocuments()
                     + ") - dodati su: " + toAdd.stream().map(File::getName).collect(Collectors.joining(", ")));
         }
         Document.DocumentType lastType = null;
@@ -592,7 +606,7 @@ public class AppWindow extends Application {
         }
         rebuildCurrentDocumentFromAttached();
         log("Dokument(a) dodat(o): " + toAdd.stream().map(File::getName).collect(Collectors.joining(", "))
-                + " (" + attachedDocuments.size() + "/" + MAX_ATTACHED_DOCUMENTS + ")");
+                + " (" + attachedCountText() + ")");
         pulseCard(extractCard);
         if (lastType != null) {
             animateCardColor(extractColorOverlay, lastType);
@@ -629,7 +643,7 @@ public class AppWindow extends Application {
             currentDocumentType = lastType;
             currentDocumentFileName = attachedDocuments.stream().map(File::getName).collect(Collectors.joining(" + "));
             currentWorkingExcelFile = null;
-            documentLabel.setText("Učitano: " + currentDocumentFileName + " (" + attachedDocuments.size() + "/" + MAX_ATTACHED_DOCUMENTS + ")");
+            documentLabel.setText("Učitano: " + currentDocumentFileName + " (" + attachedCountText() + ")");
         } catch (Exception e) {
             log("Greška pri učitavanju prikačenih dokumenata: " + e.getMessage());
         }
@@ -1322,6 +1336,22 @@ public class AppWindow extends Application {
 
         if (input.toLowerCase(Locale.ROOT).startsWith("/nauci ")) {
             teach(input.substring(7).trim());
+            return;
+        }
+
+        // "Spoji ove dokumente u eksel" - samo u modelu Zorka 1.1; spaja SVE prikacene .docx (popunjene obrasce) u jedan Excel
+        if (PromptRouter.isMergeFormsRequest(input)) {
+            if (!unlimitedDocuments()) {
+                log("Spajanje popunjenih obrazaca u Excel radi samo u modelu \"Zorka 1.1\" - izaberi ga u meniju modela dole levo.");
+                return;
+            }
+            List<File> docx = attachedDocuments.stream()
+                    .filter(f -> f.getName().toLowerCase(Locale.ROOT).endsWith(".docx")).toList();
+            if (docx.isEmpty()) {
+                log("Nema prikačenih Word (.docx) obrazaca za spajanje - dodaj ih dugmetom \"+\" (ili prevuci na karticu \"Popuni formular\").");
+                return;
+            }
+            loadFilledFormsAndExport(docx);
             return;
         }
 

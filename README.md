@@ -221,6 +221,12 @@ između nepromenjenog teksta šablona i upisane vrednosti ne može odrediti bez 
 - **Provera tačnosti** — round-trip test: isti (već 100%-tačno dokazan) tok punjenja stvarnim redovima baze u svih
   6 obrazaca, pa čitanje popunjenog rezultata nazad i poređenje sa tačno onim što je upisano — **9806/9806** polja
   tačno (40 redova × 6 obrazaca, uz normalizaciju pisma za poređenje i posebno pravilo za kućice).
+- **Spajanje promptom** — u modelu "Zorka 1.1" isto radi i tekstom u četu: "Spoji ove dokumente u eksel",
+  "objedini obrasce u jedan excel", "prebaci sve ove fajlove u xlsx", "napravi excel od ovih obrazaca"
+  (`PromptRouter.isMergeFormsRequest` — glagol spajanja/pretvaranja + reč Excel, tolerantno na ćirilicu, padeže i
+  grešku u "excel/eksel/ekscel/exel"; ne aktivira se ni na jedan od ~6.700 primera korpusa namere). Spaja SVE
+  prikačene `.docx` fajlove. U "Zorka 1.1" broj prikačenih dokumenata (dugme "+") **nije ograničen** (u ostalim
+  modelima ostaje 3); u "Zorka 1.0" prompt samo javlja da treba izabrati "Zorka 1.1".
 - **Spajanje više popunjenih primeraka u Excel** — dok je aktivan model "Zorka 1.1" (vidi "Pokretanje" gore),
   kartica "Popuni formular" prevlačenjem ili izborom **više fajlova istog obrasca odjednom** umesto učitavanja
   jednog praznog šablona pokreće `AppWindow.loadFilledFormsAndExport`: svaki fajl se prepozna (`detectTemplate`),

@@ -142,6 +142,41 @@ public final class PromptRouter {
         return true;
     }
 
+    // ---- "Spoji ove dokumente u eksel" (Zorka 1.1: vise popunjenih obrazaca -> jedan Excel) ----------------------------
+    private static final String[] MERGE_STEMS = {"spoj", "spaj", "objedin", "ujedin", "sjedin", "zdruz", "kombinu", "sastav"};
+    private static final String[] CONVERT_STEMS = {"pretvor", "prebac", "izvez", "izvoz", "konvert", "sacuvaj", "ubaci",
+            "prebaci", "napravi", "kreiraj", "izradi", "generis", "izvuci", "izvadi", "prenesi", "unesi"};
+    private static final String[] EXCEL_WORDS = {"excel", "eksel", "ekscel", "exel", "eksl", "excell", "xlsx", "xls"};
+    private static final String[] DOC_STEMS = {"dokument", "obrasc", "obraz", "formular", "fajl", "docx", "word", "vord", "prijav", "zahtev", "datotek"};
+
+    // Da li prompt trazi da se vise (vec popunjenih) dokumenata spoji u jedan Excel: glagol spajanja + Excel ("Spoji ove
+    // dokumente u eksel", "objedini obrasce u jedan excel", "prebaci sve ove fajlove u xlsx"), ili glagol pretvaranja/
+    // pravljenja + Excel + rec za dokument ("napravi excel od ovih obrazaca"). Tolerantno na pismo, padeze i jedno slovo
+    // greske u reci "excel". Pitanja ("Da li...?") ne spadaju ovamo.
+    public static boolean isMergeFormsRequest(String input) {
+        List<String> tokens = tokens(input);
+        if (tokens.size() < 2 || tokens.get(0).equals("dodaj")) {
+            return false;
+        }
+        boolean excel = tokens.stream().anyMatch(PromptRouter::isExcelWord);
+        if (!excel) {
+            return false;
+        }
+        boolean merge = tokens.stream().anyMatch(w -> matchesStem(w, MERGE_STEMS));
+        boolean convert = tokens.stream().anyMatch(w -> matchesStem(w, CONVERT_STEMS));
+        boolean docs = tokens.stream().anyMatch(w -> matchesStem(w, DOC_STEMS));
+        return merge || (convert && docs);
+    }
+
+    private static boolean isExcelWord(String token) {
+        for (String w : EXCEL_WORDS) {
+            if (token.startsWith(w) || (token.length() >= 4 && editDistance(token.length() > w.length() + 2 ? token.substring(0, w.length() + 1) : token, w) <= 1)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static final Set<String> ALL_WORDS = Set.of("sve", "svi", "sva", "svih", "sav", "svaku", "svakog", "svaki", "svakoga", "svakoj", "svima");
 
     // Recenica sadrzi "sve"/"svi"/"svaki"... - trazi SVE redove koji zadovoljavaju uslov (a ne jedan)
