@@ -6,40 +6,66 @@
 /* --- Gornja "lepljiva" traka: logo levo, izvoz/podesavanja desno --- */
 
 .top-bar {
-    -fx-background-color: #0c0c0f;
-    -fx-background-radius: 18;
-    -fx-border-color: rgba(255, 255, 255, 0.10);
-    -fx-border-width: 1.2;
-    -fx-border-radius: 18;
-    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.45), 14, 0, 0, 4);
+    -fx-background-color: #121114;
+    -fx-border-color: transparent transparent rgba(255, 255, 255, 0.07) transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+/* Donja traka (polje za prompt) - iste pune boje kao gornja */
+.bottom-bar {
+    -fx-background-color: #121114;
+    -fx-border-color: rgba(255, 255, 255, 0.07) transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+}
+
+/* Srednji deo izmedju traka - dublja tamna boja, paneli su blago svetliji od nje */
+.middle-area {
+    -fx-background-color: #0e0d11;
+}
+
+/* Sitna tekstualna akcija u zaglavlju panela (Obrisi sve, Dodaj sablon) */
+.panel-action {
+    -fx-background-color: transparent;
+    -fx-text-fill: rgba(255, 255, 255, 0.55);
+    -fx-font-size: 11px;
+    -fx-padding: 2 0 2 2;
+    -fx-cursor: hand;
+}
+
+.panel-action:hover {
+    -fx-text-fill: #daa35c;
+}
+
+.panel-action-danger:hover {
+    -fx-text-fill: #ff8790;
 }
 
 .topbar-button {
-    -fx-background-color: rgba(255, 255, 255, 0.06);
+    -fx-background-color: transparent;
     -fx-background-radius: 14;
-    -fx-border-color: rgba(255, 255, 255, 0.15);
+    -fx-border-color: rgba(255, 255, 255, 0.12);
     -fx-border-width: 1;
     -fx-border-radius: 14;
-    -fx-text-fill: #e5e5e5;
+    -fx-text-fill: #cfcfd4;
     -fx-font-size: 12px;
     -fx-padding: 7 14 7 14;
     -fx-cursor: hand;
 }
 
 .topbar-button:hover {
-    -fx-background-color: rgba(255, 255, 255, 0.13);
-    -fx-border-color: rgba(255, 255, 255, 0.25);
+    -fx-background-color: rgba(255, 255, 255, 0.06);
+    -fx-border-color: rgba(255, 255, 255, 0.22);
 }
 
 /* --- Podesavanja (modalni popup) --- */
 
 .settings-panel {
-    -fx-background-color: #121114;
+    -fx-background-color: #17161a;
     -fx-background-radius: 20;
-    -fx-border-color: rgba(255, 255, 255, 0.15);
-    -fx-border-width: 1.2;
+    -fx-border-color: rgba(255, 255, 255, 0.08);
+    -fx-border-width: 1;
     -fx-border-radius: 20;
-    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.6), 26, 0, 0, 8);
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.55), 30, 0, 0, 10);
 }
 
 .settings-title {
@@ -104,7 +130,7 @@
 }
 
 .settings-check:selected .mark {
-    -fx-background-color: #e8a856;
+    -fx-background-color: #daa35c;
 }
 
 .settings-label {
@@ -142,32 +168,26 @@
 /* --- Gornje kartice: dashed border, diagonalni gradijent, meki zaobljeni uglovi --- */
 
 .type-card {
-    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.55), 14, 0, 0, 4);
     -fx-cursor: hand;
 }
 
 .card-shape {
-    -fx-stroke: rgba(255, 255, 255, 0.4);
-    -fx-stroke-width: 1.6;
-    -fx-stroke-dash-array: 7 6;
+    -fx-stroke: rgba(255, 255, 255, 0.18);
+    -fx-stroke-width: 1.2;
+    -fx-stroke-dash-array: 6 5;
 }
 
 .card-fill-extract {
-    -fx-fill: linear-gradient(from 0% 0% to 100% 100%,
-            #182541 0%, #182541 38%,
-            #5a2a38 46%, #5a2a38 58%,
-            #1c3a29 66%, #1c3a29 100%);
+    -fx-fill: #17161a;
 }
 
 .card-fill-form {
-    -fx-fill: linear-gradient(from 0% 0% to 100% 100%,
-            #182541 0%, #182541 42%,
-            #5a2a38 50%, #5a2a38 100%);
+    -fx-fill: #17161a;
 }
 
 .cloud-icon {
-    -fx-font-size: 22px;
-    -fx-text-fill: rgba(255, 255, 255, 0.85);
+    -fx-font-size: 20px;
+    -fx-text-fill: rgba(255, 255, 255, 0.6);
 }
 
 .zone-title {
@@ -208,24 +228,23 @@
 .history-title {
     -fx-font-size: 11px;
     -fx-font-weight: bold;
-    -fx-text-fill: rgba(255, 255, 255, 0.45);
+    -fx-text-fill: rgba(255, 255, 255, 0.5);
     -fx-padding: 0 0 4 2;
 }
 
 .history-empty {
     -fx-font-size: 11px;
-    -fx-text-fill: rgba(255, 255, 255, 0.35);
+    -fx-text-fill: rgba(255, 255, 255, 0.4);
     -fx-font-style: italic;
 }
 
 .history-item {
-    -fx-background-color: rgba(255, 255, 255, 0.04);
+    -fx-background-color: rgba(255, 255, 255, 0.03);
     -fx-background-radius: 12;
-    -fx-border-color: rgba(255, 255, 255, 0.08);
+    -fx-border-color: rgba(255, 255, 255, 0.06);
     -fx-border-width: 1;
     -fx-border-radius: 12;
     -fx-padding: 8 10 8 10;
-    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.3), 6, 0, 0, 1);
     -fx-cursor: hand;
 }
 
@@ -264,18 +283,17 @@
 /* --- Cet oblast --- */
 
 .chat-scroll {
-    -fx-background-color: #0c0c0f;
-    -fx-background: #0c0c0f;
-    -fx-background-radius: 22;
-    -fx-border-color: rgba(255, 255, 255, 0.10);
-    -fx-border-width: 1.2;
-    -fx-border-radius: 22;
-    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.45), 16, 0, 0, 4);
+    -fx-background-color: #17161a;
+    -fx-background: #17161a;
+    -fx-background-radius: 20;
+    -fx-border-color: rgba(255, 255, 255, 0.06);
+    -fx-border-width: 1;
+    -fx-border-radius: 20;
 }
 
 .chat-scroll > .viewport {
     -fx-background-color: transparent;
-    -fx-background-radius: 22;
+    -fx-background-radius: 20;
 }
 
 .chat-box {
@@ -293,7 +311,7 @@
 .chat-time {
     -fx-font-size: 11px;
     -fx-font-style: italic;
-    -fx-text-fill: #6b6b6b;
+    -fx-text-fill: #6b6b70;
 }
 
 .chat-avatar {
@@ -313,7 +331,6 @@
     -fx-font-size: 14px;
     -fx-background-radius: 18;
     -fx-padding: 12 16 12 16;
-    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.35), 8, 0, 0, 2);
 }
 
 /* --- Moderna, tanka crna scrollbar (bez strelica) --- */
@@ -340,14 +357,14 @@
 }
 
 .chat-scroll .scroll-bar .thumb {
-    -fx-background-color: #2c2c2e;
+    -fx-background-color: rgba(255, 255, 255, 0.16);
     -fx-background-radius: 8;
     -fx-background-insets: 2;
 }
 
 .chat-scroll .scroll-bar .thumb:hover,
 .chat-scroll .scroll-bar .thumb:pressed {
-    -fx-background-color: #48484a;
+    -fx-background-color: rgba(255, 255, 255, 0.30);
 }
 
 .chat-scroll .scroll-bar .increment-button,
@@ -368,14 +385,14 @@
 }
 
 .chat-bubble-ai {
-    -fx-background-color: #1c1c1e;
+    -fx-background-color: #211f26;
     -fx-text-fill: #f2f2f2;
 }
 
 .chat-bubble-user {
-    -fx-background-color: #141414;
+    -fx-background-color: #121114;
     -fx-text-fill: #ffffff;
-    -fx-border-color: rgba(255, 255, 255, 0.45);
+    -fx-border-color: rgba(255, 255, 255, 0.16);
     -fx-border-width: 1;
     -fx-border-radius: 18;
 }
@@ -383,12 +400,11 @@
 /* --- Prompt polje --- */
 
 .prompt-container {
-    -fx-background-color: #0c0c0c;
-    -fx-background-radius: 22;
-    -fx-border-radius: 22;
-    -fx-border-color: rgba(255, 255, 255, 0.12);
-    -fx-border-width: 1.2;
-    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.5), 16, 0, 0, 4);
+    -fx-background-color: #1b1a20;
+    -fx-background-radius: 20;
+    -fx-border-radius: 20;
+    -fx-border-color: rgba(255, 255, 255, 0.06);
+    -fx-border-width: 1;
 }
 
 .prompt-field {
@@ -425,11 +441,10 @@
     -fx-border-width: 1;
     -fx-border-radius: 14;
     -fx-padding: 5 12 5 12;
-    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.35), 6, 0, 0, 1);
 }
 
 .studio-chip-dot {
-    -fx-fill: #e8a856;
+    -fx-fill: #daa35c;
 }
 
 .studio-chip-label {
@@ -486,33 +501,31 @@
 
 .combo-box-popup .list-cell:filled:hover,
 .combo-box-popup .list-cell:filled:selected {
-    -fx-background-color: rgba(232, 168, 86, 0.18);
+    -fx-background-color: rgba(218, 163, 92, 0.18);
     -fx-text-fill: #ffffff;
 }
 
 .send-button {
     -fx-background-radius: 22;
-    -fx-background-color: #e8a856;
+    -fx-background-color: #daa35c;
     -fx-text-fill: #201400;
     -fx-font-size: 14px;
     -fx-font-weight: bold;
     -fx-padding: 9 22 9 22;
     -fx-cursor: hand;
-    -fx-effect: dropshadow(gaussian, rgba(232, 168, 86, 0.35), 10, 0, 0, 3);
 }
 
 .send-button:hover {
-    -fx-background-color: #f0b96f;
-    -fx-effect: dropshadow(gaussian, rgba(232, 168, 86, 0.55), 14, 0, 0, 4);
+    -fx-background-color: #e3b06f;
 }
 
 .attach-button {
     -fx-background-radius: 18;
-    -fx-background-color: rgba(255, 255, 255, 0.08);
-    -fx-border-color: rgba(255, 255, 255, 0.18);
+    -fx-background-color: #17161a;
+    -fx-border-color: rgba(255, 255, 255, 0.14);
     -fx-border-width: 1;
     -fx-border-radius: 18;
-    -fx-text-fill: #e8a856;
+    -fx-text-fill: #daa35c;
     -fx-font-size: 18px;
     -fx-font-weight: bold;
     -fx-min-width: 36;
@@ -524,6 +537,6 @@
 }
 
 .attach-button:hover {
-    -fx-background-color: rgba(232, 168, 86, 0.18);
-    -fx-border-color: rgba(232, 168, 86, 0.4);
+    -fx-background-color: rgba(218, 163, 92, 0.18);
+    -fx-border-color: rgba(218, 163, 92, 0.4);
 }

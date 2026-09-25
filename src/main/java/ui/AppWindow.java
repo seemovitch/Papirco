@@ -89,6 +89,8 @@ public class AppWindow extends Application {
     private static final String ZORKA_1_1 = "Zorka 1.1";
     // Fajl u koji se cuva istorija ucitanih fajlova - istorija tako prezivljava ponovno pokretanje aplikacije
     private static final Path HISTORY_FILE = Path.of("file-history.dat");
+    // Sabloni koje je korisnik sam dodao u panel "Cesti sabloni" (apsolutne putanje, po jedna u redu)
+    private static final Path USER_TEMPLATES_FILE = Path.of("user-templates.dat");
 
     private static final double CARD_WIDTH = 430;
     private static final double CARD_HEIGHT = 150;
@@ -144,6 +146,7 @@ public class AppWindow extends Application {
 
     // Panel sa gotovim sablonima (desno od cet-a) - sadrzaj se dodaje u sledecem koraku
     private final VBox templatesBox = new VBox(8);
+    private final Map<String, HBox> userTemplateRows = new LinkedHashMap<>();
     private final ScrollPane templatesScroll = new ScrollPane();
     private Path templatesTempDir;
 
@@ -163,18 +166,28 @@ public class AppWindow extends Application {
         extractor = new AIInfoExtractor(model);
         router = new PromptRouter(model);
 
+        // Gornja i donja traka su pune boje (#121114 - ista kao logo); izmedju njih je tamniji srednji deo sa
+        // panelima (kartice, istorija, cet, sabloni)
+        BorderPane middle = new BorderPane();
+        middle.getStyleClass().add("middle-area");
+        middle.setTop(buildTopPanel());
+        middle.setLeft(buildHistoryPanel());
+        middle.setRight(buildTemplatesPanel());
+        middle.setCenter(buildOutputPanel());
+
         BorderPane root = new BorderPane();
         root.setTop(buildHeader());
-        root.setLeft(buildHistoryPanel());
-        root.setRight(buildTemplatesPanel());
-        root.setCenter(buildOutputPanel());
+        root.setCenter(middle);
         root.setBottom(buildInputPanel());
 
         Scene scene = new Scene(root, 1260, 640);
         scene.getStylesheets().add(getClass().getResource("/ui/app.css").toExternalForm());
 
         stage.setTitle("AI asistent za dokumente");
-        stage.getIcons().add(new Image(getClass().getResourceAsStream("/ui/ikonica.png")));
+        // vise velicina - Windows za naslovnu traku, traku zadataka i Alt+Tab bira najblizu, umesto da sam grubo smanjuje
+        for (int size : new int[]{16, 32, 48, 64, 128, 256}) {
+            stage.getIcons().add(new Image(getClass().getResourceAsStream("/ui/ikonica-" + size + ".png")));
+        }
         stage.setScene(scene);
         stage.show();
 
@@ -184,16 +197,20 @@ public class AppWindow extends Application {
 
     // Gornja traka, "lepljiva" za vrh (BorderPane.setTop ostaje fiksiran dok se cet skroluje) - logo krajnje
     // levo, dugmad za izvoz razgovora i podesavanja krajnje desno. Ispod nje idu kartice za prevlacenje fajlova.
-    private VBox buildHeader() {
-        ImageView icon = new ImageView(new Image(getClass().getResourceAsStream("/ui/ikonica.png")));
+    private HBox buildHeader() {
+        // Slike se ucitavaju vec u 2x velicini prikaza (za ostre ivice na HiDPI), umesto da ImageView smanjuje veliku sliku
+        ImageView icon = new ImageView(new Image(getClass().getResourceAsStream("/ui/ikonica.png"), 64, 64, true, true));
         icon.setPreserveRatio(true);
-        icon.setFitHeight(34);
+        icon.setFitHeight(32);
+        icon.setSmooth(true);
 
-        ImageView logo = new ImageView(new Image(getClass().getResourceAsStream("/ui/papirco-logo.png")));
+        // Logo ima pozadinu #121114 - ISTU kao .root u app.css, pa se stapa sa pozadinom aplikacije (traka nema svoju boju)
+        ImageView logo = new ImageView(new Image(getClass().getResourceAsStream("/ui/papirco-logo.png"), 0, 68, true, true));
         logo.setPreserveRatio(true);
-        logo.setFitHeight(40);
+        logo.setSmooth(true);
+        logo.setFitHeight(34);
 
-        HBox brandRow = new HBox(10, icon, logo);
+        HBox brandRow = new HBox(4, icon, logo);
         brandRow.setAlignment(Pos.CENTER_LEFT);
 
         Region spacer = new Region();
@@ -214,11 +231,8 @@ public class AppWindow extends Application {
         HBox topBar = new HBox(10, brandRow, spacer, exportButton, settingsButton);
         topBar.getStyleClass().add("top-bar");
         topBar.setAlignment(Pos.CENTER_LEFT);
-        topBar.setPadding(new Insets(10, 16, 10, 16));
-        VBox.setMargin(topBar, new Insets(14, 16, 0, 16));
-
-        VBox header = new VBox(10, topBar, buildTopPanel());
-        return header;
+        topBar.setPadding(new Insets(10, 20, 10, 20));
+        return topBar;
     }
 
     // Dve odvojene kartice za prevlacenje fajlova - dashed border, dijagonalni gradijent, u stilu dizajna.
@@ -498,9 +512,9 @@ public class AppWindow extends Application {
             return;
         }
         String colorHex = switch (type) {
-            case xlsx, xls -> "#1d5c3d";
-            case docx, doc -> "#1e3a63";
-            case pdf -> "#6b2f3c";
+            case xlsx, xls -> "#1b3b2c";
+            case docx, doc -> "#1c2f4d";
+            case pdf -> "#4a2731";
             default -> null;
         };
         if (colorHex == null) {
@@ -934,8 +948,11 @@ public class AppWindow extends Application {
         empty.getStyleClass().add("history-empty");
         empty.setWrapText(true);
 
-        historyBox.getChildren().addAll(title, empty);
-        historyBox.setPadding(new Insets(16));
+        Button clearHistoryButton = new Button("Obriši sve");
+        clearHistoryButton.getStyleClass().addAll("panel-action", "panel-action-danger");
+        clearHistoryButton.setOnAction(e -> clearHistory());
+        historyBox.getChildren().addAll(new VBox(2, title, clearHistoryButton), empty);
+        historyBox.setPadding(new Insets(16, 26, 16, 16));
         historyBox.getStyleClass().add("chat-box");
 
         historyScroll.setContent(historyBox);
@@ -959,8 +976,11 @@ public class AppWindow extends Application {
         empty.getStyleClass().add("history-empty");
         empty.setWrapText(true);
 
-        templatesBox.getChildren().addAll(title, empty);
-        templatesBox.setPadding(new Insets(16));
+        Button addTemplateButton = new Button("+ Dodaj šablon");
+        addTemplateButton.getStyleClass().add("panel-action");
+        addTemplateButton.setOnAction(e -> chooseUserTemplates());
+        templatesBox.getChildren().addAll(new VBox(2, title, addTemplateButton), empty);
+        templatesBox.setPadding(new Insets(16, 26, 16, 16));
         templatesBox.getStyleClass().add("chat-box");
 
         addTemplateEntry("Nalog za uplatu", "/templates/Nalog_Za_Uplatu.pdf", Document.DocumentType.pdf);
@@ -974,6 +994,7 @@ public class AppWindow extends Application {
         addTemplateEntry("Diploma – radnik meseca", "/templates/diploma.docx", Document.DocumentType.docx);
         addTemplateEntry("Javni poziv – učeničke zadruge 2024 (budžet)", "/templates/Javni-poziv-ucenicke-zadruge-osnovne-skole-2024.xlsx", Document.DocumentType.xlsx);
 
+        loadUserTemplatesFromDisk();
         templatesScroll.setContent(templatesBox);
         templatesScroll.setFitToWidth(true);
         templatesScroll.getStyleClass().add("chat-scroll");
@@ -1009,6 +1030,99 @@ public class AppWindow extends Application {
 
         templatesBox.getChildren().add(row);
         animateBubbleIn(row);
+    }
+
+    // "+ Dodaj sablon" - korisnik bira sopstvene sablone (Word, PDF, Excel) sa diska; ostaju u panelu izmedju
+    // pokretanja (USER_TEMPLATES_FILE) i mogu se ukloniti "x" na svom redu. Klik na red ucitava sablon u karticu
+    // "Popuni formular", isto kao za ugradjene.
+    private void chooseUserTemplates() {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Dodaj šablone");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Šabloni (Word, PDF, Excel)", "*.docx", "*.doc", "*.pdf", "*.xlsx", "*.xls"));
+        List<File> files = chooser.showOpenMultipleDialog(promptField.getScene().getWindow());
+        if (files == null || files.isEmpty()) {
+            return;
+        }
+        for (File file : files) {
+            if (!userTemplateRows.containsKey(file.getAbsolutePath())) {
+                addUserTemplateEntry(file);
+            }
+        }
+        persistUserTemplates();
+        log("Dodato šablona: " + files.size());
+    }
+
+    private void addUserTemplateEntry(File file) {
+        if (templatesBox.getChildren().size() >= 2 && templatesBox.getChildren().get(1).getStyleClass().contains("history-empty")) {
+            templatesBox.getChildren().remove(1);
+        }
+        String key = file.getAbsolutePath();
+        Document.DocumentType type = docUtils.determineType(file.getName());
+
+        Circle dot = new Circle(4);
+        dot.getStyleClass().add(dotStyleClassFor(type));
+
+        Label nameLabel = new Label(file.getName());
+        nameLabel.getStyleClass().add("history-filename");
+        nameLabel.setWrapText(true);
+
+        Label metaLabel = new Label(type.name().toUpperCase(Locale.ROOT) + " • Moj šablon");
+        metaLabel.getStyleClass().add("history-meta");
+
+        VBox textColumn = new VBox(2, nameLabel, metaLabel);
+        HBox.setHgrow(textColumn, Priority.ALWAYS);
+
+        Button removeButton = new Button("x");
+        removeButton.getStyleClass().add("history-delete-button");
+        removeButton.setTooltip(new Tooltip("Ukloni iz šablona"));
+        removeButton.setOnMouseClicked(evt -> {
+            evt.consume();
+            HBox r = userTemplateRows.remove(key);
+            if (r != null) {
+                templatesBox.getChildren().remove(r);
+                persistUserTemplates();
+            }
+        });
+
+        HBox row = new HBox(6, dot, textColumn, removeButton);
+        row.getStyleClass().add("history-item");
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.setOnMouseClicked(e -> {
+            if (file.isFile()) {
+                loadFormFile(file, false);
+            } else {
+                log("Šablon više ne postoji na disku: " + file.getAbsolutePath());
+            }
+        });
+        addHoverLift(row, 1.02);
+
+        templatesBox.getChildren().add(row);
+        userTemplateRows.put(key, row);
+        animateBubbleIn(row);
+    }
+
+    private void persistUserTemplates() {
+        try {
+            Files.write(USER_TEMPLATES_FILE, new ArrayList<>(userTemplateRows.keySet()), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            log("Upozorenje: lista sopstvenih šablona nije sačuvana (" + e.getMessage() + ")");
+        }
+    }
+
+    private void loadUserTemplatesFromDisk() {
+        if (!Files.exists(USER_TEMPLATES_FILE)) {
+            return;
+        }
+        try {
+            for (String line : Files.readAllLines(USER_TEMPLATES_FILE, StandardCharsets.UTF_8)) {
+                File file = new File(line.trim());
+                if (!line.isBlank() && file.isFile() && !userTemplateRows.containsKey(file.getAbsolutePath())) {
+                    addUserTemplateEntry(file);
+                }
+            }
+        } catch (IOException ignored) {
+            // nema sacuvanih sopstvenih sablona
+        }
     }
 
     // Loader radi sa fajlom na disku, pa se ugradjeni sablon (resurs) prvo izvuce u privremeni folder
@@ -1103,6 +1217,34 @@ public class AppWindow extends Application {
         Platform.runLater(() -> historyScroll.setVvalue(0.0));
     }
 
+    // "Obrisi sve" u zaglavlju istorije - trazi POTVRDU (nepovratno), pa prazni celu listu i sacuvani fajl.
+    // Ucitani dokumenti/sabloni u memoriji ostaju netaknuti (kao i kod uklanjanja jednog reda).
+    private void clearHistory() {
+        if (historyEntries.isEmpty()) {
+            return;
+        }
+        Alert confirm = new Alert(AlertType.CONFIRMATION);
+        confirm.setTitle("Brisanje istorije");
+        confirm.setHeaderText(null);
+        confirm.setContentText("Obrisati celu istoriju fajlova (" + historyEntries.size() + ")?\nOvo se ne može poništiti. "
+                + "Sami fajlovi na disku i trenutno učitani dokumenti ostaju netaknuti.");
+        Optional<ButtonType> answer = confirm.showAndWait();
+        if (answer.isEmpty() || answer.get() != ButtonType.OK) {
+            return;
+        }
+        for (HBox row : historyRowsByPath.values()) {
+            historyBox.getChildren().remove(row);
+        }
+        historyRowsByPath.clear();
+        historyEntries.clear();
+        Label empty = new Label("Ovde će se pojaviti\nučitani fajlovi.");
+        empty.getStyleClass().add("history-empty");
+        empty.setWrapText(true);
+        historyBox.getChildren().add(1, empty);
+        persistHistory();
+        log("Istorija fajlova je obrisana.");
+    }
+
     // Uklanja jedan red iz istorije (klik na kantu za smece) - samo iz liste za brz pristup, ucitani
     // dokument/sablon u memoriji se ne dira. Izmena se odmah upisuje na disk.
     private void removeHistoryEntry(String path) {
@@ -1190,7 +1332,7 @@ public class AppWindow extends Application {
     }
 
     private ScrollPane buildOutputPanel() {
-        chatBox.setPadding(new Insets(16));
+        chatBox.setPadding(new Insets(16, 26, 16, 16));
         chatBox.getStyleClass().add("chat-box");
 
         chatScroll.setContent(chatBox);
@@ -1273,7 +1415,7 @@ public class AppWindow extends Application {
         return avatar;
     }
 
-    private VBox buildInputPanel() {
+    private StackPane buildInputPanel() {
         promptField.setPromptText("Napiši prompt...");
         promptField.getStyleClass().add("prompt-field");
         promptField.setWrapText(true);
@@ -1325,8 +1467,12 @@ public class AppWindow extends Application {
         VBox container = new VBox(12, promptField, actionRow);
         container.getStyleClass().add("prompt-container");
         container.setPadding(new Insets(14, 16, 14, 16));
-        BorderPane.setMargin(container, new Insets(0, 16, 16, 16));
-        return container;
+
+        // Donja traka (puna boja kao gornja) u kojoj stoji polje za prompt
+        StackPane bottomBar = new StackPane(container);
+        bottomBar.getStyleClass().add("bottom-bar");
+        bottomBar.setPadding(new Insets(14, 20, 16, 20));
+        return bottomBar;
     }
 
     private void submitPrompt() {

@@ -36,3 +36,5 @@ bin/
 # Istorija ucitanih fajlova - sadrzi APSOLUTNE putanje sa ovog racunara, ne prenosi se izmedju masina
 # (za razliku od models/*.bin, koji su portabilno naucene verzije modela)
 /file-history.dat
+# lokalna lista sopstvenih sablona (apsolutne putanje sa tog racunara)
+/user-templates.dat
