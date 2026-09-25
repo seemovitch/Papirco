@@ -22,6 +22,9 @@ verzije iz arhive; biranje druge stavke menja aktivan model za ostatak sesije. C
 (iz vremena pre arhive), on se pri prvom pokretanju automatski premesti u `models/zorka-1.0.bin` — naučeno stanje
 se ne gubi.
 
+**"Zorka snapshot 1.1"** (`models/zorka-snapshot-1.1.bin`) — sačuvana prvobitna kopija "Zorka 1.0" iz trenutka
+kreiranja 1.1 (bez ikakvih kasnijih dodataka); u meniju je samo za poređenje/vraćanje, bez funkcije spajanja.
+
 **"Zorka 1.1"** (`models/zorka-1.1.bin`) — registrovana kao tačna kopija naučenog stanja "Zorka 1.0" u trenutku
 kreiranja (nasleđuje sve dotad naučeno, pa se dalje samostalno dotrenirava nezavisno od "Zorka 1.0"). Aktivira se
 u istom meniju modela. Dok je aktivna, kartica **"Popuni formular"** dobija dodatnu sposobnost: prevlačenje (ili
