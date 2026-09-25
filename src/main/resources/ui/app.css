@@ -48,6 +48,49 @@
     -fx-text-fill: #ffffff;
 }
 
+/* "X" plutajuće gore desno preko modala (podešavanja, prikačeni fajlovi...) - zatvara bez izmena */
+.modal-close-button {
+    -fx-background-color: rgba(255, 255, 255, 0.06);
+    -fx-background-radius: 14;
+    -fx-border-color: rgba(255, 255, 255, 0.15);
+    -fx-border-width: 1;
+    -fx-border-radius: 14;
+    -fx-text-fill: #cfcfcf;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-min-width: 26;
+    -fx-min-height: 26;
+    -fx-max-width: 26;
+    -fx-max-height: 26;
+    -fx-padding: 0;
+    -fx-cursor: hand;
+}
+
+.modal-close-button:hover {
+    -fx-background-color: rgba(226, 85, 95, 0.18);
+    -fx-border-color: rgba(226, 85, 95, 0.4);
+    -fx-text-fill: #ff8790;
+}
+
+/* Rusilacka radnja (npr. "Ukloni sve") - crvenkasta, za razliku od narandzastog .send-button */
+.danger-button {
+    -fx-background-radius: 14;
+    -fx-background-color: rgba(226, 85, 95, 0.15);
+    -fx-border-color: rgba(226, 85, 95, 0.4);
+    -fx-border-width: 1;
+    -fx-border-radius: 14;
+    -fx-text-fill: #ff8790;
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+    -fx-padding: 7 14 7 14;
+    -fx-cursor: hand;
+}
+
+.danger-button:hover {
+    -fx-background-color: rgba(226, 85, 95, 0.28);
+    -fx-border-color: rgba(226, 85, 95, 0.6);
+}
+
 .settings-check {
     -fx-text-fill: #e5e5e5;
     -fx-font-size: 13px;

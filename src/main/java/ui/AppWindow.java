@@ -226,21 +226,35 @@ public class AppWindow extends Application {
     private HBox buildTopPanel() {
         extractCard = buildTypeCard("Izvuci informacije", "Prevuci Word, PDF ili Excel — ili klikni za pregled",
                 documentLabel, this::loadDocumentFile, "card-fill-extract", new String[]{"DOC", "PDF", "XLS"},
-                overlay -> extractColorOverlay = overlay);
+                overlay -> extractColorOverlay = overlay,
+                // Dok ima prikacenih fajlova, klik na karticu otvara modal sa spiskom (umesto birac fajlova) -
+                // birac fajlova za DODATNE fajlove je dugme "+" levo od kartice
+                () -> { if (attachedDocuments.isEmpty()) chooseFile(this::loadDocumentFile); else showAttachedFilesModal(); });
         fillFormCard = buildTypeCard("Popuni formular", "Prevuci Word ili PDF šablon — ili klikni za pregled",
                 formLabel, this::loadFormFile, "card-fill-form", new String[]{"DOC", "PDF"},
-                overlay -> fillFormColorOverlay = overlay);
+                overlay -> fillFormColorOverlay = overlay, null);
 
-        HBox wrapper = new HBox(24, extractCard, fillFormCard);
+        // "+" levo od kartice "Izvuci informacije" - dodaje jos dokumenata (do MAX_ATTACHED_DOCUMENTS) PREKO
+        // vec ucitanog, bez potrebe da se prvo zameni ono sto je vec ucitano
+        Button attachButton = new Button("+");
+        attachButton.getStyleClass().add("attach-button");
+        attachButton.setTooltip(new Tooltip("Dodaj dokument (do " + MAX_ATTACHED_DOCUMENTS + ")"));
+        addHoverLift(attachButton, 1.08);
+        addClickPulse(attachButton);
+        attachButton.setOnAction(e -> chooseDocuments());
+
+        HBox wrapper = new HBox(14, attachButton, extractCard, fillFormCard);
         wrapper.setAlignment(Pos.CENTER);
         wrapper.setPadding(new Insets(16, 16, 0, 16));
         return wrapper;
     }
 
-    // overlaySetter prima providan sloj koji ce se kasnije animirati (fade) u boju tipa ucitanog fajla -
-    // svaka kartica cuva SVOJ sloj u sopstveno polje (extractColorOverlay / fillFormColorOverlay)
+    // overlaySetter prima providan sloj koji ce se kasnije animirati (fade) u boju tipa ucitanog fajla - svaka
+    // kartica cuva SVOJ sloj u sopstveno polje (extractColorOverlay / fillFormColorOverlay). onClickOverride,
+    // ako je zadat, potpuno zamenjuje podrazumevani klik (otvaranje birača fajlova preko chooseFile).
     private StackPane buildTypeCard(String title, String hintText, Label statusLabel, Consumer<File> onFile,
-                                     String fillStyleClass, String[] fileTypes, Consumer<Rectangle> overlaySetter) {
+                                     String fillStyleClass, String[] fileTypes, Consumer<Rectangle> overlaySetter,
+                                     Runnable onClickOverride) {
         Rectangle base = softRect(CARD_WIDTH, CARD_HEIGHT);
         base.getStyleClass().addAll("card-shape", fillStyleClass);
 
@@ -296,7 +310,13 @@ public class AppWindow extends Application {
             event.setDropCompleted(success);
             event.consume();
         });
-        panel.setOnMouseClicked(e -> chooseFile(onFile));
+        panel.setOnMouseClicked(e -> {
+            if (onClickOverride != null) {
+                onClickOverride.run();
+            } else {
+                chooseFile(onFile);
+            }
+        });
         addHoverLift(panel, 1.015);
 
         return panel;
@@ -533,8 +553,8 @@ public class AppWindow extends Application {
     private void addDocumentFiles(List<File> files) {
         int room = MAX_ATTACHED_DOCUMENTS - attachedDocuments.size();
         if (room <= 0) {
-            log("Već je prikačeno najviše " + MAX_ATTACHED_DOCUMENTS + " dokumenta odjednom - ukloni jedan iz "
-                    + "istorije (dugme \"x\") da bi dodao novi.");
+            log("Već je prikačeno najviše " + MAX_ATTACHED_DOCUMENTS + " dokumenta odjednom - otvori prikačene "
+                    + "fajlove (klik na karticu \"Izvuci informacije\") da bi uklonio jedan pre dodavanja novog.");
             return;
         }
         List<File> toAdd = files.size() > room ? files.subList(0, room) : files;
@@ -542,51 +562,169 @@ public class AppWindow extends Application {
             log("Može se dodati još samo " + room + " fajl(ova) odjednom (maksimum " + MAX_ATTACHED_DOCUMENTS
                     + ") - dodati su: " + toAdd.stream().map(File::getName).collect(Collectors.joining(", ")));
         }
+        Document.DocumentType lastType = null;
         for (File file : toAdd) {
-            try {
-                mergeDocumentFile(file);
-            } catch (Exception e) {
-                log("Greška pri učitavanju " + file.getName() + ": " + e.getMessage());
-            }
+            attachedDocuments.add(file);
+            lastType = docUtils.determineType(file.getName());
+            addHistoryEntry(file, lastType, false);
         }
-        documentLabel.setText("Učitano: " + attachedDocuments.stream().map(File::getName).collect(Collectors.joining(" + "))
+        rebuildCurrentDocumentFromAttached();
+        log("Dokument(a) dodat(o): " + toAdd.stream().map(File::getName).collect(Collectors.joining(", "))
                 + " (" + attachedDocuments.size() + "/" + MAX_ATTACHED_DOCUMENTS + ")");
         pulseCard(extractCard);
+        if (lastType != null) {
+            animateCardColor(extractColorOverlay, lastType);
+        }
     }
 
-    // Spaja NOV dokument sa vec ucitanim (tabele i tekst se nadovezuju na postojece) - AIModel vec obradjuje
-    // SVAKU tabelu dokumenta nezavisno (za sve upite/agregate/pretragu), pa spojene tabele iz vise fajlova
-    // rade bez ikakve druge izmene. Uredjivanje Excel podataka kroz cet i dalje radi samo dok je prikacen
-    // TACNO jedan dokument (vidi guard uz fillExcelData) - spajanje bi ucinilo koju tabelu/fajl azurirati nejasnim.
-    private void mergeDocumentFile(File file) throws IOException {
-        Document.DocumentType type = docUtils.determineType(file.getName());
-        Document document = new Document(file.getName(), file.getAbsolutePath(), type);
-        DocumentData parsed = new DocumentService().parse(document);
-        if (currentDocument == null) {
-            currentDocument = parsed;
-            currentDocumentType = type;
-            currentDocumentFileName = file.getName();
-        } else {
-            List<TableData> combinedTables = new ArrayList<>(currentDocument.getTables());
-            combinedTables.addAll(parsed.getTables());
+    // Ponovo parsira (i, ako ih ima vise, spaja preko TableJoiner) SVE trenutno prikacene fajlove od nule -
+    // jednostavnije i sigurnije nego hirurski dodati/ukloniti JEDAN fajl iz vec spojene (JOIN) tabele. Koristi
+    // se i posle dodavanja (addDocumentFiles) i posle uklanjanja fajla iz upotrebe (modal - vidi
+    // showAttachedFilesModal/removeAttachedDocument). Uredjivanje Excel podataka kroz cet i dalje radi samo dok
+    // je prikacen TACNO jedan dokument (vidi guard uz fillExcelData) - spajanje bi ucinilo koju tabelu/fajl
+    // azurirati nejasnim.
+    private void rebuildCurrentDocumentFromAttached() {
+        if (attachedDocuments.isEmpty()) {
+            clearAttachedDocuments();
+            return;
+        }
+        try {
+            List<TableData> tables = new ArrayList<>();
+            StringBuilder text = new StringBuilder();
+            Document.DocumentType lastType = null;
+            for (File file : attachedDocuments) {
+                Document.DocumentType type = docUtils.determineType(file.getName());
+                DocumentData parsed = new DocumentService().parse(new Document(file.getName(), file.getAbsolutePath(), type));
+                tables.addAll(parsed.getTables());
+                if (parsed.getText() != null && !parsed.getText().isBlank()) {
+                    text.append(text.length() > 0 ? "\n" : "").append(parsed.getText());
+                }
+                lastType = type;
+            }
             // Tabele koje dele dovoljno istih punih imena (ista osoba upisana u vise fajlova) se spajaju u jednu -
-            // "izdvoj sve o Luki Lukicu" tako nalazi njegove podatke iz SVIH prikacenih fajlova odjednom, i za
-            // pretragu i za popunjavanje obrasca (obe operacije vec nezavisno obradjuju svaku tabelu dokumenta)
-            combinedTables = TableJoiner.withJoins(combinedTables, model);
-            currentDocument = new DocumentData(combinedTables, joinText(currentDocument.getText(), parsed.getText()));
+            // "izdvoj sve o Luki Lukicu" tako nalazi njegove podatke iz SVIH prikacenih fajlova odjednom
+            currentDocument = new DocumentData(TableJoiner.withJoins(tables, model), text.toString());
+            currentDocumentType = lastType;
+            currentDocumentFileName = attachedDocuments.stream().map(File::getName).collect(Collectors.joining(" + "));
+            currentWorkingExcelFile = null;
+            documentLabel.setText("Učitano: " + currentDocumentFileName + " (" + attachedDocuments.size() + "/" + MAX_ATTACHED_DOCUMENTS + ")");
+        } catch (Exception e) {
+            log("Greška pri učitavanju prikačenih dokumenata: " + e.getMessage());
         }
-        currentWorkingExcelFile = null;
-        attachedDocuments.add(file);
-        addHistoryEntry(file, type, false);
-        log("Dokument dodat: " + file.getName() + " (" + attachedDocuments.size() + "/" + MAX_ATTACHED_DOCUMENTS + ")");
-        animateCardColor(extractColorOverlay, type);
     }
 
-    private String joinText(String a, String b) {
-        if (a == null || a.isBlank()) {
-            return b == null ? "" : b;
-        }
-        return b == null || b.isBlank() ? a : a + "\n" + b;
+    // Uklanja JEDAN fajl iz TRENUTNE upotrebe (istorija ostaje netaknuta - "x" u istoriji je odvojena radnja) i
+    // ponovo sastavlja currentDocument od preostalih - poziva se iz modala (vidi showAttachedFilesModal).
+    private void removeAttachedDocument(File file) {
+        attachedDocuments.remove(file);
+        log("Uklonjen iz upotrebe: " + file.getName());
+        rebuildCurrentDocumentFromAttached();
+    }
+
+    // Uklanja SVE prikacene fajlove odjednom ("Ukloni sve" u modalu) - vraca karticu "Izvuci informacije" u
+    // pocetno, prazno stanje (istorija ostaje netaknuta)
+    private void clearAttachedDocuments() {
+        attachedDocuments.clear();
+        currentDocument = null;
+        currentDocumentType = null;
+        currentDocumentFileName = null;
+        currentWorkingExcelFile = null;
+        documentLabel.setText("");
+        log("Svi prikačeni dokumenti su uklonjeni.");
+    }
+
+    // Modal koji prikazuje SVE trenutno prikacene dokumente - otvara se klikom na karticu "Izvuci informacije"
+    // kad je bar jedan fajl vec ucitan (dok je prazna, klik i dalje otvara birac fajlova - vidi buildTopPanel).
+    // "X" gore desno zatvara modal bez izmena; "x" pored svakog fajla ga uklanja SAMO iz trenutne upotrebe;
+    // dugme na dnu uklanja SVE odjednom. Spisak se osvezava uzivo posle svake izmene, a modal se sam zatvara
+    // kad ne ostane nijedan fajl.
+    private void showAttachedFilesModal() {
+        Stage modal = new Stage();
+        modal.initOwner(primaryStage);
+        modal.initModality(Modality.APPLICATION_MODAL);
+        modal.initStyle(StageStyle.TRANSPARENT);
+
+        Label title = new Label("Prikačeni fajlovi");
+        title.getStyleClass().add("settings-title");
+
+        Button closeButton = new Button("X");
+        closeButton.getStyleClass().add("modal-close-button");
+        closeButton.setOnAction(e -> modal.close());
+
+        VBox filesList = new VBox(8);
+        Runnable[] refreshRef = new Runnable[1];
+        refreshRef[0] = () -> {
+            filesList.getChildren().clear();
+            for (File file : new ArrayList<>(attachedDocuments)) {
+                Label nameLabel = new Label(file.getName());
+                nameLabel.getStyleClass().add("history-filename");
+                nameLabel.setWrapText(true);
+                HBox.setHgrow(nameLabel, Priority.ALWAYS);
+
+                Button removeButton = new Button("x");
+                removeButton.getStyleClass().add("history-delete-button");
+                removeButton.setOnMouseClicked(evt -> {
+                    evt.consume();
+                    removeAttachedDocument(file);
+                    if (attachedDocuments.isEmpty()) {
+                        modal.close();
+                    } else {
+                        refreshRef[0].run();
+                    }
+                });
+
+                HBox row = new HBox(8, nameLabel, removeButton);
+                row.getStyleClass().add("history-item");
+                row.setAlignment(Pos.CENTER_LEFT);
+                filesList.getChildren().add(row);
+            }
+        };
+        refreshRef[0].run();
+
+        ScrollPane listScroll = new ScrollPane(filesList);
+        listScroll.setFitToWidth(true);
+        listScroll.setPrefHeight(Math.min(260, 56.0 * attachedDocuments.size() + 20));
+        listScroll.getStyleClass().add("chat-scroll");
+
+        Button removeAllButton = new Button("Ukloni sve");
+        removeAllButton.getStyleClass().add("danger-button");
+        removeAllButton.setOnAction(e -> {
+            clearAttachedDocuments();
+            modal.close();
+        });
+        HBox removeAllRow = new HBox(removeAllButton);
+        removeAllRow.setAlignment(Pos.CENTER_RIGHT);
+
+        VBox panel = new VBox(14, title, listScroll, removeAllRow);
+        panel.getStyleClass().add("settings-panel");
+        panel.setPadding(new Insets(34, 22, 22, 22));
+        panel.setPrefWidth(340);
+        panel.setOpacity(0);
+        panel.setScaleX(0.92);
+        panel.setScaleY(0.92);
+
+        StackPane root = new StackPane(panel, closeButton);
+        StackPane.setAlignment(closeButton, Pos.TOP_RIGHT);
+        StackPane.setMargin(closeButton, new Insets(10));
+        root.setStyle("-fx-background-color: transparent;");
+
+        Scene scene = new Scene(root, 380, 420, Color.TRANSPARENT);
+        scene.getStylesheets().add(getClass().getResource("/ui/app.css").toExternalForm());
+        modal.setScene(scene);
+
+        modal.setOnShown(e -> {
+            modal.setX(primaryStage.getX() + (primaryStage.getWidth() - 380) / 2);
+            modal.setY(primaryStage.getY() + (primaryStage.getHeight() - 420) / 2);
+
+            FadeTransition fade = new FadeTransition(Duration.millis(190), panel);
+            fade.setToValue(1);
+            ScaleTransition scale = new ScaleTransition(Duration.millis(190), panel);
+            scale.setToX(1);
+            scale.setToY(1);
+            new ParallelTransition(panel, fade, scale).play();
+        });
+
+        modal.show();
     }
 
     // Za PDF sablon prvo pokusava da procita PRAVA (AcroForm) formularska polja - ako ih ima, TO su polja
@@ -1001,26 +1139,13 @@ public class AppWindow extends Application {
         promptField.setWrapText(true);
         promptField.setPrefRowCount(2);
         promptField.setPrefHeight(64);
-        HBox.setHgrow(promptField, Priority.ALWAYS);
+        VBox.setVgrow(promptField, Priority.ALWAYS);
         promptField.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, e -> {
             if (e.getCode() == KeyCode.ENTER && !e.isShiftDown()) {
                 e.consume();
                 submitPrompt();
             }
         });
-
-        // "+" levo od prompt polja - dodaje jos dokumenata (do MAX_ATTACHED_DOCUMENTS) PREKO vec ucitanog,
-        // bez potrebe da se vraca na karticu "Izvuci informacije" gore
-        Button attachButton = new Button("+");
-        attachButton.getStyleClass().add("attach-button");
-        attachButton.setTooltip(new Tooltip("Dodaj dokument (do " + MAX_ATTACHED_DOCUMENTS + ")"));
-        addHoverLift(attachButton, 1.08);
-        addClickPulse(attachButton);
-        attachButton.setOnAction(e -> chooseDocuments());
-
-        HBox fieldRow = new HBox(10, attachButton, promptField);
-        fieldRow.setAlignment(Pos.CENTER_LEFT);
-        VBox.setVgrow(fieldRow, Priority.ALWAYS);
 
         Circle chipDot = new Circle(3);
         chipDot.getStyleClass().add("studio-chip-dot");
@@ -1057,7 +1182,7 @@ public class AppWindow extends Application {
         HBox actionRow = new HBox(studioChip, spacer, sendButton);
         actionRow.setAlignment(Pos.CENTER_LEFT);
 
-        VBox container = new VBox(12, fieldRow, actionRow);
+        VBox container = new VBox(12, promptField, actionRow);
         container.getStyleClass().add("prompt-container");
         container.setPadding(new Insets(14, 16, 14, 16));
         BorderPane.setMargin(container, new Insets(0, 16, 16, 16));
