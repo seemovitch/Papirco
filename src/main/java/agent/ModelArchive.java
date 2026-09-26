@@ -60,6 +60,17 @@ public final class ModelArchive {
         return entries;
     }
 
+    // NAJNOVIJA verzija (po vremenu kreiranja) - ona je podrazumevana pri pokretanju GUI-ja i CLI-ja
+    public ModelEntry latest() {
+        ModelEntry best = null;
+        for (ModelEntry e : list()) {
+            if (best == null || e.createdMillis() >= best.createdMillis()) {
+                best = e;
+            }
+        }
+        return best;
+    }
+
     // Puna putanja do .bin fajla te verzije (unutar models/)
     public Path fileFor(ModelEntry entry) {
         return DIR.resolve(entry.fileName());

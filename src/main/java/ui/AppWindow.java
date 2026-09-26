@@ -176,7 +176,7 @@ public class AppWindow extends Application {
     public void start(Stage stage) {
         primaryStage = stage;
         loadSettings();
-        currentModelEntry = modelArchive.list().get(0);
+        currentModelEntry = modelArchive.latest();
         model = loadOrBootstrapModel(modelArchive.fileFor(currentModelEntry));
         extractor = new AIInfoExtractor(model);
         router = new PromptRouter(model);
@@ -2304,7 +2304,7 @@ public class AppWindow extends Application {
     // Podrazumevana (prva) verzija iz arhive - "Zorka 1.0"
     private static AIModel loadOrBootstrapModel() {
         ModelArchive archive = new ModelArchive();
-        return loadOrBootstrapModel(archive.fileFor(archive.list().get(0)));
+        return loadOrBootstrapModel(archive.fileFor(archive.latest()));
     }
 
     private static AIModel loadOrBootstrapModel(Path modelFile) {

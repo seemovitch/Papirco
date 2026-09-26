@@ -14,11 +14,11 @@ JavaFX 21.0.8 (GUI).
 - **CLI:** pokreni `Main` za interaktivni rad u konzoli (`/file <putanja>`, `/form <putanja>`, `/nauci ...`, `/exit`, prompt).
 
 **Arhiva modela** (`agent.ModelArchive`) — naučeno stanje (intenti/entiteti/aliasi) čuva se kao verzija u `models/`,
-popisana u `models/models.txt` (naziv verzije → `.bin` fajl → vreme). Prva/podrazumevana verzija se zove
+popisana u `models/models.txt` (naziv verzije → `.bin` fajl → vreme). Prva verzija se zove
 **"Zorka 1.0"** (`models/zorka-1.0.bin`). Svaki poslati prompt dodatno trenira aktivnu verziju, pa se njen `.bin`
 menja tokom rada. GUI ima **meni modela** (padajuća lista levo dole, pored dugmeta za slanje) koji prikazuje sve
-verzije iz arhive; biranje druge stavke menja aktivan model za ostatak sesije. CLI (`Main`) uvek koristi prvu
-(podrazumevanu) verziju iz arhive, istu koju koristi i GUI. Ako je projekat pokrenut sa starijim `ai-model.bin`
+verzije iz arhive; biranje druge stavke menja aktivan model za ostatak sesije. Pri pokretanju je aktivna
+**najnovija** verzija iz arhive (trenutno "Zorka 1.1"), a CLI (`Main`) koristi istu kao GUI. Ako je projekat pokrenut sa starijim `ai-model.bin`
 (iz vremena pre arhive), on se pri prvom pokretanju automatski premesti u `models/zorka-1.0.bin` — naučeno stanje
 se ne gubi.
 

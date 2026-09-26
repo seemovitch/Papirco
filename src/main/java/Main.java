@@ -24,10 +24,10 @@ import java.util.Scanner;
 //made by: @seemovitch
 public class Main {
 
-    // Arhiva verzija modela (agent.ModelArchive) - CLI deli ISTU aktivnu verziju ("Zorka 1.0") sa GUI-jem
+    // Arhiva verzija modela (agent.ModelArchive) - CLI deli ISTU aktivnu verziju ("Zorka 1.0") sa GUI-jem (najnovija verzija)
     // (ui.AppWindow), tako da naucen model ostaje isti bez obzira kroz koji je ulaz pokrenut
     private static final ModelArchive MODEL_ARCHIVE = new ModelArchive();
-    private static final Path MODEL_FILE = MODEL_ARCHIVE.fileFor(MODEL_ARCHIVE.list().get(0));
+    private static final Path MODEL_FILE = MODEL_ARCHIVE.fileFor(MODEL_ARCHIVE.latest());
 
     public static void main(String[] args) {
         AIModel model = loadOrBootstrapModel();
