@@ -2034,24 +2034,35 @@ public class AppWindow extends Application {
             return;
         }
 
-        ButtonType chatChoice = new ButtonType("U četu");
-        ButtonType excelChoice = new ButtonType("Novi Excel fajl");
-
-        Alert alert = new Alert(AlertType.CONFIRMATION);
-        alert.setTitle("Prikaz rezultata");
-        alert.setHeaderText(null);
-        alert.setContentText("Kako želiš rezultate?");
-        alert.getButtonTypes().setAll(chatChoice, excelChoice);
-
-        Optional<ButtonType> choice = alert.showAndWait();
-        if (choice.isPresent() && choice.get() == excelChoice) {
-            exportExtractionToExcel(input);
-        } else {
-            Map<String, String> results = extractor.process(currentDocument, input);
-            logResults(results);
+        // Odredište rezultata kaze sam prompt ("... u excel", "... u word", "... u cetu"); bez njega ide u cet
+        PromptRouter.ResultDestination destination = PromptRouter.resultDestination(input);
+        String query = destination == PromptRouter.ResultDestination.CHAT && !hasDestinationPhrase(input)
+                ? input : PromptRouter.stripDestination(input);
+        switch (destination) {
+            case EXCEL -> exportExtractionToExcel(query);
+            case WORD -> exportExtractionToWord(query);
+            default -> logResults(extractor.process(currentDocument, query));
         }
     }
 
+    private static boolean hasDestinationPhrase(String input) {
+        return !PromptRouter.stripDestination(input).equals(input.replaceAll("\\s{2,}", " ").trim());
+    }
+
+    // Rezultat pretrage kao Word (.docx): naslov + tabela sa kolonama koje su stvarno koriscene u upitu
+    private void exportExtractionToWord(String input) {
+        AIModel.ExtractionTable table = extractor.processForExport(currentDocument, input);
+        if (table == null || table.rows().isEmpty()) {
+            log("Ništa nije pronađeno - Word fajl nije napravljen.");
+            return;
+        }
+        try {
+            Path file = new Filler().exportWord(table.headers(), table.rows());
+            log(file != null ? "Word fajl sačuvan u: " + file : "Ništa nije pronađeno - Word fajl nije napravljen.");
+        } catch (IOException e) {
+            log("Greška pri upisu Word fajla: " + e.getMessage());
+        }
+    }
     private void exportExtractionToExcel(String input) {
         AIModel.ExtractionTable table = extractor.processForExport(currentDocument, input);
         if (table == null || table.rows().isEmpty()) {

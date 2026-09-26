@@ -11,6 +11,7 @@ import model.TableData;
 import utils.grammarUtils;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -168,6 +169,47 @@ public final class PromptRouter {
         return merge || (convert && docs);
     }
 
+    // ---- Gde da ide rezultat pretrage: "u cetu" (podrazumevano), "u Excel", "u Word" -----------------------------------
+    public enum ResultDestination { CHAT, EXCEL, WORD }
+
+    private static final String[] WORD_WORDS = {"word", "vord", "docx", "dokx"};
+    private static final Set<String> CHAT_WORDS = Set.of("cetu", "cet", "cetom", "chatu", "chat", "razgovoru", "ovde", "ekranu");
+    private static final Set<String> DEST_PREPOSITIONS = Set.of("u", "kao", "na", "preko", "kroz", "sa");
+    private static final Set<String> EXPORT_VERBS = Set.of("izvezi", "izvezite", "eksportuj", "exportuj", "sacuvaj", "sacuvajte", "snimi", "prebaci");
+
+    // Odredište iz prompta: "izdvoj sve iz Beograda u excel" -> EXCEL, "... u word dokument" -> WORD, "... u cetu" ili bez
+    // ikakvog odredista -> CHAT. Trazi se predlog ("u", "kao", ...) ili glagol izvoza neposredno ispred imena formata.
+    public static ResultDestination resultDestination(String input) {
+        List<String> tokens = tokens(input);
+        for (int i = 0; i < tokens.size(); i++) {
+            String w = tokens.get(i);
+            boolean isExcel = isExcelWord(w);
+            boolean isWord = Arrays.stream(WORD_WORDS).anyMatch(w::startsWith);
+            boolean isChat = CHAT_WORDS.contains(w);
+            if (!isExcel && !isWord && !isChat) {
+                continue;
+            }
+            boolean introduced = (i > 0 && DEST_PREPOSITIONS.contains(tokens.get(i - 1)))
+                    || (i > 1 && DEST_PREPOSITIONS.contains(tokens.get(i - 2)) && isFiller(tokens.get(i - 1)))
+                    || (i > 0 && EXPORT_VERBS.contains(tokens.get(i - 1)));
+            if (!introduced && !tokens.stream().anyMatch(EXPORT_VERBS::contains)) {
+                continue;
+            }
+            return isChat ? ResultDestination.CHAT : isExcel ? ResultDestination.EXCEL : ResultDestination.WORD;
+        }
+        return ResultDestination.CHAT;
+    }
+
+    private static boolean isFiller(String w) {
+        return w.equals("jedan") || w.equals("jednu") || w.equals("novi") || w.equals("nov") || w.equals("moj") || w.equals("ms");
+    }
+
+    // Upit bez dela o odredistu ("u excel", "u word dokument", "u cetu"...) - da se rec "excel" ne trazi kao vrednost u podacima
+    public static String stripDestination(String input) {
+        return input.replaceAll("(?iu)\\b(izvezi|izvezite|eksportuj|exportuj|sacuvaj|snimi|prebaci)\\b", " ")
+                .replaceAll("(?iu)\\b(u|kao|na|preko|kroz)\\s+(jedan\\s+|jednu\\s+|novi\\s+|nov\\s+|ms\\s+)?(excel\\w*|eksel\\w*|ekscel\\w*|exel\\w*|xlsx?|word\\w*|vord\\w*|docx?|cet\\w*|chat\\w*)(\\s+(dokument\\w*|fajl\\w*|tabel\\w*|datotek\\w*))?", " ")
+                .replaceAll("\\s{2,}", " ").trim();
+    }
     private static boolean isExcelWord(String token) {
         for (String w : EXCEL_WORDS) {
             if (token.startsWith(w) || (token.length() >= 4 && editDistance(token.length() > w.length() + 2 ? token.substring(0, w.length() + 1) : token, w) <= 1)) {

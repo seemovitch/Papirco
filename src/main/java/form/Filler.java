@@ -82,6 +82,35 @@ public class Filler {
         return writeExcel(headers, rows, "AI-Izvestaj-" + LocalDateTime.now().format(TIMESTAMP) + ".xlsx");
     }
 
+    // Pravi nov .docx na Desktopu sa naslovom i tabelom (zaglavlja + redovi) - Word varijanta exportExcel
+    public Path exportWord(List<String> headers, List<List<String>> rows) throws IOException {
+        if (headers.isEmpty() || rows.isEmpty()) {
+            return null;
+        }
+        Path folder = resolveDesktop();
+        Files.createDirectories(folder);
+        Path outputFile = folder.resolve("AI-Izvestaj-" + LocalDateTime.now().format(TIMESTAMP) + ".docx");
+        try (XWPFDocument doc = new XWPFDocument(); OutputStream out = Files.newOutputStream(outputFile)) {
+            XWPFRun title = doc.createParagraph().createRun();
+            title.setBold(true);
+            title.setFontSize(14);
+            title.setText("Rezultati pretrage");
+            org.apache.poi.xwpf.usermodel.XWPFTable table = doc.createTable(rows.size() + 1, headers.size());
+            for (int c = 0; c < headers.size(); c++) {
+                XWPFRun r = table.getRow(0).getCell(c).getParagraphs().get(0).createRun();
+                r.setBold(true);
+                r.setText(headers.get(c));
+            }
+            for (int r = 0; r < rows.size(); r++) {
+                List<String> row = rows.get(r);
+                for (int c = 0; c < headers.size(); c++) {
+                    table.getRow(r + 1).getCell(c).getParagraphs().get(0).createRun().setText(c < row.size() && row.get(c) != null ? row.get(c) : "");
+                }
+            }
+            doc.write(out);
+        }
+        return outputFile;
+    }
     // Cuva AZURIRANU verziju ucitane Excel tabele (posle popunjavanja praznog polja i/ili dodavanja novog
     // reda/kolone preko cet-a) kao nov fajl na Desktop - original se ne dira. Ime prati original:
     // "<naziv originalnog fajla> - dopuna - <timestamp>.xlsx". Koristi se SAMO za PRVU izmenu u sesiji -

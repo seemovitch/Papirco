@@ -134,9 +134,11 @@ dva inače nepovezana fajla (npr. dve odvojene baze od po nekoliko stotina ljudi
 ostaju odvojene.
 
 ### 3. Izvoz rezultata pretrage
-Na EXTRACT_INFORMATION upit, korisnik bira da rezultat vidi **u četu** ili kao **nov Excel fajl** — izvezeni
-fajl sadrži samo kolone stvarno relevantne za taj upit.
-
+Odredište rezultata kaže sam prompt, bez dijaloga: **"... u excel"** (`eksel`, `xlsx`, "u jedan excel fajl") pravi nov
+Excel na Desktopu, **"... u word"** (`docx`, "u Word dokument") pravi Word sa naslovom i tabelom, a **"... u četu"** ili bez
+ikakvog odredišta rezultat ostaje u četu (`PromptRouter.resultDestination`; deo prompta o odredištu se izbacuje pre
+pretrage). Izvezeni fajl sadrži samo kolone stvarno relevantne za taj upit. Ime firme koje sadrži "Excel" ("radi u
+firmi Excel") ne aktivira izvoz, jer mora da stoji iza predloga ("u", "kao", "na"...) ili glagola izvoza.
 ### 4. Popunjavanje obrazaca (Word i PDF)
 Učitava `.docx` ili `.pdf` šablon (ili ugrađeni Excel budžet), poklapa labelu svakog praznog polja sa odgovarajućom kolonom podataka
 (deklinaciono/pismo-tolerantno) i popunjava ga — za **jednu** osobu ili za **sve** osobe koje odgovaraju upitu
