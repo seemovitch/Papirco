@@ -333,13 +333,23 @@ Sve posebne komande (ne obični prompt) počinju sa `/`, isto kao slash-komande 
   ručno uklanjanje iz istorije (učitani dokument u memoriji ostaje netaknut). Istorija se čuva u
   `file-history.dat` (nije u git-u — sadrži apsolutne putanje sa tog računara) i učitava se pri pokretanju;
   redovi čiji fajl više ne postoji na disku se tiho preskaču.
-- **Dugme "+"** levo od kartice "Izvuci informacije" otvara birač fajlova za dodavanje **još dokumenata preko**
-  već učitanog (do 3 ukupno) — vidi "Spajanje (JOIN) više tabela" u odeljku 2. Učitavanje jednog fajla (kartica
-  ili klik na red istorije) i dalje **zamenjuje** sve dosad prikačeno; "+" samo **dodaje**. Dok ima prikačenih
-  fajlova, klik na samu karticu (umesto birača fajlova) otvara **modal** sa spiskom svih prikačenih fajlova — "X"
-  gore desno zatvara bez izmena, "x" pored svakog fajla ga uklanja pojedinačno iz upotrebe, "Ukloni sve" dole
-  prazni sve odjednom (modal se tada sam zatvara).
-- **Kartica "Popuni formular"** — dok je aktivan model "Zorka 1.1" (meni modela dole levo), prevlačenje ili izbor
+- **Više dokumenata ("Izvuci informacije")** — kartica prima fajl(ove) prevlačenjem ili klikom (moze više odjednom);
+  jedan prevučen fajl **zamenjuje** sve prikačeno, više prevučenih fajlova se **dodaje**. Dok je prikačeno bar 2 fajla,
+  kartica piše "Učitano: Više fajlova - klik za prikaz", a klik otvara **modal** sa spiskom: "X" gore desno zatvara,
+  "x" pored fajla ga uklanja iz upotrebe, "Dodaj fajlove" dodaje još, "Ukloni sve" prazni sve. Do 3 fajla (bez
+  ograničenja u modelu Zorka 1.1).
+- **Desni klik na fajl** (istorija fajlova ili sopstveni šablon): **Otvori** (u podrazumevanoj aplikaciji) |
+  **Dodaj u "Izvuci informacije" pojedinačno** (zamenjuje prikačeno) / **zajedno** (dodaje uz prikačeno) | **Izbaci**
+  (iz liste; fajl na disku ostaje).
+- **Istorija fajlova** ima "Obriši sve" (traži potvrdu); **Česti šabloni** imaju "+ Dodaj šablon" (sopstveni šabloni,
+  pamte se u `user-templates.dat`, mogu se ukloniti).
+- **Komande u četu:** kucanjem `/` iznad prompta iskoči meni komandi koje počinju tako (strelice, Tab/Enter, klik):
+  `/nauci ...` i `/ocisti` (briše razgovor sa ekrana).
+- **Povratna informacija** — posle svake obrade prompta asistent pita "Da li je ovo bilo uspešno odrađeno?". "Da"
+  ponovo trenira taj primer; "Ne" pita zašto ("Podaci nisu ispravno uneseni", "Pogrešno popunjeno", "Drugo" + slobodan
+  tekst). "Pogrešno popunjeno" uči suprotnu nameru za taj upit; svi odgovori se beleže u `feedback.tsv` (lokalno).
+- **Podešavanja:** slajder veličine teksta poruka asistenta (14–17 px; menja samo slova u porukama, ne veličinu polja);
+  pamti se u `settings.dat`. Prazna polja učitanog šablona se ispisuju kao lista, jedno ispod drugog.- **Kartica "Popuni formular"** — dok je aktivan model "Zorka 1.1" (meni modela dole levo), prevlačenje ili izbor
   **više fajlova odjednom** (umesto jednog) na tu karticu ne učitava prvi kao prazan šablon nego spaja sve
   prepoznate popunjene primerke istog obrasca u jedan Excel — vidi "Čitanje unazad iz popunjenog Word obrasca" u
   odeljku 4a.

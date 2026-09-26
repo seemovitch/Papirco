@@ -38,3 +38,7 @@ bin/
 /file-history.dat
 # lokalna lista sopstvenih sablona (apsolutne putanje sa tog racunara)
 /user-templates.dat
+
+# lokalna podesavanja i povratne informacije korisnika
+/settings.dat
+/feedback.tsv

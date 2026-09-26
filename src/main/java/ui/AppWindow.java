@@ -23,6 +23,7 @@ import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Alert.AlertType;
@@ -32,11 +33,17 @@ import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.control.Slider;
 import javafx.scene.control.TextArea;
+import javafx.scene.control.TextField;
 import javafx.scene.control.Tooltip;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
+import javafx.scene.control.ContextMenu;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.input.KeyCode;
+import javafx.scene.input.MouseButton;
 import javafx.scene.input.TransferMode;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
@@ -91,6 +98,11 @@ public class AppWindow extends Application {
     private static final Path HISTORY_FILE = Path.of("file-history.dat");
     // Sabloni koje je korisnik sam dodao u panel "Cesti sabloni" (apsolutne putanje, po jedna u redu)
     private static final Path USER_TEMPLATES_FILE = Path.of("user-templates.dat");
+    private static final Path SETTINGS_FILE = Path.of("settings.dat");
+    private static final Path FEEDBACK_FILE = Path.of("feedback.tsv");
+    // Velicina teksta poruka asistenta (px) - najmanja je dosadasnja velicina, najveca tek malo veca
+    private static final int MIN_FONT_SIZE = 14;
+    private static final int MAX_FONT_SIZE = 17;
 
     private static final double CARD_WIDTH = 430;
     private static final double CARD_HEIGHT = 150;
@@ -147,6 +159,8 @@ public class AppWindow extends Application {
     // Panel sa gotovim sablonima (desno od cet-a) - sadrzaj se dodaje u sledecem koraku
     private final VBox templatesBox = new VBox(8);
     private final Map<String, HBox> userTemplateRows = new LinkedHashMap<>();
+    private final List<Label> assistantTexts = new ArrayList<>();
+    private int assistantFontSize = MIN_FONT_SIZE;
     private final ScrollPane templatesScroll = new ScrollPane();
     private Path templatesTempDir;
 
@@ -161,6 +175,7 @@ public class AppWindow extends Application {
     @Override
     public void start(Stage stage) {
         primaryStage = stage;
+        loadSettings();
         currentModelEntry = modelArchive.list().get(0);
         model = loadOrBootstrapModel(modelArchive.fileFor(currentModelEntry));
         extractor = new AIInfoExtractor(model);
@@ -191,8 +206,14 @@ public class AppWindow extends Application {
         stage.setScene(scene);
         stage.show();
 
-        log("Dobrodošli! Prevuci fajl (ili klikni na karticu) gore, pa piši prompt ispod.\n"
-                + "Poseban unos: '/nauci <rec>' uči novi entitet, '/nauci <nadimak> = <vrednost>' dodaje alias.");
+        log("Dobrodošli u Papirco - asistent za dokumente.\n\n"
+                + "Šta mogu:\n"
+                + "  • Odgovaram na pitanja o podacima iz Excel, Word i PDF dokumenata (\"Ko je iz Beograda?\")\n"
+                + "  • Popunjavam Word i PDF obrasce podacima iz baze (\"Napravi uplatnicu za Luku Jovanovića\")\n"
+                + "  • Dodajem i menjam redove u Excel tabeli (\"Dodaj Petra Petrovića iz Niša\")\n"
+                + "  • Spajam više tabela po imenu osobe i (Zorka 1.1) više popunjenih obrazaca u jedan Excel\n\n"
+                + "Kako se koristi: prevuci fajl na karticu (ili klikni na nju), pa piši prompt ispod.\n"
+                + "Komande: kucaj / da vidiš listu (/nauci, /ocisti).");
     }
 
     // Gornja traka, "lepljiva" za vrh (BorderPane.setTop ostaje fiksiran dok se cet skroluje) - logo krajnje
@@ -243,24 +264,16 @@ public class AppWindow extends Application {
         extractCard = buildTypeCard("Izvuci informacije", "Prevuci Word, PDF ili Excel — ili klikni za pregled",
                 documentLabel, this::loadDocumentFile, "card-fill-extract", new String[]{"DOC", "PDF", "XLS"},
                 overlay -> extractColorOverlay = overlay,
-                // Dok ima prikacenih fajlova, klik na karticu otvara modal sa spiskom (umesto birac fajlova) -
-                // birac fajlova za DODATNE fajlove je dugme "+" levo od kartice
-                () -> { if (attachedDocuments.isEmpty()) chooseFile(this::loadDocumentFile); else showAttachedFilesModal(); },
-                null);
+                // Dok ima prikacenih fajlova, klik na karticu otvara modal sa spiskom (u njemu je i "Dodaj fajlove");
+                // dok ih nema, otvara birac fajlova (moze vise odjednom)
+                () -> { if (attachedDocuments.isEmpty()) chooseDocuments(); else showAttachedFilesModal(); },
+                // vise prevucenih fajlova odjednom se svi prikace (jedan prevucen fajl i dalje zamenjuje sve)
+                files -> { addDocumentFiles(files); return true; });
         fillFormCard = buildTypeCard("Popuni formular", "Prevuci Word ili PDF šablon — ili klikni za pregled",
                 formLabel, this::loadFormFile, "card-fill-form", new String[]{"DOC", "PDF"},
                 overlay -> fillFormColorOverlay = overlay, null, this::tryExportMultipleForms);
 
-        // "+" levo od kartice "Izvuci informacije" - dodaje jos dokumenata (do MAX_ATTACHED_DOCUMENTS) PREKO
-        // vec ucitanog, bez potrebe da se prvo zameni ono sto je vec ucitano
-        Button attachButton = new Button("+");
-        attachButton.getStyleClass().add("attach-button");
-        attachButton.setTooltip(new Tooltip("Dodaj dokument (do " + MAX_ATTACHED_DOCUMENTS + ", neograničeno u modelu Zorka 1.1)"));
-        addHoverLift(attachButton, 1.08);
-        addClickPulse(attachButton);
-        attachButton.setOnAction(e -> chooseDocuments());
-
-        HBox wrapper = new HBox(14, attachButton, extractCard, fillFormCard);
+        HBox wrapper = new HBox(14, extractCard, fillFormCard);
         wrapper.setAlignment(Pos.CENTER);
         wrapper.setPadding(new Insets(16, 16, 0, 16));
         return wrapper;
@@ -290,9 +303,6 @@ public class AppWindow extends Application {
         panel.getChildren().add(overlay);
         overlaySetter.accept(overlay);
 
-        Label cloudIcon = new Label("☁");
-        cloudIcon.getStyleClass().add("cloud-icon");
-
         Label titleLabel = new Label(title);
         titleLabel.getStyleClass().add("zone-title");
 
@@ -307,7 +317,7 @@ public class AppWindow extends Application {
 
         statusLabel.getStyleClass().add("status-label");
 
-        VBox content = new VBox(6, cloudIcon, titleLabel, subtitle, dots, statusLabel);
+        VBox content = new VBox(6, titleLabel, subtitle, dots, statusLabel);
         content.setAlignment(Pos.CENTER);
         content.setPrefWidth(CARD_WIDTH - 44);
         content.setMaxWidth(CARD_WIDTH - 44);
@@ -432,6 +442,39 @@ public class AppWindow extends Application {
             }
         });
 
+        // Velicina teksta poruka asistenta: od dosadasnje (najmanje) do tek malo vece; menja SAMO slova u porukama,
+        // ne velicinu polja/panela - oblacici prelamaju tekst i ostaju u svom prostoru
+        Label fontLabel = new Label("Veličina teksta poruka asistenta");
+        fontLabel.getStyleClass().add("settings-label");
+        Label small = new Label("A");
+        small.setStyle("-fx-font-size: " + MIN_FONT_SIZE + "px; -fx-text-fill: rgba(255,255,255,0.6);");
+        Label big = new Label("A");
+        big.setStyle("-fx-font-size: " + MAX_FONT_SIZE + "px; -fx-text-fill: rgba(255,255,255,0.6);");
+        Label fontValue = new Label(assistantFontSize + " px");
+        fontValue.getStyleClass().add("settings-label");
+        Slider fontSlider = new Slider(MIN_FONT_SIZE, MAX_FONT_SIZE, assistantFontSize);
+        fontSlider.setMajorTickUnit(1);
+        fontSlider.setMinorTickCount(0);
+        fontSlider.setSnapToTicks(true);
+        fontSlider.setBlockIncrement(1);
+        fontSlider.getStyleClass().add("settings-slider");
+        HBox.setHgrow(fontSlider, Priority.ALWAYS);
+        fontSlider.valueProperty().addListener((obs, was, now) -> {
+            int size = (int) Math.round(now.doubleValue());
+            if (size != assistantFontSize) {
+                assistantFontSize = size;
+                fontValue.setText(size + " px");
+                applyAssistantFontSize();
+                saveSettings();
+            }
+        });
+        HBox sliderRow = new HBox(10, small, fontSlider, big);
+        sliderRow.setAlignment(Pos.CENTER);
+        HBox fontHeader = new HBox(fontLabel);
+        Region fontSpacer = new Region();
+        HBox.setHgrow(fontSpacer, Priority.ALWAYS);
+        fontHeader.getChildren().addAll(fontSpacer, fontValue);
+
         Button closeButton = new Button("Zatvori");
         closeButton.getStyleClass().add("send-button");
         addHoverLift(closeButton, 1.05);
@@ -440,7 +483,7 @@ public class AppWindow extends Application {
         HBox closeRow = new HBox(closeButton);
         closeRow.setAlignment(Pos.CENTER_RIGHT);
 
-        VBox panel = new VBox(16, title, soundCheck, new VBox(6, langLabel, langCombo), closeRow);
+        VBox panel = new VBox(16, title, soundCheck, new VBox(6, langLabel, langCombo), new VBox(6, fontHeader, sliderRow), closeRow);
         panel.getStyleClass().add("settings-panel");
         panel.setPadding(new Insets(22));
         panel.setPrefWidth(300);
@@ -451,13 +494,13 @@ public class AppWindow extends Application {
         StackPane root = new StackPane(panel);
         root.setStyle("-fx-background-color: transparent;");
 
-        Scene scene = new Scene(root, 340, 260, Color.TRANSPARENT);
+        Scene scene = new Scene(root, 340, 340, Color.TRANSPARENT);
         scene.getStylesheets().add(getClass().getResource("/ui/app.css").toExternalForm());
         modal.setScene(scene);
 
         modal.setOnShown(e -> {
             modal.setX(primaryStage.getX() + (primaryStage.getWidth() - 340) / 2);
-            modal.setY(primaryStage.getY() + (primaryStage.getHeight() - 260) / 2);
+            modal.setY(primaryStage.getY() + (primaryStage.getHeight() - 340) / 2);
 
             FadeTransition fade = new FadeTransition(Duration.millis(190), panel);
             fade.setToValue(1);
@@ -577,7 +620,7 @@ public class AppWindow extends Application {
         }
     }
 
-    // Otvara birac fajlova za VISE dokumenata odjednom (dugme "+" levo od prompt polja) - dodaju se PREKO vec
+    // Otvara birac fajlova za VISE dokumenata odjednom (klik na praznu karticu "Izvuci informacije" ili "Dodaj fajlove" u modalu) - dodaju se PREKO vec
     // ucitanog dokumenta, do najvise MAX_ATTACHED_DOCUMENTS ukupno u ovoj sesiji
     private void chooseDocuments() {
         FileChooser chooser = new FileChooser();
@@ -601,11 +644,21 @@ public class AppWindow extends Application {
                 : attachedDocuments.size() + "/" + MAX_ATTACHED_DOCUMENTS;
     }
 
-    private void addDocumentFiles(List<File> files) {
+    private void addDocumentFiles(List<File> requested) {
+        List<File> files = new ArrayList<>();
+        for (File f : requested) {
+            if (!attachedDocuments.contains(f) && !files.contains(f)) {
+                files.add(f);
+            }
+        }
+        if (files.isEmpty()) {
+            log("Ti fajlovi su već prikačeni.");
+            return;
+        }
         int room = Math.max(0, maxAttachedDocuments() - attachedDocuments.size());
         if (room <= 0) {
             log("Već je prikačeno najviše " + maxAttachedDocuments() + " dokumenta odjednom - otvori prikačene "
-                    + "fajlove (klik na karticu \"Izvuci informacije\") da bi uklonio jedan pre dodavanja novog.");
+                    + "fajlove (klik na karticu \"Izvuci informacije\") pa ukloni jedan pre dodavanja novog.");
             return;
         }
         List<File> toAdd = files.size() > room ? files.subList(0, room) : files;
@@ -658,7 +711,7 @@ public class AppWindow extends Application {
             currentDocumentType = lastType;
             currentDocumentFileName = attachedDocuments.stream().map(File::getName).collect(Collectors.joining(" + "));
             currentWorkingExcelFile = null;
-            documentLabel.setText("Učitano: " + currentDocumentFileName + " (" + attachedCountText() + ")");
+            documentLabel.setText(attachedDocuments.size() > 1 ? "Učitano: Više fajlova - klik za prikaz" : "Učitano: " + attachedDocuments.get(0).getName());
         } catch (Exception e) {
             log("Greška pri učitavanju prikačenih dokumenata: " + e.getMessage());
         }
@@ -745,8 +798,23 @@ public class AppWindow extends Application {
             clearAttachedDocuments();
             modal.close();
         });
-        HBox removeAllRow = new HBox(removeAllButton);
-        removeAllRow.setAlignment(Pos.CENTER_RIGHT);
+        // "Dodaj fajlove" - jedini ulaz za DODAVANJE jos fajlova preko vec prikacenih (osim desnog klika u istoriji)
+        Button addFilesButton = new Button("Dodaj fajlove");
+        addFilesButton.getStyleClass().add("topbar-button");
+        addFilesButton.setOnAction(e -> {
+            FileChooser chooser = new FileChooser();
+            chooser.setTitle(unlimitedDocuments() ? "Dodaj dokumente" : "Dodaj dokumente (do " + MAX_ATTACHED_DOCUMENTS + ")");
+            List<File> chosen = chooser.showOpenMultipleDialog(modal);
+            if (chosen != null && !chosen.isEmpty()) {
+                addDocumentFiles(chosen);
+                refreshRef[0].run();
+                listScroll.setPrefHeight(Math.min(260, 56.0 * attachedDocuments.size() + 20));
+            }
+        });
+        Region rowSpacer = new Region();
+        HBox.setHgrow(rowSpacer, Priority.ALWAYS);
+        HBox removeAllRow = new HBox(addFilesButton, rowSpacer, removeAllButton);
+        removeAllRow.setAlignment(Pos.CENTER_LEFT);
 
         VBox panel = new VBox(14, title, listScroll, removeAllRow);
         panel.getStyleClass().add("settings-panel");
@@ -920,9 +988,7 @@ public class AppWindow extends Application {
             currentFormPath = file.getAbsolutePath();
             formLabel.setText("Učitano: " + file.getName());
             List<String> shownFields = currentFormTemplate.getFields();
-            String fieldList = shownFields.size() <= 16 ? shownFields.toString()
-                    : shownFields.subList(0, 16) + " … (ukupno " + shownFields.size() + " polja)";
-            log("Sablon učitan: " + file.getName() + " - prazna polja: " + fieldList);
+            log("Šablon učitan: " + file.getName() + "\n\nPrazna polja (" + shownFields.size() + "):\n" + bulletList(shownFields, 30));
             if (!isFillableForm(file.getName())) {
                 log("Napomena: šabloni tipa ." + type.name() + " se mogu samo učitati i pregledati - popunjavanje je podržano "
                         + "za .docx i .pdf. Otvori ga u Wordu/Excelu i sačuvaj kao .docx (ili .pdf sa poljima) pa ga učitaj ponovo.");
@@ -1088,10 +1154,20 @@ public class AppWindow extends Application {
         row.getStyleClass().add("history-item");
         row.setAlignment(Pos.CENTER_LEFT);
         row.setOnMouseClicked(e -> {
+            if (e.getButton() != MouseButton.PRIMARY) {
+                return;
+            }
             if (file.isFile()) {
                 loadFormFile(file, false);
             } else {
                 log("Šablon više ne postoji na disku: " + file.getAbsolutePath());
+            }
+        });
+        attachFileContextMenu(row, file, () -> {
+            HBox r = userTemplateRows.remove(key);
+            if (r != null) {
+                templatesBox.getChildren().remove(r);
+                persistUserTemplates();
             }
         });
         addHoverLift(row, 1.02);
@@ -1206,7 +1282,12 @@ public class AppWindow extends Application {
         HBox row = new HBox(6, dot, textColumn, deleteButton);
         row.getStyleClass().add("history-item");
         row.setAlignment(Pos.CENTER_LEFT);
-        row.setOnMouseClicked(e -> reloadAction.accept(file));
+        row.setOnMouseClicked(e -> {
+            if (e.getButton() == MouseButton.PRIMARY) {
+                reloadAction.accept(file);
+            }
+        });
+        attachFileContextMenu(row, file, () -> removeHistoryEntry(key));
         addHoverLift(row, 1.02);
 
         // Indeks 1 = odmah posle naslova "ISTORIJA FAJLOVA" - najsvezije UVEK na vrhu liste
@@ -1243,6 +1324,59 @@ public class AppWindow extends Application {
         historyBox.getChildren().add(1, empty);
         persistHistory();
         log("Istorija fajlova je obrisana.");
+    }
+
+    // Meni na desni klik na fajl (red istorije ili sopstveni sablon): Otvori | Dodaj u "Izvuci informacije"
+    // pojedinacno (zamenjuje sve prikaceno) / zajedno (dodaje uz vec prikacene) | Izbaci (iz liste - fajl na disku
+    // se ne brise).
+    private void attachFileContextMenu(HBox row, File file, Runnable onRemove) {
+        MenuItem open = new MenuItem("Otvori");
+        open.setOnAction(e -> openFileExternally(file));
+
+        MenuItem single = new MenuItem("Dodaj u \"Izvuci informacije\" pojedinačno");
+        single.setOnAction(e -> {
+            if (!file.isFile()) {
+                log("Fajl više ne postoji na disku: " + file.getAbsolutePath());
+                return;
+            }
+            loadDocumentFile(file);
+        });
+
+        MenuItem together = new MenuItem("Dodaj u \"Izvuci informacije\" zajedno");
+        together.setOnAction(e -> {
+            if (!file.isFile()) {
+                log("Fajl više ne postoji na disku: " + file.getAbsolutePath());
+                return;
+            }
+            addDocumentFiles(List.of(file));
+        });
+
+        MenuItem remove = new MenuItem("Izbaci");
+        remove.setOnAction(e -> onRemove.run());
+
+        ContextMenu menu = new ContextMenu(open, new SeparatorMenuItem(), single, together, new SeparatorMenuItem(), remove);
+        row.getProperties().put("contextMenu", menu);
+        row.setOnContextMenuRequested(e -> {
+            menu.show(row, e.getScreenX(), e.getScreenY());
+            e.consume();
+        });
+    }
+
+    // Otvara fajl u podrazumevanoj aplikaciji operativnog sistema (Word, Excel, PDF citac...)
+    private void openFileExternally(File file) {
+        if (!file.isFile()) {
+            log("Fajl više ne postoji na disku: " + file.getAbsolutePath());
+            return;
+        }
+        Thread opener = new Thread(() -> {
+            try {
+                java.awt.Desktop.getDesktop().open(file);
+            } catch (Exception ex) {
+                Platform.runLater(() -> log("Fajl nije mogao da se otvori: " + ex.getMessage()));
+            }
+        }, "open-file");
+        opener.setDaemon(true);
+        opener.start();
     }
 
     // Uklanja jedan red iz istorije (klik na kantu za smece) - samo iz liste za brz pristup, ucitani
@@ -1354,6 +1488,9 @@ public class AppWindow extends Application {
         bubble.setWrapText(true);
         bubble.setMaxWidth(480);
         bubble.getStyleClass().addAll("chat-bubble", isUser ? "chat-bubble-user" : "chat-bubble-ai");
+        if (!isUser) {
+            registerAssistantText(bubble);
+        }
 
         Label timeLabel = new Label(time);
         timeLabel.getStyleClass().add("chat-time");
@@ -1372,22 +1509,174 @@ public class AppWindow extends Application {
             row.setMaxWidth(Double.MAX_VALUE);
             row.setAlignment(Pos.CENTER_RIGHT);
         } else {
-            Label nameLabel = new Label(ASSISTANT_NAME);
-            nameLabel.getStyleClass().add("chat-name");
-
-            HBox header = new HBox(8, nameLabel, timeLabel);
-            header.setAlignment(Pos.CENTER_LEFT);
-            column.setAlignment(Pos.CENTER_LEFT);
-            column.getChildren().addAll(header, bubble);
-
-            row = new HBox(10, buildAvatar(), column);
-            row.setMaxWidth(Double.MAX_VALUE);
-            row.setAlignment(Pos.CENTER_LEFT);
+            row = assistantRow(bubble, timeLabel);
         }
 
         chatBox.getChildren().add(row);
         animateBubbleIn(row);
-        Platform.runLater(() -> chatScroll.setVvalue(1.0));
+        scrollChatToBottom();
+    }
+
+    // Red asistenta u cetu: avatar + ime/vreme iznad + "oblacic" (obican tekst ili kartica sa dugmadima)
+    private HBox assistantRow(Region bubble, Label timeLabel) {
+        Label nameLabel = new Label(ASSISTANT_NAME);
+        nameLabel.getStyleClass().add("chat-name");
+
+        HBox header = new HBox(8, nameLabel, timeLabel);
+        header.setAlignment(Pos.CENTER_LEFT);
+
+        VBox column = new VBox(6, header, bubble);
+        column.setMaxWidth(480);
+        column.setAlignment(Pos.CENTER_LEFT);
+
+        HBox row = new HBox(10, buildAvatar(), column);
+        row.setMaxWidth(Double.MAX_VALUE);
+        row.setAlignment(Pos.CENTER_LEFT);
+        return row;
+    }
+
+    // ---- Velicina teksta poruka asistenta (Podesavanja) ------------------------------------------------------------
+    // Menja se SAMO velicina slova unutar poruka asistenta - oblacici se prilagode tekstu (prelom reda), a velicine
+    // panela, kartica i cet oblasti se ne diraju.
+    private void registerAssistantText(Label label) {
+        assistantTexts.add(label);
+        label.setStyle("-fx-font-size: " + assistantFontSize + "px;");
+    }
+
+    private void applyAssistantFontSize() {
+        for (Label l : assistantTexts) {
+            l.setStyle("-fx-font-size: " + assistantFontSize + "px;");
+        }
+    }
+
+    private void loadSettings() {
+        try {
+            if (Files.exists(SETTINGS_FILE)) {
+                for (String line : Files.readAllLines(SETTINGS_FILE, StandardCharsets.UTF_8)) {
+                    if (line.startsWith("assistantFontSize=")) {
+                        int v = Integer.parseInt(line.substring("assistantFontSize=".length()).trim());
+                        assistantFontSize = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, v));
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // ostaje podrazumevana velicina
+        }
+    }
+
+    private void saveSettings() {
+        try {
+            Files.writeString(SETTINGS_FILE, "assistantFontSize=" + assistantFontSize + System.lineSeparator(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            log("Upozorenje: podešavanja nisu sačuvana (" + e.getMessage() + ")");
+        }
+    }
+
+    // ---- Povratna informacija: "Da li je ovo bilo uspesno odradjeno?" -------------------------------------------------
+    // Posle svake obrade prompta asistent pita da li je uspelo. "Da" pojacava nameru (model uci taj primer); "Ne" pita
+    // zasto - "Pogresno popunjeno" uci suprotnu nameru za taj upit, ostali razlozi (i tekst kod "Drugo") se samo
+    // beleze u feedback.tsv. Sve se belezi (vreme, model, namera, odgovor, razlog, upit) za kasniju analizu.
+    private void askFeedback(String input, Intent intent) {
+        Label question = assistantText("Da li je ovo bilo uspešno odrađeno?");
+        Button yes = feedbackButton("Da");
+        Button no = feedbackButton("Ne");
+        VBox box = new VBox(10, question, new HBox(8, yes, no));
+
+        yes.setOnAction(e -> {
+            recordFeedback(input, intent, "DA", "");
+            model.train(List.of(new TrainingExample(input, intent)));
+            saveModelQuietly();
+            box.getChildren().setAll(assistantText("Hvala - zapamćeno je da je ovo bilo tačno."));
+        });
+        no.setOnAction(e -> askWhyFailed(box, input, intent));
+        addAssistantCard(box);
+    }
+
+    private void askWhyFailed(VBox box, String input, Intent intent) {
+        Label question = assistantText("Šta nije u redu?");
+        Button wrongData = feedbackButton("Podaci nisu ispravno uneseni");
+        Button wrongFill = feedbackButton("Pogrešno popunjeno");
+        Button other = feedbackButton("Drugo");
+        VBox options = new VBox(6, wrongData, wrongFill, other);
+        options.setFillWidth(false);
+        box.getChildren().setAll(question, options);
+        scrollChatToBottom();
+
+        wrongData.setOnAction(e -> finishFeedback(box, input, intent, "Podaci nisu ispravno uneseni", ""));
+        wrongFill.setOnAction(e -> finishFeedback(box, input, intent, "Pogrešno popunjeno", ""));
+        other.setOnAction(e -> {
+            TextField reason = new TextField();
+            reason.setPromptText("Napiši razlog...");
+            reason.getStyleClass().add("feedback-input");
+            HBox.setHgrow(reason, Priority.ALWAYS);
+            Button send = feedbackButton("Pošalji");
+            Runnable submit = () -> {
+                String text = reason.getText().trim();
+                if (!text.isEmpty()) {
+                    finishFeedback(box, input, intent, "Drugo", text);
+                }
+            };
+            send.setOnAction(ev -> submit.run());
+            reason.setOnAction(ev -> submit.run());
+            box.getChildren().setAll(question, new HBox(8, reason, send));
+            scrollChatToBottom();
+            Platform.runLater(reason::requestFocus);
+        });
+    }
+
+    private void finishFeedback(VBox box, String input, Intent intent, String reasonType, String detail) {
+        recordFeedback(input, intent, "NE", reasonType + (detail.isEmpty() ? "" : ": " + detail));
+        String learned = "Razlog je zabeležen.";
+        if ("Pogrešno popunjeno".equals(reasonType)) {
+            Intent opposite = intent == Intent.FILL_FORM ? Intent.EXTRACT_INFORMATION : Intent.FILL_FORM;
+            model.train(List.of(new TrainingExample(input, opposite)));
+            saveModelQuietly();
+            learned = "Naučeno: ovakav upit ubuduće tumačim kao " + opposite + ".";
+        }
+        box.getChildren().setAll(assistantText("Hvala na odgovoru. " + learned));
+    }
+
+    private void recordFeedback(String input, Intent intent, String verdict, String reason) {
+        String line = String.join("\t", LocalDateTime.now().toString(), currentModelEntry.name(), intent.name(), verdict,
+                reason.replaceAll("[\\t\\r\\n]+", " "), input.replaceAll("[\\t\\r\\n]+", " ")) + System.lineSeparator();
+        try {
+            Files.writeString(FEEDBACK_FILE, line, StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE,
+                    java.nio.file.StandardOpenOption.APPEND);
+        } catch (IOException e) {
+            log("Upozorenje: povratna informacija nije zabeležena (" + e.getMessage() + ")");
+        }
+    }
+
+    private Button feedbackButton(String text) {
+        Button b = new Button(text);
+        b.getStyleClass().add("feedback-button");
+        return b;
+    }
+
+    private Label assistantText(String text) {
+        Label l = new Label(text);
+        l.setWrapText(true);
+        l.getStyleClass().add("chat-bubble-text");
+        registerAssistantText(l);
+        return l;
+    }
+
+    // Poruka asistenta koja umesto teksta sadrzi kontrole (dugmad, polje za unos)
+    private void addAssistantCard(Node content) {
+        Label timeLabel = new Label(LocalTime.now().format(TIME_FORMAT));
+        timeLabel.getStyleClass().add("chat-time");
+        VBox bubble = new VBox(content);
+        bubble.setMaxWidth(480);
+        bubble.getStyleClass().addAll("chat-bubble", "chat-bubble-ai");
+        HBox row = assistantRow(bubble, timeLabel);
+        chatBox.getChildren().add(row);
+        animateBubbleIn(row);
+        scrollChatToBottom();
+    }
+
+    // Dva prolaza - prvi da se rasporedi novi sadrzaj, drugi da se skroluje do kraja (inace ostane malo iznad)
+    private void scrollChatToBottom() {
+        Platform.runLater(() -> Platform.runLater(() -> chatScroll.setVvalue(1.0)));
     }
 
     // Glatko (fade + blago klizanje na gore) uvodi svaku novu poruku u cet, umesto da se naglo pojavi
@@ -1423,9 +1712,18 @@ public class AppWindow extends Application {
         promptField.setPrefHeight(64);
         VBox.setVgrow(promptField, Priority.ALWAYS);
         promptField.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, e -> {
+            if (slashPopup.isShowing() && handleSlashMenuKey(e)) {
+                return;
+            }
             if (e.getCode() == KeyCode.ENTER && !e.isShiftDown()) {
                 e.consume();
                 submitPrompt();
+            }
+        });
+        promptField.textProperty().addListener((obs, was, now) -> updateSlashMenu(now));
+        promptField.focusedProperty().addListener((obs, was, focused) -> {
+            if (!focused) {
+                hideSlashMenu();
             }
         });
 
@@ -1475,12 +1773,126 @@ public class AppWindow extends Application {
         return bottomBar;
     }
 
+    // ---- Meni komandi: kad prompt pocne sa "/", iznad polja iskoci lista komandi koje pocinju tako ----------------
+    private record SlashCommand(String name, String hint) {
+    }
+
+    private static final List<SlashCommand> SLASH_COMMANDS = List.of(
+            new SlashCommand("/nauci", "nauči novu reč ili nadimak:  /nauci <reč>  ili  /nauci <nadimak> = <vrednost>"),
+            new SlashCommand("/ocisti", "obriši ceo razgovor sa ekrana"));
+
+    private final javafx.stage.Popup slashPopup = new javafx.stage.Popup();
+    private final VBox slashItems = new VBox(2);
+    private List<SlashCommand> slashShown = List.of();
+    private int slashSelected = 0;
+
+    private void updateSlashMenu(String text) {
+        if (text == null || !text.startsWith("/") || text.contains(" ") || text.contains("\n")) {
+            hideSlashMenu();
+            return;
+        }
+        String typed = text.toLowerCase(Locale.ROOT);
+        slashShown = SLASH_COMMANDS.stream().filter(c -> c.name().startsWith(typed)).toList();
+        // vec ukucana cela komanda ("/ocisti") - meni vise nije potreban, Enter je izvrsava
+        if (slashShown.isEmpty() || (slashShown.size() == 1 && slashShown.get(0).name().equals(typed))) {
+            hideSlashMenu();
+            return;
+        }
+        slashSelected = Math.min(slashSelected, slashShown.size() - 1);
+        renderSlashMenu();
+        if (!slashPopup.isShowing() && promptField.getScene() != null) {
+            if (slashPopup.getContent().isEmpty()) {
+                slashItems.getStyleClass().add("slash-menu");
+                slashItems.getStylesheets().add(getClass().getResource("/ui/app.css").toExternalForm());
+                slashPopup.getContent().add(slashItems);
+                slashPopup.setAutoFix(true);
+            }
+            var bounds = promptField.localToScreen(promptField.getBoundsInLocal());
+            slashPopup.show(promptField.getScene().getWindow(), bounds.getMinX(), bounds.getMinY() - 8);
+        }
+        Platform.runLater(this::positionSlashMenu);
+    }
+
+    private void positionSlashMenu() {
+        if (slashPopup.isShowing()) {
+            var bounds = promptField.localToScreen(promptField.getBoundsInLocal());
+            slashPopup.setX(bounds.getMinX());
+            slashPopup.setY(bounds.getMinY() - slashItems.getHeight() - 14);
+        }
+    }
+
+    private void renderSlashMenu() {
+        slashItems.getChildren().clear();
+        for (int i = 0; i < slashShown.size(); i++) {
+            SlashCommand c = slashShown.get(i);
+            Label name = new Label(c.name());
+            name.getStyleClass().add("slash-name");
+            Label hint = new Label(c.hint());
+            hint.getStyleClass().add("slash-hint");
+            HBox row = new HBox(12, name, hint);
+            row.setAlignment(Pos.CENTER_LEFT);
+            row.getStyleClass().add("slash-item");
+            if (i == slashSelected) {
+                row.getStyleClass().add("slash-item-selected");
+            }
+            row.setOnMouseClicked(e -> acceptSlashCommand(c));
+            slashItems.getChildren().add(row);
+        }
+    }
+
+    private void acceptSlashCommand(SlashCommand c) {
+        hideSlashMenu();
+        promptField.setText(c.name().equals("/nauci") ? c.name() + " " : c.name());
+        promptField.requestFocus();
+        promptField.positionCaret(promptField.getText().length());
+    }
+
+    private void hideSlashMenu() {
+        if (slashPopup.isShowing()) {
+            slashPopup.hide();
+        }
+    }
+
+    // Strelice gore/dole biraju stavku, Tab (ili Enter dok komanda nije potpuna) je unosi, Esc zatvara meni
+    private boolean handleSlashMenuKey(javafx.scene.input.KeyEvent e) {
+        switch (e.getCode()) {
+            case DOWN -> slashSelected = (slashSelected + 1) % slashShown.size();
+            case UP -> slashSelected = (slashSelected - 1 + slashShown.size()) % slashShown.size();
+            case TAB, ENTER -> {
+                e.consume();
+                acceptSlashCommand(slashShown.get(slashSelected));
+                return true;
+            }
+            case ESCAPE -> {
+                hideSlashMenu();
+                e.consume();
+                return true;
+            }
+            default -> {
+                return false;
+            }
+        }
+        e.consume();
+        renderSlashMenu();
+        return true;
+    }
+
     private void submitPrompt() {
         String input = promptField.getText().trim();
         if (input.isEmpty()) {
             return;
         }
         promptField.clear();
+        hideSlashMenu();
+
+        // "/ocisti" - brise ceo razgovor sa ekrana (i iz transkripta za "Izvezi razgovor")
+        if (input.equalsIgnoreCase("/ocisti")) {
+            chatBox.getChildren().clear();
+            chatTranscript.clear();
+            assistantTexts.clear();
+            return;
+        }
+
         logUser(input);
 
         if (input.toLowerCase(Locale.ROOT).startsWith("/nauci ")) {
@@ -1497,7 +1909,7 @@ public class AppWindow extends Application {
             List<File> docx = attachedDocuments.stream()
                     .filter(f -> f.getName().toLowerCase(Locale.ROOT).endsWith(".docx")).toList();
             if (docx.isEmpty()) {
-                log("Nema prikačenih Word (.docx) obrazaca za spajanje - dodaj ih dugmetom \"+\" (ili prevuci na karticu \"Popuni formular\").");
+                log("Nema prikačenih Word (.docx) obrazaca za spajanje - dodaj ih desnim klikom na fajl u istoriji (Dodaj u \"Izvuci informacije\" zajedno), prevlačenjem na karticu \"Izvuci informacije\" ili klikom na nju.");
                 return;
             }
             loadFilledFormsAndExport(docx);
@@ -1524,20 +1936,17 @@ public class AppWindow extends Application {
         List<String> entities = model.extractEntities(input);
         log("Namera: " + predicted + "   Entiteti: " + entities);
 
-        Intent label = confirmIntent(predicted);
-        model.train(List.of(new TrainingExample(input, label)));
-        saveModelQuietly();
-
         if (currentDocument == null) {
             log("(Nijedan dokument nije učitan - prevuci ili odaberi jedan gore.)");
             return;
         }
 
+        runAction(input, predicted, route, formMode);
+        askFeedback(input, predicted);
+    }
+
+    private void runAction(String input, Intent predicted, PromptRouter.Route route, boolean formMode) {
         if (formMode) {
-            // Korisnikova ispravka namere u dijalogu ima prednost nad odlukom usmerivaca
-            if (label != predicted) {
-                route = label == Intent.FILL_FORM ? PromptRouter.Route.FILL_TEMPLATE : PromptRouter.Route.ANSWER_QUESTION;
-            }
             if (route == PromptRouter.Route.FILL_TEMPLATE) {
                 fillLoadedForm(input);
                 return;
@@ -1548,7 +1957,7 @@ public class AppWindow extends Application {
             }
         }
 
-        if (label == Intent.EXTRACT_INFORMATION) {
+        if (predicted == Intent.EXTRACT_INFORMATION) {
             handleExtraction(input);
             return;
         }
@@ -1566,7 +1975,6 @@ public class AppWindow extends Application {
             log("Greška pri upisu na Desktop: " + e.getMessage());
         }
     }
-
     private boolean isExcelType(Document.DocumentType type) {
         return type == Document.DocumentType.xlsx || type == Document.DocumentType.xls;
     }
@@ -1708,7 +2116,7 @@ public class AppWindow extends Application {
                     .filter(f -> resolvedFieldsList.stream().noneMatch(r -> r.get(f) != null && !r.get(f).isBlank()))
                     .toList();
             if (!resolvedFieldsList.isEmpty() && !skippedFields.isEmpty()) {
-                log("Preskočena polja (nema odgovarajuće kolone u bazi ni ukucane vrednosti): " + String.join(", ", skippedFields));
+                log("Preskočena polja (nema odgovarajuće kolone u bazi ni ukucane vrednosti):\n" + bulletList(skippedFields, 30));
             }
             boolean isPdf = currentFormPath.toLowerCase(Locale.ROOT).endsWith(".pdf");
             Path folder = isPdf
@@ -1788,30 +2196,19 @@ public class AppWindow extends Application {
         return choice.isPresent() && choice.get() == ButtonType.OK;
     }
 
-    private Intent confirmIntent(Intent predicted) {
-        ButtonType yes = new ButtonType("Da, tačno je");
-        ButtonType extract = new ButtonType("EXTRACT_INFORMATION");
-        ButtonType fillForm = new ButtonType("FILL_FORM");
-
-        Alert alert = new Alert(AlertType.CONFIRMATION);
-        alert.setTitle("Potvrda namere");
-        alert.setHeaderText(null);
-        alert.setContentText("Predviđena namera: " + predicted + "\nDa li je tačna?");
-        alert.getButtonTypes().setAll(yes, extract, fillForm);
-
-        Optional<ButtonType> choice = alert.showAndWait();
-        Intent result = predicted;
-        if (choice.isPresent()) {
-            if (choice.get() == extract) {
-                result = Intent.EXTRACT_INFORMATION;
-            } else if (choice.get() == fillForm) {
-                result = Intent.FILL_FORM;
+    // Lista jedno polje ispod drugog ("  • polje"), najvise "limit" stavki pa "… i još N"
+    private static String bulletList(List<String> items, int limit) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < Math.min(items.size(), limit); i++) {
+            if (i > 0) {
+                sb.append("\n");
             }
+            sb.append("  • ").append(items.get(i));
         }
-        if (result != predicted) {
-            log("Ispravljeno na: " + result);
+        if (items.size() > limit) {
+            sb.append("\n  … i još ").append(items.size() - limit);
         }
-        return result;
+        return sb.toString();
     }
 
     private void logResults(Map<String, String> results) {
@@ -1852,7 +2249,6 @@ public class AppWindow extends Application {
             extractor = new AIInfoExtractor(model);
             router = new PromptRouter(model);
             currentModelEntry = entry;
-            log("Aktivan model: " + entry.name());
         } catch (Exception e) {
             log("Greška pri učitavanju modela \"" + name + "\": " + e.getMessage());
         }

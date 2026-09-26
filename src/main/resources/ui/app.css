@@ -540,3 +540,131 @@
     -fx-background-color: rgba(218, 163, 92, 0.18);
     -fx-border-color: rgba(218, 163, 92, 0.4);
 }
+
+
+/* --- Meni na desni klik (Otvori / Dodaj ... / Izbaci) --- */
+
+.context-menu {
+    -fx-background-color: #1b1a20;
+    -fx-background-radius: 12;
+    -fx-border-color: rgba(255, 255, 255, 0.12);
+    -fx-border-width: 1;
+    -fx-border-radius: 12;
+    -fx-padding: 6;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.5), 18, 0, 0, 6);
+}
+
+.context-menu .menu-item {
+    -fx-background-radius: 8;
+    -fx-padding: 7 14 7 14;
+}
+
+.context-menu .menu-item .label {
+    -fx-text-fill: #e5e5ea;
+    -fx-font-size: 12px;
+}
+
+.context-menu .menu-item:focused {
+    -fx-background-color: rgba(218, 163, 92, 0.18);
+}
+
+.context-menu .menu-item:focused .label {
+    -fx-text-fill: #ffffff;
+}
+
+.context-menu .separator {
+    -fx-padding: 3 6 3 6;
+}
+
+.context-menu .separator .line {
+    -fx-border-color: rgba(255, 255, 255, 0.10);
+    -fx-border-width: 1 0 0 0;
+}
+
+/* --- Meni komandi iznad prompta (kad se ukuca "/") --- */
+
+.slash-menu {
+    -fx-background-color: #1b1a20;
+    -fx-background-radius: 14;
+    -fx-border-color: rgba(255, 255, 255, 0.12);
+    -fx-border-width: 1;
+    -fx-border-radius: 14;
+    -fx-padding: 6;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.5), 18, 0, 0, 6);
+}
+
+.slash-item {
+    -fx-background-radius: 9;
+    -fx-padding: 7 12 7 12;
+    -fx-cursor: hand;
+}
+
+.slash-item:hover,
+.slash-item-selected {
+    -fx-background-color: rgba(218, 163, 92, 0.16);
+}
+
+.slash-name {
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #daa35c;
+}
+
+.slash-hint {
+    -fx-font-size: 12px;
+    -fx-text-fill: rgba(255, 255, 255, 0.6);
+}
+
+/* --- Povratna informacija u cetu --- */
+
+.chat-bubble-text {
+    -fx-text-fill: #f2f2f2;
+}
+
+.feedback-button {
+    -fx-background-color: rgba(255, 255, 255, 0.06);
+    -fx-background-radius: 12;
+    -fx-border-color: rgba(255, 255, 255, 0.16);
+    -fx-border-width: 1;
+    -fx-border-radius: 12;
+    -fx-text-fill: #e5e5ea;
+    -fx-font-size: 12px;
+    -fx-padding: 6 14 6 14;
+    -fx-cursor: hand;
+}
+
+.feedback-button:hover {
+    -fx-background-color: rgba(218, 163, 92, 0.18);
+    -fx-border-color: rgba(218, 163, 92, 0.5);
+}
+
+.feedback-input {
+    -fx-background-color: #121114;
+    -fx-background-radius: 10;
+    -fx-border-color: rgba(255, 255, 255, 0.16);
+    -fx-border-width: 1;
+    -fx-border-radius: 10;
+    -fx-text-fill: #ffffff;
+    -fx-prompt-text-fill: rgba(255, 255, 255, 0.4);
+    -fx-font-size: 12px;
+    -fx-padding: 6 10 6 10;
+}
+
+.feedback-input:focused {
+    -fx-border-color: rgba(218, 163, 92, 0.6);
+}
+
+/* --- Slajder velicine teksta (Podesavanja) --- */
+
+.settings-slider .track {
+    -fx-background-color: rgba(255, 255, 255, 0.14);
+    -fx-background-radius: 4;
+    -fx-pref-height: 4;
+}
+
+.settings-slider .thumb {
+    -fx-background-color: #daa35c;
+    -fx-background-radius: 10;
+    -fx-pref-width: 16;
+    -fx-pref-height: 16;
+}
