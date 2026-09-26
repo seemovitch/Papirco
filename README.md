@@ -69,7 +69,7 @@ ispravi nameru, njegova ispravka ima prednost nad odlukom usmerivača.
 **Pitanja i naredbe ne menjaju podatke.** Upit sa upitnikom ili upitnom rečju na početku ("Ko…", "Koliko…",
 "Da li…", "Prikaži…") i naredba za pravljenje obrasca ("Popuni…", "Ispuni…", "Napravi…", "Kreiraj…", "Izradi…",
 "Pripremi…") se nikad ne tumače kao izjava sa novim podacima, pa ne mogu da dodaju red ili kolonu niti da naprave
-`… - dopuna - …xlsx` (čak ni kad sadrže "=", npr. "Napravi uplatnicu za korisnika sa ID = 1"). Podaci se menjaju
+`… - dopuna.xlsx` (čak ni kad sadrže "=", npr. "Napravi uplatnicu za korisnika sa ID = 1"). Podaci se menjaju
 samo izjavama ("Marko Markovic je iz Beograda", "Dodaj Petra Petrovića…").
 
 **Trening nad bazama podataka** (`src/main/resources/training/intent-data.tsv`, korpus verzija 3, ~6.700 primera): pored
@@ -189,9 +189,14 @@ odjednom ("za Luku i Milana", "za sve iz Beograda"), svaka u svom fajlu.
   ćirilicu) i vrednost se upisuje sa dijakriticima; veličina i boja teksta ostaju. Font se ugrađuje u celosti
   (ne kao podskup) — podskup se upisuje tek pri snimanju, a izgled polja se gradi pre toga. Tek ako ni to ne
   uspe, vrednost se upisuje bez dijakritika.
-- **Izlazni folderi** — popunjeni PDF-ovi idu na Desktop u `<naziv šablona> - popunjeno` (npr.
-  `Nalog_Za_Uplatu - popunjeno`), jedan fajl po osobi (`… - Luka Jovanović.pdf`, uz " (2)" kod istog imena).
-  Popunjeni `.docx` idu u `AI-Obrazac-<timestamp>`.
+- **Imena generisanih fajlova** — uvek `<na šta se odnosi> - <šta je urađeno>`, bez vremenske oznake i bez "_"
+  (podvlake i crtice iz naziva šablona postaju razmaci), a postojeći fajl se nikad ne pregazi (dobija " (2)", " (3)"…):
+  - popunjeni obrasci (PDF i Word) idu u folder `<naziv šablona> - popunjeno` na Desktopu (npr. `Nalog Za Uplatu -
+    popunjeno`), jedan fajl po osobi: `Luka Jovanović - Nalog Za Uplatu - popunjeno.pdf`;
+  - izvod pretrage (Excel/Word): `<osoba ili grad iz upita> - izvod.xlsx` (npr. `Пожаревац - izvod.xlsx`); bez
+    prepoznatog predmeta ime uzima naziv učitanog dokumenta;
+  - spojeni obrasci: `<naziv obrasca> - spojeno.xlsx`; izmena Excela preko četa: `<naziv fajla> - dopuna.xlsx`;
+    izvezen razgovor: `Papirco - razgovor.txt` (ili `<naziv dokumenta> - razgovor.txt` kad je prikačen samo jedan).
 - **Koji šablon se popunjava** — uz učitan šablon o tome odlučuje usmerivač (vidi odeljak 1): prompt se odnosi na
   šablon ako sadrži glagol "napravi/popuni", pominje obrazac (naziv sa razmacima ili donjim crtama — "nalog za
   uplatu", "Nalog_Za_Uplatu" — u padežu, velikim slovima i bez dijakritika; opšte reči nalog/uplatnica/obrazac/
@@ -311,7 +316,7 @@ Novi šabloni se dodaju u `PdfTemplateFields` (mapa labela → polje, plus opcio
   kolone, dodela se ignoriše (cela rečenica ne može postati naziv kolone). Ako se tekst ispred "=" završava
   postojećom kolonom, koristi se ta kolona ("… sa ID = 5" → `ID`).
 - Radi bez obzira da li je rečenica klasifikovana kao EXTRACT_INFORMATION ili FILL_FORM.
-- **Kontinuitet sesije** — prva izmena pravi `<naziv fajla> - dopuna - <timestamp>.xlsx`; svaka sledeća
+- **Kontinuitet sesije** — prva izmena pravi `<naziv fajla> - dopuna.xlsx`; svaka sledeća
   izmena u istoj sesiji ažurira TAJ isti fajl umesto da pravi nov svaki put. Učitavanje drugog fajla resetuje
   ovaj kontinuitet.
 

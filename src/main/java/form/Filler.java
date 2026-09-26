@@ -29,8 +29,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -39,7 +37,6 @@ import java.util.regex.Pattern;
 
 public class Filler {
 
-    private static final DateTimeFormatter TIMESTAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
     private static final int MAX_FILE_NAME_LENGTH = 80;
 
     // Predlozi koji u srpskom OBAVEZNO traze genitiv (npr. "iz Beograda", ne "iz Beograd") - ako labela
@@ -48,7 +45,14 @@ public class Filler {
 
     // Vraca putanju do foldera, ili null ako nijedan rezultat nije imao sadrzaj (nista se ne upisuje na Desktop)
     public Path fill(Map<String, String> results) throws IOException {
-        Path folder = resolveDesktop().resolve("AI-Obrazac-" + LocalDateTime.now().format(TIMESTAMP));
+        return fill(results, "Rezultati");
+    }
+
+    // Imenovanje generisanih fajlova (svuda isto): "<sta je (osoba, grad, naziv dokumenta...)> - <sta je uradjeno>", bez
+    // vremenske oznake i bez "_" ("Luka Jovanović - popunjeno", "Beograd - izvod", "Podaci - dopuna", "... - spojeno").
+    // Isto ime se nikad ne pregazi - dobija " (2)", " (3)"...
+    public Path fill(Map<String, String> results, String subject) throws IOException {
+        Path folder = uniquePath(resolveDesktop(), name(subject, "izvod"), "");
         boolean wroteSomething = false;
 
         for (Map.Entry<String, String> entry : results.entrySet()) {
@@ -59,8 +63,7 @@ public class Filler {
                 Files.createDirectories(folder);
                 wroteSomething = true;
             }
-            String fileName = sanitizeFileName(entry.getKey()) + ".txt";
-            Files.writeString(folder.resolve(fileName), entry.getValue());
+            Files.writeString(uniquePath(folder, sanitizeFileName(entry.getKey()), ".txt"), entry.getValue());
         }
 
         return wroteSomething ? folder : null;
@@ -68,9 +71,13 @@ public class Filler {
 
     // Cuva ceo transkript cet-a kao .txt fajl na Desktop (dugme "Izvezi razgovor" u gornjoj traci)
     public Path exportChatLog(String content) throws IOException {
+        return exportChatLog(content, "Papirco");
+    }
+
+    public Path exportChatLog(String content, String subject) throws IOException {
         Path folder = resolveDesktop();
         Files.createDirectories(folder);
-        Path outputFile = folder.resolve("AI-Razgovor-" + LocalDateTime.now().format(TIMESTAMP) + ".txt");
+        Path outputFile = uniquePath(folder, name(subject, "razgovor"), ".txt");
         Files.writeString(outputFile, content);
         return outputFile;
     }
@@ -79,22 +86,38 @@ public class Filler {
     // upita kad korisnik izabere "Excel" umesto "u cetu") - samo kolone koje su stvarno prosledjene se pisu,
     // bez ostatka originalne tabele. Vraca null ako nema nijednog reda (nista se ne upisuje na Desktop).
     public Path exportExcel(List<String> headers, List<List<String>> rows) throws IOException {
-        return writeExcel(headers, rows, "AI-Izvestaj-" + LocalDateTime.now().format(TIMESTAMP) + ".xlsx");
+        return exportExcel(headers, rows, "Podaci", "izvod");
     }
 
-    // Pravi nov .docx na Desktopu sa naslovom i tabelom (zaglavlja + redovi) - Word varijanta exportExcel
-    public Path exportWord(List<String> headers, List<List<String>> rows) throws IOException {
+    // subject = osoba/grad/naziv na koji se fajl odnosi, action = sta je uradjeno ("izvod", "spojeno"...)
+    public Path exportExcel(List<String> headers, List<List<String>> rows, String subject, String action) throws IOException {
         if (headers.isEmpty() || rows.isEmpty()) {
             return null;
         }
         Path folder = resolveDesktop();
         Files.createDirectories(folder);
-        Path outputFile = folder.resolve("AI-Izvestaj-" + LocalDateTime.now().format(TIMESTAMP) + ".docx");
+        Path outputFile = uniquePath(folder, name(subject, action), ".xlsx");
+        writeExcelToPath(outputFile, headers, rows);
+        return outputFile;
+    }
+
+    // Pravi nov .docx na Desktopu sa naslovom i tabelom (zaglavlja + redovi) - Word varijanta exportExcel
+    public Path exportWord(List<String> headers, List<List<String>> rows) throws IOException {
+        return exportWord(headers, rows, "Podaci", "izvod");
+    }
+
+    public Path exportWord(List<String> headers, List<List<String>> rows, String subject, String action) throws IOException {
+        if (headers.isEmpty() || rows.isEmpty()) {
+            return null;
+        }
+        Path folder = resolveDesktop();
+        Files.createDirectories(folder);
+        Path outputFile = uniquePath(folder, name(subject, action), ".docx");
         try (XWPFDocument doc = new XWPFDocument(); OutputStream out = Files.newOutputStream(outputFile)) {
             XWPFRun title = doc.createParagraph().createRun();
             title.setBold(true);
             title.setFontSize(14);
-            title.setText("Rezultati pretrage");
+            title.setText(clean(subject) + " - " + action);
             org.apache.poi.xwpf.usermodel.XWPFTable table = doc.createTable(rows.size() + 1, headers.size());
             for (int c = 0; c < headers.size(); c++) {
                 XWPFRun r = table.getRow(0).getCell(c).getParagraphs().get(0).createRun();
@@ -120,11 +143,10 @@ public class Filler {
         if (headers.isEmpty() || rows.isEmpty()) {
             return null;
         }
-        String baseName = sanitizeFileName(Path.of(originalFileName).getFileName().toString().replaceFirst("(?i)\\.xlsx?$", ""));
-        String fileName = baseName + " - dopuna - " + LocalDateTime.now().format(TIMESTAMP) + ".xlsx";
+        String baseName = Path.of(originalFileName).getFileName().toString().replaceFirst("(?i)\\.xlsx?$", "");
         Path folder = resolveDesktop();
         Files.createDirectories(folder);
-        Path outputFile = folder.resolve(fileName);
+        Path outputFile = uniquePath(folder, name(baseName, "dopuna"), ".xlsx");
         writeExcelToPath(outputFile, headers, rows);
         return outputFile;
     }
@@ -133,17 +155,6 @@ public class Filler {
     // (isti fajl se azurira umesto da se pravi nov pri svakoj sledecoj izmeni)
     public void overwriteExcel(Path outputFile, List<String> headers, List<List<String>> rows) throws IOException {
         writeExcelToPath(outputFile, headers, rows);
-    }
-
-    private Path writeExcel(List<String> headers, List<List<String>> rows, String fileName) throws IOException {
-        if (headers.isEmpty() || rows.isEmpty()) {
-            return null;
-        }
-        Path folder = resolveDesktop();
-        Files.createDirectories(folder);
-        Path outputFile = folder.resolve(fileName);
-        writeExcelToPath(outputFile, headers, rows);
-        return outputFile;
     }
 
     private void writeExcelToPath(Path outputFile, List<String> headers, List<List<String>> rows) throws IOException {
@@ -181,9 +192,9 @@ public class Filler {
             return null;
         }
 
-        Path folder = resolveDesktop().resolve("AI-Obrazac-" + LocalDateTime.now().format(TIMESTAMP));
+        Path folder = pdfOutputFolder(templatePath);
         Files.createDirectories(folder);
-        Path outputFile = folder.resolve(outputName(baseName(templatePath), fieldValues, null, "docx"));
+        Path outputFile = uniquePath(folder, outputStem(templatePath, fieldValues, null), ".docx");
         Files.write(outputFile, filled);
         return outputFile;
     }
@@ -193,16 +204,13 @@ public class Filler {
     // osoba nije rezultovala bar jednim popunjenim poljem.
     public Path fillDocxTemplateForAll(String templatePath, List<Map<String, String>> allFieldValues) throws IOException {
         return fillDocxTemplateForAllTo(templatePath, allFieldValues,
-                resolveDesktop().resolve("AI-Obrazac-" + LocalDateTime.now().format(TIMESTAMP)));
+                pdfOutputFolder(templatePath));
     }
 
     // Isto, ali u zadati folder (koristi se za proveru bez zatrpavanja Desktopa).
     public Path fillDocxTemplateForAllTo(String templatePath, List<Map<String, String>> allFieldValues, Path folder) throws IOException {
-        String baseName = baseName(templatePath);
-
         boolean wroteAny = false;
         int count = 0;
-        java.util.Set<String> usedNames = new java.util.HashSet<>();
         for (Map<String, String> fieldValues : allFieldValues) {
             byte[] filled = fillDocxBytes(templatePath, fieldValues);
             if (filled == null) {
@@ -212,14 +220,9 @@ public class Filler {
                 Files.createDirectories(folder);
             }
             count++;
-            String ext = templatePath.toLowerCase(java.util.Locale.ROOT).endsWith(".xlsx") ? "xlsx" : "docx";
-            String name = outputName(baseName, fieldValues, count, ext);
+            String ext = templatePath.toLowerCase(java.util.Locale.ROOT).endsWith(".xlsx") ? ".xlsx" : ".docx";
             // isto ime (npr. ista ustanova u vise redova) - " (2)", " (3)"... umesto pregazivanja
-            String unique = name;
-            for (int n = 2; !usedNames.add(unique.toLowerCase(java.util.Locale.ROOT)); n++) {
-                unique = name.replaceFirst("\\.\\w+$", "") + " (" + n + ")." + ext;
-            }
-            Files.write(folder.resolve(unique), filled);
+            Files.write(uniquePath(folder, outputStem(templatePath, fieldValues, count), ext), filled);
             wroteAny = true;
         }
 
@@ -263,7 +266,7 @@ public class Filler {
 
         Path folder = pdfOutputFolder(templatePath);
         Files.createDirectories(folder);
-        Path outputFile = folder.resolve(outputName(baseName(templatePath), fieldValues, null, "pdf"));
+        Path outputFile = uniquePath(folder, outputStem(templatePath, fieldValues, null), ".pdf");
         Files.write(outputFile, filled);
         return outputFile;
     }
@@ -279,11 +282,8 @@ public class Filler {
     // uplata daje ista imena fajlova - unutar JEDNOG poziva se zato dodaje " (2)", " (3)"..., da se primerci ne
     // pregaze medjusobno; fajl iz nekog ranijeg poziva sa istim imenom se zamenjuje novim.
     public Path fillPdfFormForAll(String templatePath, List<Map<String, String>> allFieldValues, Path folder) throws IOException {
-        String baseName = baseName(templatePath);
-
         boolean wroteAny = false;
         int count = 0;
-        java.util.Set<String> usedNames = new java.util.HashSet<>();
         for (Map<String, String> fieldValues : allFieldValues) {
             byte[] filled = fillPdfBytes(templatePath, fieldValues);
             if (filled == null) {
@@ -293,12 +293,7 @@ public class Filler {
                 Files.createDirectories(folder);
             }
             count++;
-            String fileName = outputName(baseName, fieldValues, count, "pdf");
-            String candidate = fileName;
-            for (int n = 2; !usedNames.add(candidate.toLowerCase(java.util.Locale.ROOT)); n++) {
-                candidate = fileName.replaceFirst("\\.pdf$", "") + " (" + n + ").pdf";
-            }
-            Files.write(folder.resolve(candidate), filled);
+            Files.write(uniquePath(folder, outputStem(templatePath, fieldValues, count), ".pdf"), filled);
             wroteAny = true;
         }
 
@@ -522,18 +517,22 @@ public class Filler {
     }
 
     private String baseName(String templatePath) {
-        return sanitizeFileName(Path.of(templatePath).getFileName().toString().replaceFirst("(?i)\\.\\w+$", ""));
+        // nazivi sablona su "Zahtev-Informacije-Od-Javnog-znacaja" / "Nalog_Za_Uplatu" - crtice i podvlake postaju razmaci
+        return sanitizeFileName(Path.of(templatePath).getFileName().toString().replaceFirst("(?i)\\.\\w+$", "").replaceAll("[\\-]+", " ")); 
     }
 
-    // Prvo popunjeno polje je po konvenciji ime osobe (vidi AIInfoExtractor.resolveFormFields) - koristi
-    // se da ime izlaznog fajla bude "<Naziv originalnog dokumenta> - <Osoba>.<extension>". Kada se popunjava
-    // za vise osoba odjednom i ime nije poznato, redni broj cuva fajlove od preklapanja.
-    private String outputName(String baseName, Map<String, String> fieldValues, Integer index, String extension) {
+    // Ime izlaznog fajla (bez ekstenzije): "<osoba> - <naziv sablona> - popunjeno". Prvo popunjeno polje je po konvenciji
+    // ime osobe (vidi AIInfoExtractor.resolveFormFields); kad ime nije poznato, "<naziv sablona> - popunjeno" (uz redni
+    // broj kad se popunjava za vise osoba odjednom, da se fajlovi ne preklapaju).
+    private String outputStem(String templatePath, Map<String, String> fieldValues, Integer index) {
+        String templateFile = Path.of(templatePath).getFileName().toString();
+        String baseName = baseName(templatePath);
+        String extension = templateFile.contains(".") ? templateFile.substring(templateFile.lastIndexOf('.') + 1) : "";
         // Ime fajla po osobi: polje sa imenom ako ga sablon ima ("ime i prezime", "uplatilac"), inace prva vrednost
         String personName = null;
         // polje po kojem se fajl zove za poznate obrasce (npr. "naziv ustanove"), pa opsta polja sa imenom osobe
         List<String> nameFields = new ArrayList<>();
-        DocxFormTemplates.Definition known = DocxFormTemplates.forFile(baseName + "." + extension);
+        DocxFormTemplates.Definition known = DocxFormTemplates.forFile(templateFile);
         if (known != null && known.nameLabel() != null) {
             nameFields.add(known.nameLabel());
         }
@@ -553,10 +552,23 @@ public class Filler {
             personName = personName.strip().split("\\R", 2)[0];
         }
         if (personName != null && !personName.isBlank()) {
-            return baseName + " - " + sanitizeFileName(personName) + "." + extension;
+            return sanitizeFileName(personName) + " - " + baseName + " - popunjeno";
         }
-        String suffix = index != null ? String.valueOf(index) : "";
-        return baseName + " - Person" + suffix + "." + extension;
+        return baseName + " - popunjeno" + (index != null ? " " + index : "");
+    }
+
+    // "<subject> - <action>" - deo imena bez ekstenzije
+    private String name(String subject, String action) {
+        return sanitizeFileName(subject == null || subject.isBlank() ? "Podaci" : subject) + " - " + action;
+    }
+
+    // Slobodna putanja: "<stem><ext>", a ako vec postoji "<stem> (2)<ext>", "<stem> (3)<ext>"... - nikad ne pregazi
+    private Path uniquePath(Path dir, String stem, String ext) {
+        Path candidate = dir.resolve(stem + ext);
+        for (int n = 2; Files.exists(candidate); n++) {
+            candidate = dir.resolve(stem + " (" + n + ")" + ext);
+        }
+        return candidate;
     }
 
     // Desktop na ovoj masini je preusmeren u OneDrive - ako postoji, koristi njega, inace standardnu putanju
@@ -569,8 +581,13 @@ public class Filler {
         return home.resolve("Desktop");
     }
 
+    // Ime dela fajla: bez "_" (postaju razmaci), bez nedozvoljenih znakova, bez visestrukih razmaka
+    private String clean(String name) {
+        return sanitizeFileName(name);
+    }
+
     private String sanitizeFileName(String name) {
-        String cleaned = name.replaceAll("[\\\\/:*?\"<>|]", "_").replaceAll("\\p{Cntrl}", " ").trim();
+        String cleaned = name.replaceAll("[\\\\/:*?\"<>|_]", " ").replaceAll("\\p{Cntrl}", " ").replaceAll("\\s{2,}", " ").trim();
         if (cleaned.length() > MAX_FILE_NAME_LENGTH) {
             cleaned = cleaned.substring(0, MAX_FILE_NAME_LENGTH);
         }

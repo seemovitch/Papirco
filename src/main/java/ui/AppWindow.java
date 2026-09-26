@@ -402,7 +402,7 @@ public class AppWindow extends Application {
             return;
         }
         try {
-            Path file = new Filler().exportChatLog(String.join("\n", chatTranscript));
+            Path file = new Filler().exportChatLog(String.join("\n", chatTranscript), attachedDocuments.size() == 1 ? attachedDocuments.get(0).getName().replaceFirst("(?i)\\.\\w+$", "") : "Papirco");
             log(file != null ? "Razgovor izvezen u: " + file : "Izvoz razgovora nije uspeo.");
         } catch (IOException e) {
             log("Greška pri izvozu razgovora: " + e.getMessage());
@@ -938,7 +938,7 @@ public class AppWindow extends Application {
                 }
                 table.add(line);
             }
-            Path out = new Filler().exportExcel(headers, table);
+            Path out = new Filler().exportExcel(headers, table, formTemplateTitle(templateKey), "spojeno");
             if (out != null) {
                 log("Spojeno " + rows.size() + " popunjenih obrazaca (" + templateKey + ") u " + out.getFileName() + " (Desktop).");
             } else {
@@ -1969,7 +1969,7 @@ public class AppWindow extends Application {
         Map<String, String> results = extractor.process(currentDocument, input);
         logResults(results);
         try {
-            Path folder = new Filler().fill(results);
+            Path folder = new Filler().fill(results, exportSubject(input));
             log(folder != null ? "Obrazac popunjen, rezultati sačuvani u: " + folder : "Ništa nije pronađeno - obrazac nije napravljen.");
         } catch (IOException e) {
             log("Greška pri upisu na Desktop: " + e.getMessage());
@@ -2049,6 +2049,29 @@ public class AppWindow extends Application {
         return !PromptRouter.stripDestination(input).equals(input.replaceAll("\\s{2,}", " ").trim());
     }
 
+    // Na sta se izvezeni fajl odnosi (ide PRVI u ime): osoba/grad/vrednost iz upita, inace naziv ucitanog dokumenta
+    private String exportSubject(String query) {
+        if (query != null) {
+            String entities = model.extractEntities(query).stream()
+                    .filter(e -> e != null && !e.isBlank()).limit(2).collect(Collectors.joining(", "));
+            if (!entities.isBlank()) {
+                return entities;
+            }
+        }
+        if (!attachedDocuments.isEmpty()) {
+            String first = attachedDocuments.get(0).getName().replaceFirst("(?i)\\.\\w+$", "");
+            return attachedDocuments.size() > 1 ? first + " i drugi" : first;
+        }
+        return "Podaci";
+    }
+
+    // "zahtev-informacije-od-javnog-znacaja.docx" -> "zahtev informacije od javnog znacaja" (za ime spojenog Excela)
+    private static String formTemplateTitle(String templateKey) {
+        String resource = KNOWN_DOCX_RESOURCES.get(templateKey);
+        String file = resource != null ? Path.of(resource).getFileName().toString() : templateKey;
+        return file.replaceFirst("(?i)\\.\\w+$", "").replaceAll("[_\\-]+", " ").trim();
+    }
+
     // Rezultat pretrage kao Word (.docx): naslov + tabela sa kolonama koje su stvarno koriscene u upitu
     private void exportExtractionToWord(String input) {
         AIModel.ExtractionTable table = extractor.processForExport(currentDocument, input);
@@ -2057,7 +2080,7 @@ public class AppWindow extends Application {
             return;
         }
         try {
-            Path file = new Filler().exportWord(table.headers(), table.rows());
+            Path file = new Filler().exportWord(table.headers(), table.rows(), exportSubject(input), "izvod");
             log(file != null ? "Word fajl sačuvan u: " + file : "Ništa nije pronađeno - Word fajl nije napravljen.");
         } catch (IOException e) {
             log("Greška pri upisu Word fajla: " + e.getMessage());
@@ -2070,7 +2093,7 @@ public class AppWindow extends Application {
             return;
         }
         try {
-            Path file = new Filler().exportExcel(table.headers(), table.rows());
+            Path file = new Filler().exportExcel(table.headers(), table.rows(), exportSubject(input), "izvod");
             log(file != null ? "Excel fajl sačuvan u: " + file : "Ništa nije pronađeno - Excel fajl nije napravljen.");
         } catch (IOException e) {
             log("Greška pri upisu Excel fajla: " + e.getMessage());
@@ -2133,7 +2156,7 @@ public class AppWindow extends Application {
             Path folder = isPdf
                     ? new Filler().fillPdfFormForAll(currentFormPath, resolvedFieldsList)
                     : new Filler().fillDocxTemplateForAll(currentFormPath, resolvedFieldsList);
-            log(folder != null ? "Sablon(i) popunjeni i sačuvani u: " + folder : "Nijedno polje sablona nije moglo da se popuni.");
+            log(folder != null ? "Šablon(i) popunjeni i sačuvani u: " + folder : "Nijedno polje sablona nije moglo da se popuni.");
         } catch (IOException e) {
             log("Greška pri popunjavanju sablona: " + e.getMessage());
         }
