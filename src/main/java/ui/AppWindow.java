@@ -10,6 +10,7 @@ import agent.AIModel.TrainingExample;
 import agent.IntentClassifier.Intent;
 import agent.IntentCorpus;
 import agent.ModelArchive;
+import agent.PromptFormData;
 import agent.PromptRouter;
 import agent.TableJoiner;
 import form.DocxFormTemplates;
@@ -79,6 +80,7 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -93,7 +95,7 @@ public class AppWindow extends Application {
     private static final int MAX_FORMS_WITHOUT_CONFIRM = 20;
     // Koliko dokumenata se moze imati prikaceno (spojeno) odjednom preko dugmeta "+" levo od prompt polja
     private static final int MAX_ATTACHED_DOCUMENTS = 3;
-    private static final String ZORKA_1_1 = "Zorka 1.1";
+    private static final java.util.regex.Pattern ZORKA_NAME = java.util.regex.Pattern.compile("(?i)^Zorka\\s+(\\d+)\\.(\\d+)$");
     // Fajl u koji se cuva istorija ucitanih fajlova - istorija tako prezivljava ponovno pokretanje aplikacije
     private static final Path HISTORY_FILE = Path.of("file-history.dat");
     // Sabloni koje je korisnik sam dodao u panel "Cesti sabloni" (apsolutne putanje, po jedna u redu)
@@ -211,7 +213,9 @@ public class AppWindow extends Application {
                 + "  • Odgovaram na pitanja o podacima iz Excel, Word i PDF dokumenata (\"Ko je iz Beograda?\")\n"
                 + "  • Popunjavam Word i PDF obrasce podacima iz baze (\"Napravi uplatnicu za Luku Jovanovića\")\n"
                 + "  • Dodajem i menjam redove u Excel tabeli (\"Dodaj Petra Petrovića iz Niša\")\n"
-                + "  • Spajam više tabela po imenu osobe i (Zorka 1.1) više popunjenih obrazaca u jedan Excel\n\n"
+                + "  • Spajam više tabela po imenu osobe i (Zorka 1.1) više popunjenih obrazaca u jedan Excel\n"
+                + "  • (Zorka 1.2) Popunjavam obrazac iz podataka ukucanih u prompt: \"Popuni uplatnicu sa sledećim podacima: Ime Prezime, Adresa, Mesto; iznos = 300; svrha uplate = Članarina\"\n"
+                + "  • (Zorka 1.3) Isto i za obrasce koje ne poznajem, i sama učim nova imena/mesta iz onoga što upišeš\n\n"
                 + "Kako se koristi: prevuci fajl na karticu (ili klikni na nju), pa piši prompt ispod.\n"
                 + "Komande: kucaj / da vidiš listu (/nauci, /ocisti).");
     }
@@ -631,8 +635,23 @@ public class AppWindow extends Application {
         }
     }
 
+    // Da li je aktivan model "Zorka <major>.<minor>" ili NOVIJI (npr. 1.2 nasledjuje sve iz 1.1); "Zorka snapshot 1.1" ne
+    // spada ovamo - to je sacuvana kopija bez novih mogucnosti
+    private boolean modelAtLeast(int major, int minor) {
+        if (currentModelEntry == null) {
+            return false;
+        }
+        java.util.regex.Matcher m = ZORKA_NAME.matcher(currentModelEntry.name().trim());
+        if (!m.matches()) {
+            return false;
+        }
+        int ma = Integer.parseInt(m.group(1));
+        int mi = Integer.parseInt(m.group(2));
+        return ma > major || (ma == major && mi >= minor);
+    }
+
     private boolean unlimitedDocuments() {
-        return currentModelEntry != null && ZORKA_1_1.equalsIgnoreCase(currentModelEntry.name());
+        return modelAtLeast(1, 1);
     }
 
     private int maxAttachedDocuments() {
@@ -871,8 +890,8 @@ public class AppWindow extends Application {
         if (docxFiles.size() < 2) {
             return false;
         }
-        if (currentModelEntry == null || !"Zorka 1.1".equalsIgnoreCase(currentModelEntry.name())) {
-            log("Spajanje više popunjenih obrazaca u jedan Excel zahteva model \"Zorka 1.1\" "
+        if (!modelAtLeast(1, 1)) {
+            log("Spajanje više popunjenih obrazaca u jedan Excel zahteva model \"Zorka 1.1\" ili noviji "
                     + "(izaberi ga u meniju modela dole levo) - učitan je samo prvi fajl.");
             return false;
         }
@@ -985,6 +1004,26 @@ public class AppWindow extends Application {
             currentFormTemplate.setFieldAliases(PdfTemplateFields.fieldAliasesFor(file.getName()));
             currentFormTemplate.setLookupLabels(PdfTemplateFields.lookupLabelsFor(file.getName()));
             currentFormTemplate.setNicknames(PdfTemplateFields.aliasesFor(file.getName()));
+            // Zorka 1.3: obrazac koji nije medju poznatim (nema unapred pripremljen spisak naziva polja) svejedno
+            // dobija nazive polja "sam od sebe" - svako prazno polje otkriveno u tekstu ("___") postaje SVOJ
+            // sopstveni naziv, sto omogucava popunjavanje iz ukucanih vrednosti ("polje = vrednost", vidi
+            // agent.PromptFormData) i za obrasce koje aplikacija nikad ranije nije videla
+            if (modelAtLeast(1, 3) && currentFormTemplate.getFieldAliases().isEmpty() && !currentFormTemplate.getFields().isEmpty()) {
+                Map<String, List<String>> autoAliases = new LinkedHashMap<>();
+                for (String field : currentFormTemplate.getFields()) {
+                    autoAliases.put(field, List.of(field));
+                }
+                currentFormTemplate.setFieldAliases(autoAliases);
+                if (currentFormTemplate.getLookupLabels().isEmpty()) {
+                    // Koje od otkrivenih polja je "identitet" (za uvodni deo bez naziva polja) se pogadja po
+                    // recima u samoj labeli ("ime", "kandidat", "podnosilac"...) - prvo polje u dokumentu cesto
+                    // NIJE ime osobe (npr. "Naziv ustanove..." moze doci pre "Ime i prezime kandidata")
+                    String identity = PromptFormData.guessIdentityField(currentFormTemplate.getFields());
+                    if (identity != null) {
+                        currentFormTemplate.setLookupLabels(java.util.Set.of(identity));
+                    }
+                }
+            }
             currentFormPath = file.getAbsolutePath();
             formLabel.setText("Učitano: " + file.getName());
             List<String> shownFields = currentFormTemplate.getFields();
@@ -1903,7 +1942,7 @@ public class AppWindow extends Application {
         // "Spoji ove dokumente u eksel" - samo u modelu Zorka 1.1; spaja SVE prikacene .docx (popunjene obrasce) u jedan Excel
         if (PromptRouter.isMergeFormsRequest(input) || isLearnedMergePhrase(input)) {
             if (!unlimitedDocuments()) {
-                log("Spajanje popunjenih obrazaca u Excel radi samo u modelu \"Zorka 1.1\" - izaberi ga u meniju modela dole levo.");
+                log("Spajanje popunjenih obrazaca u Excel radi samo u modelu \"Zorka 1.1\" ili novijem - izaberi ga u meniju modela dole levo.");
                 return;
             }
             List<File> docx = attachedDocuments.stream()
@@ -1913,6 +1952,16 @@ public class AppWindow extends Application {
                 return;
             }
             loadFilledFormsAndExport(docx);
+            return;
+        }
+
+        // Zorka 1.2: "Popuni uplatnicu sa sledecim podacima: ..." - obrazac se popunjava SAMO iz ukucanih vrednosti
+        // (uz ucitanu bazu samo ako prompt izricito kaze "sa sledecim podacima:" - inace "za Luku, iznos = 7000" ostaje baza + ukucano)
+        if (modelAtLeast(1, 2) && PromptFormData.looksLikeTypedFill(input)
+                && (currentDocument == null || PromptFormData.hasIntro(input))) {
+            if (fillFromPromptData(input)) {
+                askFeedback(input, Intent.FILL_FORM);
+            }
             return;
         }
 
@@ -2117,8 +2166,158 @@ public class AppWindow extends Application {
             log("Ovaj šablon (" + Path.of(currentFormPath).getFileName() + ") se ne može popuniti - podržani su .docx i .pdf šabloni.");
             return;
         }
+        fillResolved(extractor.resolveFormFieldsForAll(currentFormTemplate, currentDocument, input));
+    }
+
+    // Ugradjeni sabloni koji se mogu popuniti - trazi se onaj koji prompt pominje ("uplatnicu", "nalog za uplatu"...)
+    private static final String[] BUNDLED_FILLABLE = {
+            "/templates/Nalog_Za_Uplatu.pdf", "/templates/Priznanica_Republicka_Taksa_I_Troskovi_Posebne_Usluge.pdf",
+            "/templates/Zahtev-Informacije-Od-Javnog-znacaja.docx", "/templates/Zahtev_Za_Informacije_O_Lokaciji.docx",
+            "/templates/Prijava-na-javni-konkurs-2025.docx", "/templates/Predlog-programa.docx",
+            "/templates/Prijava-Javni-poziv-ucenicke-zadruge-osnovne-skole-2024.docx",
+            "/templates/Predlog-projekta-Javni-poziv-ucenicke-zadruge-osnovne-skole-2024.docx"};
+
+    private String bundledFormMentioned(String input) {
+        for (String resource : BUNDLED_FILLABLE) {
+            String fileName = Path.of(resource).getFileName().toString();
+            List<String> terms = new ArrayList<>(PdfTemplateFields.aliasesFor(fileName));
+            terms.add(formBaseName(fileName));
+            for (String term : terms) {
+                if (term != null && !term.isBlank() && model.mentionsTerm(input, term)) {
+                    return resource;
+                }
+            }
+        }
+        return null;
+    }
+
+    // Zorka 1.2: popunjava obrazac iz podataka UKUCANIH u prompt, bez ucitane baze. Obrazac je ili onaj koji prompt
+    // pominje ("uplatnicu" -> Nalog za uplatu, ucitava se sam) ili vec ucitan. Uvodni deo bez naziva polja (ime, adresa,
+    // mesto) ide u prvo polje za osobu, "polje = vrednost" u odgovarajuca polja (uz ispravku slovnih gresaka u nazivu polja).
+    // Ako je baza ucitana, sluzi SAMO da se vrednostima vrati ispravan pravopis (dijakritici) - redovi se ne traze.
+    private boolean fillFromPromptData(String input) {
+        // Auto-ucitavanje po pomenutom nazivu SAMO ako NIJE VEC nista ucitano - kad je korisnik vec ucitao (bilo
+        // koji, i poznat i nepoznat) sablon, ostaje TAJ isti; slucajno preklapanje reci u recenici sa nazivom
+        // NEKOG DRUGOG poznatog obrasca (npr. "конкурс" u naslovu sopstvenog formulara pogadja i "Prijava na
+        // javni konkurs 2025") se ignorise
+        if (currentFormPath == null) {
+            String mentioned = bundledFormMentioned(input);
+            if (mentioned != null) {
+                loadBundledTemplate(mentioned);
+            }
+        }
+        if (currentFormTemplate == null || currentFormPath == null) {
+            log("Ne znam koji obrazac da popunim - pomeni ga (npr. \"uplatnicu\") ili učitaj šablon u karticu \"Popuni formular\".");
+            return false;
+        }
+        if (!isFillableForm(currentFormPath)) {
+            log("Ovaj šablon (" + Path.of(currentFormPath).getFileName() + ") se ne može popuniti - podržani su .docx i .pdf šabloni.");
+            return false;
+        }
+        PromptFormData.Parsed parsed = PromptFormData.parse(currentFormTemplate, input);
+        DocumentData none = new DocumentData(new ArrayList<>(), "");
+        List<Map<String, String>> resolved = extractor.resolveFormFieldsForAll(currentFormTemplate, none, parsed.input());
+        Map<String, String> row = new LinkedHashMap<>();
+        if (parsed.leadValue() != null) {
+            row.put(parsed.leadLabel(), parsed.leadValue());
+        }
+        if (!resolved.isEmpty()) {
+            for (Map.Entry<String, String> e : resolved.get(0).entrySet()) {
+                row.putIfAbsent(e.getKey(), e.getValue());
+            }
+        }
+        if (row.isEmpty()) {
+            log("U promptu nisam našao vrednosti polja. Primer: Popuni uplatnicu sa sledećim podacima: Ime Prezime, Adresa, Mesto; iznos = 300; svrha uplate = Članarina");
+            return false;
+        }
+        restoreSpelling(row);
+        teachEntitiesFromRow(row);
+        fillResolved(List.of(row));
+        return true;
+    }
+
+    // Zorka 1.3: "sopstveno ucenje" - vrednosti upisane u polja koja identifikuju osobu/mesto/ustanovu
+    // (template.getLookupLabels(), npr. "uplatilac", ili prvo polje kod nepoznatog obrasca - vidi loadFormFile)
+    // odmah postaju TRAJNO prepoznati entiteti (agent.AIModel.teachEntity), bez ikakve potvrde korisnika - ovo je
+    // bezbedno jer je vrednost DIREKTNO ukucana od strane korisnika za bas to polje, ne pogodjena. Ubuduce ce ista
+    // reč (npr. necije ime) biti prepoznata kao entitet i u pretragama i u drugim recenicama.
+    private void teachEntitiesFromRow(Map<String, String> row) {
+        if (!modelAtLeast(1, 3) || currentFormTemplate == null) {
+            return;
+        }
+        java.util.Set<String> identityFields = currentFormTemplate.getLookupLabels();
+        boolean taughtAny = false;
+        for (Map.Entry<String, String> e : row.entrySet()) {
+            if (identityFields.contains(e.getKey())) {
+                taughtAny |= teachNameLikeWords(e.getValue());
+            }
+        }
+        if (taughtAny) {
+            saveModelQuietly();
+        }
+    }
+
+    // Uci samo reci koje LICE na sopstvenu imenicu (pocinju velikim slovom, sadrze slovo, bez cifara) - brojevi
+    // racuna/poziva na broj upisani u isto polje (npr. "poziv na broj") se ovako sami preskoce
+    private boolean teachNameLikeWords(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        boolean any = false;
+        for (String word : value.split("[\\s,]+")) {
+            if (word.length() >= 3 && Character.isUpperCase(word.codePointAt(0))
+                    && word.chars().anyMatch(Character::isLetter) && word.chars().noneMatch(Character::isDigit)) {
+                model.teachEntity(word);
+                any = true;
+            }
+        }
+        return any;
+    }
+
+    // Ukucane reci bez dijakritika ("Sumarski Fakultet", "Vucicevic") dobijaju ispravan oblik ako TACNO ista vrednost
+    // (bez obzira na dijakritike i pismo) postoji u ucitanoj bazi
+    private void restoreSpelling(Map<String, String> row) {
+        if (currentDocument == null) {
+            return;
+        }
+        Map<String, String> known = new HashMap<>();
+        for (TableData table : currentDocument.getTables()) {
+            for (List<String> r : table.getRows()) {
+                for (String cell : r) {
+                    if (cell != null && cell.length() > 2 && cell.length() < 80) {
+                        known.putIfAbsent(spellKey(cell), cell);
+                    }
+                }
+            }
+        }
+        for (Map.Entry<String, String> e : row.entrySet()) {
+            StringBuilder sb = new StringBuilder();
+            for (String line : e.getValue().split("\n", -1)) {
+                if (sb.length() > 0) {
+                    sb.append("\n");
+                }
+                StringBuilder ls = new StringBuilder();
+                for (String part : line.split(", ", -1)) {
+                    if (ls.length() > 0) {
+                        ls.append(", ");
+                    }
+                    ls.append(known.getOrDefault(spellKey(part), part));
+                }
+                String whole = known.get(spellKey(line));
+                sb.append(whole != null ? whole : ls);
+            }
+            e.setValue(sb.toString());
+        }
+    }
+
+    private static String spellKey(String s) {
+        String latin = grammarUtils.isCyrillic(s) ? grammarUtils.cyrToLat(s) : s;
+        return grammarUtils.normalizeForMatch(latin).toLowerCase(Locale.ROOT).replaceAll("\\s+", " ").trim();
+    }
+
+    // Upisuje vec razresene vrednosti (jedna mapa polje->vrednost po osobi) u ucitani sablon i cuva fajlove
+    private void fillResolved(List<Map<String, String>> resolvedFieldsList) {
         try {
-            List<Map<String, String>> resolvedFieldsList = extractor.resolveFormFieldsForAll(currentFormTemplate, currentDocument, input);
             log("Pronađeno osoba za popunjavanje: " + resolvedFieldsList.size());
             // Vrednosti koje ce se STVARNO upisati u polja (prvih nekoliko obrazaca)
             for (int i = 0; i < Math.min(resolvedFieldsList.size(), 3); i++) {

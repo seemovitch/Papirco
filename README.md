@@ -18,7 +18,7 @@ popisana u `models/models.txt` (naziv verzije → `.bin` fajl → vreme). Prva v
 **"Zorka 1.0"** (`models/zorka-1.0.bin`). Svaki poslati prompt dodatno trenira aktivnu verziju, pa se njen `.bin`
 menja tokom rada. GUI ima **meni modela** (padajuća lista levo dole, pored dugmeta za slanje) koji prikazuje sve
 verzije iz arhive; biranje druge stavke menja aktivan model za ostatak sesije. Pri pokretanju je aktivna
-**najnovija** verzija iz arhive (trenutno "Zorka 1.1"), a CLI (`Main`) koristi istu kao GUI. Ako je projekat pokrenut sa starijim `ai-model.bin`
+**najnovija** verzija iz arhive (trenutno "Zorka 1.3"), a CLI (`Main`) koristi istu kao GUI. Ako je projekat pokrenut sa starijim `ai-model.bin`
 (iz vremena pre arhive), on se pri prvom pokretanju automatski premesti u `models/zorka-1.0.bin` — naučeno stanje
 se ne gubi.
 
@@ -32,6 +32,51 @@ klik pa izbor preko birača fajlova) **više VEĆ POPUNJENIH primeraka istog Wor
 jedan kao prazan šablon, nego ih **čita unazad** (`form.DocxFormReader`) i spaja u **jedan Excel** — zaglavlja su
 nazivi polja obrasca, svaki red je jedan fajl. Van "Zorka 1.1" kartica se ponaša kao pre (učitava se samo prvi
 prevučeni/izabrani fajl). Vidi "Čitanje unazad iz popunjenog Word obrasca" u odeljku 2.
+
+**"Zorka 1.2"** (`models/zorka-1.2.bin`, **podrazumevana**) — kopija stanja "Zorka 1.1" (nasleđuje sve njene
+mogućnosti) uz **popunjavanje obrasca iz podataka ukucanih u prompt** (`agent.PromptFormData`), bez ijedne učitane baze:
+
+    Popuni uplatnicu sa sledećim podacima: Milica Vučićević, Šarenik BB, Ivanjica; svrha uplate = Za karijer centar;
+    primalac = Šumarski fakultet u Beogradu; iznos = 300; valuta = RSD; račun primaoca = 840-32896845-12; model = 97;
+    poziv na broj = 19-02268-742121-74-04-940
+
+- obrazac se bira po pominjanju u promptu ("uplatnicu"/"nalog za uplatu" → Nalog za uplatu, ugrađeni šablon se
+  učita sam) ili se koristi već učitan šablon;
+- uvodni deo bez naziva polja (ime, adresa, mesto) ide u prvo polje za osobu (uplatilac: ime u prvom redu, adresa i
+  mesto u drugom); `polje = vrednost` popunjava odgovarajuća polja; slovne greške u nazivu polja se ispravljaju
+  ("svhra uplate", "racn primaoca", "modle" → tačno polje), a pisma latinica/ćirilica su oba dozvoljena;
+- ako je uz to učitana baza, koristi se SAMO da se vrednostima vrati pravopis (dijakritici) kad ista vrednost postoji
+  u bazi - redovi baze se ne traže; ukucane reči bez dijakritika, kojih nema u bazi, ostaju kako su ukucane;
+- posle popunjavanja asistent pita "Da li je ovo bilo uspešno odrađeno?" (uči iz odgovora). Stariji modeli (1.0,
+  snapshot 1.1) se ponašaju kao pre; 1.1 nema ovo popunjavanje.
+
+**"Zorka 1.3"** (`models/zorka-1.3.bin`, **podrazumevana**) — kopija stanja "Zorka 1.2" uz dve dodatne mogućnosti,
+obe dostupne samo u ovoj i budućim verzijama (proverava se preko `AppWindow.modelAtLeast`, koje čita "Zorka
+&lt;glavna&gt;.&lt;sporedna&gt;" iz naziva aktivnog modela):
+
+- **Popunjavanje iz ukucanih podataka radi i za obrazac koji aplikacija NIKAD ranije nije videla** — ne samo za
+  8 ugrađenih (Nalog za uplatu, Priznanica i 6 Word obrazaca). Kad se učita `.docx`/`.pdf` bez unapred pripremljene
+  mape naziva polja, svako prazno polje otkriveno u tekstu (tekst neposredno ispred `___`, videti
+  `model.FormTemplate.detectBlanks`) **samo postaje sopstveni naziv** — isti mehanizam koji za poznate obrasce ručno
+  piše `form.PdfTemplateFields`/`form.DocxFormTemplates` ovde se dešava automatski, na licu mesta. Koje od otkrivenih
+  polja predstavlja osobu (za uvodni deo bez naziva polja) se **pogađa po rečima u samoj labeli** ("ime", "prezime",
+  "kandidat", "podnosilac"... vidi `agent.PromptFormData.guessIdentityField`) — NE uvek prvo polje u dokumentu, jer
+  stvarni obrasci često prvo nabrajaju druge podatke (npr. naziv ustanove) pre imena osobe. Kad je već učitan BILO
+  KOJI dokument (poznat ili nepoznat), slučajno poklapanje reči iz rečenice sa nazivom nekog DRUGOG poznatog obrasca
+  se ignoriše - ne zamenjuje se ono što je korisnik već učitao. Rezultat: "Popuni \<bilo koji učitan obrazac\> sa
+  sledećim podacima: ..." radi identično kao za Nalog za uplatu, bez obzira da li je aplikacija ikad videla taj
+  tačan dokument.
+  - **Provereno na stvarnom, spolja pribavljenom dokumentu** — pravi konkursni formular Ministarstva prosvete
+    (mpn.gov.rs), koji aplikacija nikad ranije nije videla: sva 4 tipkana polja tačno popunjena, uključujući slučaj
+    gde ime kandidata NIJE prvo polje u dokumentu (ispred njega ide naziv ustanove) - `guessIdentityField` ga ipak
+    tačno prepozna po rečima "име"/"презиме"/"кандидат" u labeli.
+- **Sopstveno učenje novih entiteta** — vrednost upisana u polje koje identifikuje osobu/mesto/ustanovu (uplatilac,
+  ili polje pogođeno preko `guessIdentityField` kod nepoznatog obrasca) se odmah, bez potvrde, trajno uči kao entitet
+  (`agent.AIModel.teachEntity`, isto što i `/nauci <ime>`) — bezbedno jer je vrednost direktno ukucana od korisnika za
+  baš to polje, ne pogođena. Reč/fraza koja pri tom nastane (npr. nečije ime) ostaje trajno prepoznata u SVIM
+  budućim upitima (pretragama, popunjavanju...), ne samo u tom jednom promptu, i preživljava snimanje/učitavanje
+  modela. Nazivi polja i vrednosti drugih polja (npr. "Iznos", "Model", brojevi računa) se NE uče — samo vrednosti
+  polja označenih kao identitet, i samo reči koje liče na sopstvenu imenicu (počinju velikim slovom, bez cifara).
 
 ## Funkcionalnosti
 
