@@ -2079,13 +2079,19 @@ public class AppWindow extends Application {
     // slucaja). Inace pita korisnika da li zeli rezultat pretrage u cetu ili kao novi Excel fajl (samo sa
     // kolonama koje su stvarno koriscene u upitu, ne cela originalna tabela).
     private void handleExtraction(String input) {
-        if (attachedDocuments.size() <= 1 && isExcelType(currentDocumentType) && fillExcelData(input)) {
+        // Ako prompt IZRICITO kaze odrediste ("... u excel", "... u word"), to je nedvosmislen znak da je
+        // ovo IZVOZ pretrage, ne nova izjava o podacima - "opipavanje" da li recenica daje NOVE podatke
+        // (fillExcelData) ima smisla SAMO kad odrediste NIJE receno (npr. "Marko Markovic je iz Beograda"
+        // bez "u excel"/"u word" je stvarno dvosmisleno). Bez ove provere, "Izdvoj sve iz Beograda u Excel"
+        // bi pogresno protumacio "Beograda"/"Excel" kao vrednosti NOVOG reda umesto da izveze pretragu.
+        boolean explicitDestination = hasDestinationPhrase(input);
+        if (!explicitDestination && attachedDocuments.size() <= 1 && isExcelType(currentDocumentType) && fillExcelData(input)) {
             return;
         }
 
         // Odredište rezultata kaze sam prompt ("... u excel", "... u word", "... u cetu"); bez njega ide u cet
         PromptRouter.ResultDestination destination = PromptRouter.resultDestination(input);
-        String query = destination == PromptRouter.ResultDestination.CHAT && !hasDestinationPhrase(input)
+        String query = destination == PromptRouter.ResultDestination.CHAT && !explicitDestination
                 ? input : PromptRouter.stripDestination(input);
         switch (destination) {
             case EXCEL -> exportExtractionToExcel(query);
