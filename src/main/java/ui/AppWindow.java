@@ -2084,14 +2084,17 @@ public class AppWindow extends Application {
         // (fillExcelData) ima smisla SAMO kad odrediste NIJE receno (npr. "Marko Markovic je iz Beograda"
         // bez "u excel"/"u word" je stvarno dvosmisleno). Bez ove provere, "Izdvoj sve iz Beograda u Excel"
         // bi pogresno protumacio "Beograda"/"Excel" kao vrednosti NOVOG reda umesto da izveze pretragu.
-        boolean explicitDestination = hasDestinationPhrase(input);
-        if (!explicitDestination && attachedDocuments.size() <= 1 && isExcelType(currentDocumentType) && fillExcelData(input)) {
+        // Agregatna rec ("prosek", "zbir", "najveca"...) je isto tako nedvosmislen znak PITANJA o postojecim
+        // podacima - "Prosek plata iz Beograda" NE sme da se protumaci kao nova izjava (dodavanje reda), isto
+        // kao ni recenica sa izricitim odredistem
+        boolean unambiguousQuery = hasDestinationPhrase(input) || model.hasAggregateWord(input);
+        if (!unambiguousQuery && attachedDocuments.size() <= 1 && isExcelType(currentDocumentType) && fillExcelData(input)) {
             return;
         }
 
         // Odredište rezultata kaze sam prompt ("... u excel", "... u word", "... u cetu"); bez njega ide u cet
         PromptRouter.ResultDestination destination = PromptRouter.resultDestination(input);
-        String query = destination == PromptRouter.ResultDestination.CHAT && !explicitDestination
+        String query = destination == PromptRouter.ResultDestination.CHAT && !hasDestinationPhrase(input)
                 ? input : PromptRouter.stripDestination(input);
         switch (destination) {
             case EXCEL -> exportExtractionToExcel(query);

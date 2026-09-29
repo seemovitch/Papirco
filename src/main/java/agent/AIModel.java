@@ -411,7 +411,15 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
 
     // Prepoznaje "izmedju X i Y" kao jedan uslov, ili "vise od X" i "manje od Y" kao DVA ODVOJENA uslova
     // koji se kombinuju u jedan opseg kad se oba pojave u istom upitu (npr. "vise od 100000 i manje od 300000")
-    private RangeCondition parseRange(String query) {
+    // Ove kljucne reci (opseg/negacija/agregat) su pisane latinicom - cirilicni upit ("просечна", "није") se
+    // ovde prevodi na latinicu SAMO za prepoznavanje reci, da bi "koja je prosečna plata" i "која је просечна
+    // плата" radili identicno; ostatak upita (za pretragu vrednosti celija) i dalje koristi ORIGINALAN tekst
+    private static String forKeywordMatch(String query) {
+        return grammarUtils.isCyrillic(query) ? grammarUtils.cyrToLat(query) : query;
+    }
+
+    private RangeCondition parseRange(String rawQuery) {
+        String query = forKeywordMatch(rawQuery);
         Matcher between = RANGE_BETWEEN.matcher(query);
         if (between.find()) {
             return new RangeCondition(parseNumber(between.group(1)), parseNumber(between.group(2)), false, false);
@@ -457,12 +465,13 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
     }
 
     private boolean isNegated(String query) {
-        return NEGATION.matcher(query).find();
+        return NEGATION.matcher(forKeywordMatch(query)).find();
     }
 
     // Prepoznaje "najveca"/"maksimalna" (MAX), "najmanja"/"minimalna" (MIN) ili "prosecna"/"prosek" (AVERAGE).
     // Ako bi upit nekim slucajem pomenuo vise od jednog, prioritet je MAX pa MIN pa AVERAGE (retko se mesaju).
-    private Aggregate parseAggregate(String query) {
+    private Aggregate parseAggregate(String rawQuery) {
+        String query = forKeywordMatch(rawQuery);
         if (MAX_PATTERN.matcher(query).find()) {
             return Aggregate.MAX;
         }
