@@ -13,9 +13,13 @@ import agent.ModelArchive;
 import agent.PromptFormData;
 import agent.PromptRouter;
 import agent.TableJoiner;
+import form.CustomTemplateCodec;
+import form.CustomTemplatePackage;
 import form.DocxFormTemplates;
 import form.Filler;
 import form.PdfTemplateFields;
+import form.RuntimeTemplateRegistry;
+import form.TemplateArchive;
 import javafx.animation.FadeTransition;
 import javafx.animation.ParallelTransition;
 import javafx.animation.ScaleTransition;
@@ -984,8 +988,12 @@ public class AppWindow extends Application {
             DocumentData data = new DocumentService().parse(document);
 
             if (type == Document.DocumentType.pdf) {
-                // Poznati sablon (npr. Nalog za uplatu) -> citljive labele umesto besmislenih imena polja
+                // Poznati sablon (npr. Nalog za uplatu), ili korisnicki napravljen u Uredjivacu sablona
+                // (RuntimeTemplateRegistry, vidi loadCustomTemplate) -> citljive labele umesto besmislenih imena polja
                 List<String> knownLabels = new ArrayList<>(PdfTemplateFields.forFile(file.getName()).keySet());
+                if (knownLabels.isEmpty()) {
+                    knownLabels = new ArrayList<>(RuntimeTemplateRegistry.pdfFieldsFor(file.getName()).keySet());
+                }
                 List<String> pdfFields = knownLabels.isEmpty()
                         ? new Filler().readPdfFormFields(file.getAbsolutePath())
                         : knownLabels;
@@ -995,15 +1003,30 @@ public class AppWindow extends Application {
             } else if (DocxFormTemplates.has(file.getName())) {
                 // Poznat Word obrazac (prazne celije tabele, redovi ispod naslova...) - polja i kolone baze su definisani
                 currentFormTemplate = new FormTemplate(file.getName(), new ArrayList<>(DocxFormTemplates.labelsFor(file.getName())));
+            } else if (RuntimeTemplateRegistry.docxFor(file.getName()) != null) {
+                // Korisnicki napravljen Word obrazac (vidi loadCustomTemplate) - ista ideja, samo ucitano iz
+                // custom-templates/ u ovoj sesiji umesto iz ugradjenog koda
+                currentFormTemplate = new FormTemplate(file.getName(),
+                        new ArrayList<>(RuntimeTemplateRegistry.docxFor(file.getName()).labels()));
             } else {
                 currentFormTemplate = FormTemplate.detectBlanks(file.getName(), data.getText());
             }
 
             Map<String, String> specs = PdfTemplateFields.specsFor(file.getName());
-            currentFormTemplate.setValueSpecs(specs.isEmpty() ? DocxFormTemplates.specsFor(file.getName()) : specs);
+            if (specs.isEmpty()) {
+                specs = DocxFormTemplates.specsFor(file.getName());
+            }
+            if (specs.isEmpty()) {
+                specs = RuntimeTemplateRegistry.specsFor(file.getName());
+            }
+            currentFormTemplate.setValueSpecs(specs);
             currentFormTemplate.setFieldAliases(PdfTemplateFields.fieldAliasesFor(file.getName()));
             currentFormTemplate.setLookupLabels(PdfTemplateFields.lookupLabelsFor(file.getName()));
-            currentFormTemplate.setNicknames(PdfTemplateFields.aliasesFor(file.getName()));
+            List<String> nicknames = PdfTemplateFields.aliasesFor(file.getName());
+            if (nicknames.isEmpty()) {
+                nicknames = RuntimeTemplateRegistry.nicknamesFor(file.getName());
+            }
+            currentFormTemplate.setNicknames(nicknames);
             // Zorka 1.3: obrazac koji nije medju poznatim (nema unapred pripremljen spisak naziva polja) svejedno
             // dobija nazive polja "sam od sebe" - svako prazno polje otkriveno u tekstu ("___") postaje SVOJ
             // sopstveni naziv, sto omogucava popunjavanje iz ukucanih vrednosti ("polje = vrednost", vidi
@@ -1084,7 +1107,20 @@ public class AppWindow extends Application {
         Button addTemplateButton = new Button("+ Dodaj šablon");
         addTemplateButton.getStyleClass().add("panel-action");
         addTemplateButton.setOnAction(e -> chooseUserTemplates());
-        templatesBox.getChildren().addAll(new VBox(2, title, addTemplateButton), empty);
+        VBox header = new VBox(2, title, addTemplateButton);
+        // Zorka 1.5: Uredjivac sablona - pravi NOVI sablon klikom, bez pisanja Java koda (vidi TemplateEditorWindow)
+        if (modelAtLeast(1, 5)) {
+            Button newTemplateButton = new Button("+ Novi šablon (uredi)");
+            newTemplateButton.getStyleClass().add("panel-action");
+            newTemplateButton.setOnAction(e -> openTemplateEditor());
+            header.getChildren().add(newTemplateButton);
+
+            Button importTemplateButton = new Button("Uvezi šablon...");
+            importTemplateButton.getStyleClass().add("panel-action");
+            importTemplateButton.setOnAction(e -> importCustomTemplate());
+            header.getChildren().add(importTemplateButton);
+        }
+        templatesBox.getChildren().addAll(header, empty);
         templatesBox.setPadding(new Insets(16, 26, 16, 16));
         templatesBox.getStyleClass().add("chat-box");
 
@@ -1100,6 +1136,9 @@ public class AppWindow extends Application {
         addTemplateEntry("Javni poziv – učeničke zadruge 2024 (budžet)", "/templates/Javni-poziv-ucenicke-zadruge-osnovne-skole-2024.xlsx", Document.DocumentType.xlsx);
 
         loadUserTemplatesFromDisk();
+        if (modelAtLeast(1, 5)) {
+            loadCustomTemplatesFromDisk();
+        }
         templatesScroll.setContent(templatesBox);
         templatesScroll.setFitToWidth(true);
         templatesScroll.getStyleClass().add("chat-scroll");
@@ -1260,6 +1299,205 @@ public class AppWindow extends Application {
                 target.toFile().deleteOnExit();
             }
             loadFormFile(target.toFile(), false);
+        } catch (IOException e) {
+            log("Greška pri otvaranju šablona: " + e.getMessage());
+        }
+    }
+
+    // Zorka 1.5: otvara Uredjivac sablona (TemplateEditorWindow) - novi sablon koji tamo nastane se odmah
+    // pojavljuje u ovom panelu (reloadCustomTemplatesPanel), bez ponovnog pokretanja aplikacije
+    private void openTemplateEditor() {
+        new TemplateEditorWindow(primaryStage, this::reloadCustomTemplatesPanel).show();
+    }
+
+    private void reloadCustomTemplatesPanel() {
+        List<TemplateArchive.TemplateEntry> entries = new TemplateArchive().list();
+        if (!entries.isEmpty()) {
+            addCustomTemplateEntry(entries.get(entries.size() - 1));
+        }
+    }
+
+    private void loadCustomTemplatesFromDisk() {
+        for (TemplateArchive.TemplateEntry entry : new TemplateArchive().list()) {
+            addCustomTemplateEntry(entry);
+        }
+    }
+
+    // Jedan red za korisnicki napravljen sablon (iz TemplateEditorWindow) - isti izgled kao za ugradjene/
+    // korisnikom dodate sablone. Klik ekstrahuje njegov prazan izvorni dokument i ucitava ga, isto kao
+    // loadBundledTemplate za ugradjene.
+    private void addCustomTemplateEntry(TemplateArchive.TemplateEntry entry) {
+        if (templatesBox.getChildren().size() >= 2 && templatesBox.getChildren().get(1).getStyleClass().contains("history-empty")) {
+            templatesBox.getChildren().remove(1);
+        }
+        CustomTemplateCodec.CustomTemplate meta = peekCustomTemplateMetadata(entry);
+        Document.DocumentType type = meta != null && meta.sourceKind() == CustomTemplateCodec.SourceKind.PDF
+                ? Document.DocumentType.pdf : Document.DocumentType.docx;
+
+        Circle dot = new Circle(4);
+        dot.getStyleClass().add(dotStyleClassFor(type));
+
+        Label nameLabel = new Label(entry.name());
+        nameLabel.getStyleClass().add("history-filename");
+        nameLabel.setWrapText(true);
+
+        Label metaLabel = new Label(type.name().toUpperCase(Locale.ROOT) + " • Moj šablon (uređeno)");
+        metaLabel.getStyleClass().add("history-meta");
+
+        VBox textColumn = new VBox(2, nameLabel, metaLabel);
+        HBox.setHgrow(textColumn, Priority.ALWAYS);
+
+        // Zorka 1.5: izvoz u jedan .papirco-template fajl - ovo ga cini PRENOSIVIM (poslati drugoj osobi/instalaciji)
+        Button exportButton = new Button("↗");
+        exportButton.getStyleClass().add("history-delete-button");
+        exportButton.setTooltip(new Tooltip("Izvezi šablon (za slanje drugima)"));
+        exportButton.setOnMouseClicked(evt -> {
+            evt.consume();
+            exportCustomTemplate(entry);
+        });
+
+        HBox row = new HBox(6, dot, textColumn, exportButton);
+        row.getStyleClass().add("history-item");
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.setOnMouseClicked(e -> {
+            if (e.getButton() == MouseButton.PRIMARY) {
+                loadCustomTemplate(entry);
+            }
+        });
+        addHoverLift(row, 1.02);
+
+        templatesBox.getChildren().add(row);
+        animateBubbleIn(row);
+    }
+
+    // Kopira registrovani .papirco-template fajl na mesto koje korisnik izabere (podrazumevano Desktop, isti
+    // naziv kao Filler koristi za ostale izvoze) - fajl se moze poslati drugoj osobi ili drugoj instalaciji
+    // aplikacije, koja ga ucitava preko "Uvezi šablon..." (importCustomTemplate)
+    private void exportCustomTemplate(TemplateArchive.TemplateEntry entry) {
+        TemplateArchive archive = new TemplateArchive();
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Izvezi šablon");
+        chooser.setInitialDirectory(new Filler().resolveDesktop().toFile());
+        chooser.setInitialFileName(entry.name() + " - šablon.papirco-template");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Papirco šablon", "*.papirco-template"));
+        File target = chooser.showSaveDialog(promptField.getScene().getWindow());
+        if (target == null) {
+            return;
+        }
+        try {
+            Files.copy(archive.fileFor(entry), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            log("Šablon izvezen u: " + target.getAbsolutePath());
+        } catch (IOException e) {
+            log("Greška pri izvozu šablona: " + e.getMessage());
+        }
+    }
+
+    // Ucitava .papirco-template fajl koji je NEKO DRUGI napravio (ili koji je ovaj korisnik ranije izvezao) -
+    // registruje ga pod njegovim sopstvenim nazivom (iz template.properties) i odmah ga dodaje u panel
+    private void importCustomTemplate() {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Uvezi šablon");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Papirco šablon", "*.papirco-template"));
+        File picked = chooser.showOpenDialog(promptField.getScene().getWindow());
+        if (picked == null) {
+            return;
+        }
+        try {
+            CustomTemplateCodec.CustomTemplate template = peekCustomTemplateMetadataFromFile(picked.toPath());
+            if (template == null) {
+                log("Fajl nije važeći .papirco-template: " + picked.getName());
+                return;
+            }
+            TemplateArchive archive = new TemplateArchive();
+            TemplateArchive.TemplateEntry entry = archive.register(template.displayName(),
+                    TemplateArchive.fileNameFor(template.displayName() + "-" + System.currentTimeMillis()));
+            Files.copy(picked.toPath(), archive.fileFor(entry), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            addCustomTemplateEntry(entry);
+            log("Šablon uvezen: " + entry.name());
+        } catch (IOException e) {
+            log("Greška pri uvozu šablona: " + e.getMessage());
+        }
+    }
+
+    private CustomTemplateCodec.CustomTemplate peekCustomTemplateMetadataFromFile(Path papircoTemplateFile) {
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(papircoTemplateFile.toFile())) {
+            java.util.zip.ZipEntry propsEntry = zip.getEntry("template.properties");
+            if (propsEntry == null) {
+                return null;
+            }
+            java.util.Properties props = new java.util.Properties();
+            try (java.io.InputStreamReader r = new java.io.InputStreamReader(zip.getInputStream(propsEntry), StandardCharsets.UTF_8)) {
+                props.load(r);
+            }
+            return CustomTemplateCodec.decode(props);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    // Cita SAMO template.properties iz .papirco-template zip-a (ne raspakuje izvorni dokument) - dovoljno za
+    // prikaz u panelu i za prepoznavanje naziva/nadimaka u cet poruci, bez skupog raspakivanja pri svakom upitu
+    private CustomTemplateCodec.CustomTemplate peekCustomTemplateMetadata(TemplateArchive.TemplateEntry entry) {
+        return peekCustomTemplateMetadataFromFile(new TemplateArchive().fileFor(entry));
+    }
+
+    // Da li prompt pominje naziv/nadimak NEKOG registrovanog korisnickog sablona - isto kao bundledFormMentioned,
+    // ali za sablone napravljene u Uredjivacu sablona (vidi TemplateArchive)
+    private TemplateArchive.TemplateEntry customTemplateMentioned(String input) {
+        for (TemplateArchive.TemplateEntry entry : new TemplateArchive().list()) {
+            CustomTemplateCodec.CustomTemplate meta = peekCustomTemplateMetadata(entry);
+            if (meta == null) {
+                continue;
+            }
+            List<String> terms = new ArrayList<>(meta.nicknames());
+            terms.add(meta.displayName());
+            for (String term : terms) {
+                if (term != null && !term.isBlank() && model.mentionsTerm(input, term)) {
+                    return entry;
+                }
+            }
+        }
+        return null;
+    }
+
+    // Ekstrahuje prazan izvorni dokument korisnickog sablona u templatesTempDir, registruje njegova polja u
+    // RuntimeTemplateRegistry (da i Filler i loadFormFile mogu da ih prepoznaju po nazivu tog fajla - vidi
+    // RuntimeTemplateRegistry), i ucitava ga kao da je upravo prevucen. Jedinstven naziv fajla po registrovanom
+    // sablonu (ne samo "source.docx") spречava da se razliciti custom sabloni pomesaju u registru/temp folderu.
+    private void loadCustomTemplate(TemplateArchive.TemplateEntry entry) {
+        try {
+            if (templatesTempDir == null) {
+                templatesTempDir = Files.createTempDirectory("papirco-sabloni");
+                templatesTempDir.toFile().deleteOnExit();
+            }
+            TemplateArchive archive = new TemplateArchive();
+            CustomTemplatePackage.Loaded loaded = CustomTemplatePackage.read(archive.fileFor(entry), templatesTempDir);
+            CustomTemplateCodec.CustomTemplate template = loaded.template();
+            boolean isPdf = template.sourceKind() == CustomTemplateCodec.SourceKind.PDF;
+            String uniqueFileName = TemplateArchive.fileNameFor(entry.name()).replace(".papirco-template", "")
+                    + (isPdf ? ".pdf" : ".docx");
+            Path renamed = templatesTempDir.resolve(uniqueFileName);
+            Files.copy(loaded.extractedSource(), renamed, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            renamed.toFile().deleteOnExit();
+
+            if (isPdf) {
+                Map<String, String> labelToField = new LinkedHashMap<>();
+                Map<String, String> specs = new LinkedHashMap<>();
+                for (CustomTemplateCodec.PdfField f : template.pdfFields()) {
+                    labelToField.put(f.label(), f.acroFieldName());
+                    if (f.spec() != null) {
+                        specs.put(f.label(), f.spec());
+                    }
+                }
+                RuntimeTemplateRegistry.registerPdf(uniqueFileName, labelToField, specs, template.nicknames());
+            } else {
+                RuntimeTemplateRegistry.registerDocx(uniqueFileName, template.docxDefinition(), template.nicknames());
+            }
+
+            loadFormFile(renamed.toFile(), false);
+            if (template.identityField() != null && currentFormTemplate != null && currentFormTemplate.getLookupLabels().isEmpty()) {
+                currentFormTemplate.setLookupLabels(java.util.Set.of(template.identityField()));
+            }
         } catch (IOException e) {
             log("Greška pri otvaranju šablona: " + e.getMessage());
         }
@@ -2247,6 +2485,11 @@ public class AppWindow extends Application {
             String mentioned = bundledFormMentioned(input);
             if (mentioned != null) {
                 loadBundledTemplate(mentioned);
+            } else if (modelAtLeast(1, 5)) {
+                TemplateArchive.TemplateEntry customMentioned = customTemplateMentioned(input);
+                if (customMentioned != null) {
+                    loadCustomTemplate(customMentioned);
+                }
             }
         }
         if (currentFormTemplate == null || currentFormPath == null) {

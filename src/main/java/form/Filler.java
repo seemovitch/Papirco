@@ -310,8 +310,13 @@ public class Filler {
                 return null;
             }
 
-            // Poznati sabloni imaju citljive labele umesto pravih imena polja (vidi PdfTemplateFields)
-            Map<String, String> labelToField = PdfTemplateFields.forFile(Path.of(templatePath).getFileName().toString());
+            // Poznati sabloni imaju citljive labele umesto pravih imena polja (vidi PdfTemplateFields), ili za
+            // korisnicki napravljen sablon, u RuntimeTemplateRegistry (ucitano u ovoj sesiji preko Uredjivaca sablona)
+            String fileName = Path.of(templatePath).getFileName().toString();
+            Map<String, String> labelToField = PdfTemplateFields.forFile(fileName);
+            if (labelToField.isEmpty()) {
+                labelToField = RuntimeTemplateRegistry.pdfFieldsFor(fileName);
+            }
 
             boolean filledAny = false;
             PDFont[] unicodeFont = {null};
@@ -394,7 +399,12 @@ public class Filler {
             return fillXlsxBytes(templatePath, fieldValues);
         }
         // Poznati obrasci (prazne celije tabele, redovi ispod naslova, kucice...) - polozaj polja je definisan u DocxFormTemplates
-        DocxFormTemplates.Definition known = DocxFormTemplates.forFile(Path.of(templatePath).getFileName().toString());
+        // (ugradjeno) ili, za korisnicki napravljen sablon iz Uredjivaca sablona, u RuntimeTemplateRegistry (ucitano u ovoj sesiji)
+        String fileName = Path.of(templatePath).getFileName().toString();
+        DocxFormTemplates.Definition known = DocxFormTemplates.forFile(fileName);
+        if (known == null) {
+            known = RuntimeTemplateRegistry.docxFor(fileName);
+        }
         if (known != null) {
             try (InputStream in = Files.newInputStream(Path.of(templatePath));
                  XWPFDocument document = new XWPFDocument(in)) {
@@ -572,7 +582,7 @@ public class Filler {
     }
 
     // Desktop na ovoj masini je preusmeren u OneDrive - ako postoji, koristi njega, inace standardnu putanju
-    private Path resolveDesktop() {
+    public Path resolveDesktop() {
         Path home = Path.of(System.getProperty("user.home"));
         Path oneDriveDesktop = home.resolve("OneDrive").resolve("Desktop");
         if (Files.isDirectory(oneDriveDesktop)) {

@@ -4,3 +4,4 @@ Zorka 1.1	zorka-1.1.bin	1790376862228
 Zorka 1.2	zorka-1.2.bin	1790617931099
 Zorka 1.3	zorka-1.3.bin	1790622860058
 Zorka 1.4	zorka-1.4.bin	1791161920967
+Zorka 1.5	zorka-1.5.bin	1791166266048
