@@ -5,9 +5,9 @@ package ui;
 
 import agent.AIInfoExtractor;
 import agent.AIModel;
-import agent.AIModel.EntityTrainingExample;
 import agent.AIModel.TrainingExample;
 import agent.IntentClassifier.Intent;
+import agent.EntityCorpus;
 import agent.IntentCorpus;
 import agent.ModelArchive;
 import agent.PromptFormData;
@@ -1641,8 +1641,8 @@ public class AppWindow extends Application {
         box.getChildren().setAll(question, options);
         scrollChatToBottom();
 
-        wrongData.setOnAction(e -> finishFeedback(box, input, intent, "Podaci nisu ispravno uneseni", ""));
-        wrongFill.setOnAction(e -> finishFeedback(box, input, intent, "Pogrešno popunjeno", ""));
+        wrongData.setOnAction(e -> finishFeedback(box, input, intent, "Podaci nisu ispravno uneseni", "", null));
+        wrongFill.setOnAction(e -> askCorrectIntent(box, input, intent));
         other.setOnAction(e -> {
             TextField reason = new TextField();
             reason.setPromptText("Napiši razlog...");
@@ -1652,7 +1652,7 @@ public class AppWindow extends Application {
             Runnable submit = () -> {
                 String text = reason.getText().trim();
                 if (!text.isEmpty()) {
-                    finishFeedback(box, input, intent, "Drugo", text);
+                    finishFeedback(box, input, intent, "Drugo", text, null);
                 }
             };
             send.setOnAction(ev -> submit.run());
@@ -1663,14 +1663,40 @@ public class AppWindow extends Application {
         });
     }
 
-    private void finishFeedback(VBox box, String input, Intent intent, String reasonType, String detail) {
+    // Sa 4 moguce namere "pogresno" ne znaci vise automatski "suprotno od FILL_FORM/EXTRACT_INFORMATION" - korisnik
+    // bira koja je namera zapravo bila u pitanju, i TA se uci (model.train), ne pogadjanje
+    private void askCorrectIntent(VBox box, String input, Intent wrongIntent) {
+        Label question = assistantText("Šta je ovo trebalo da bude?");
+        VBox options = new VBox(6);
+        options.setFillWidth(false);
+        for (Intent candidate : Intent.values()) {
+            if (candidate == wrongIntent) {
+                continue;
+            }
+            Button choice = feedbackButton(intentLabel(candidate));
+            choice.setOnAction(e -> finishFeedback(box, input, wrongIntent, "Pogrešno popunjeno", intentLabel(candidate), candidate));
+            options.getChildren().add(choice);
+        }
+        box.getChildren().setAll(question, options);
+        scrollChatToBottom();
+    }
+
+    private String intentLabel(Intent intent) {
+        return switch (intent) {
+            case FILL_FORM -> "Popunjavanje obrasca";
+            case EXTRACT_INFORMATION -> "Pitanje o podacima";
+            case MERGE_DOCUMENTS -> "Spajanje dokumenata u Excel";
+            case AGGREGATE_QUERY -> "Agregatni upit (prosek/zbir/najveća...)";
+        };
+    }
+
+    private void finishFeedback(VBox box, String input, Intent intent, String reasonType, String detail, Intent correctIntent) {
         recordFeedback(input, intent, "NE", reasonType + (detail.isEmpty() ? "" : ": " + detail));
         String learned = "Razlog je zabeležen.";
-        if ("Pogrešno popunjeno".equals(reasonType)) {
-            Intent opposite = intent == Intent.FILL_FORM ? Intent.EXTRACT_INFORMATION : Intent.FILL_FORM;
-            model.train(List.of(new TrainingExample(input, opposite)));
+        if (correctIntent != null) {
+            model.train(List.of(new TrainingExample(input, correctIntent)));
             saveModelQuietly();
-            learned = "Naučeno: ovakav upit ubuduće tumačim kao " + opposite + ".";
+            learned = "Naučeno: ovakav upit ubuduće tumačim kao " + correctIntent + ".";
         }
         box.getChildren().setAll(assistantText("Hvala na odgovoru. " + learned));
     }
@@ -1952,6 +1978,7 @@ public class AppWindow extends Application {
                 return;
             }
             loadFilledFormsAndExport(docx);
+            askFeedback(input, Intent.MERGE_DOCUMENTS);
             return;
         }
 
@@ -1982,6 +2009,13 @@ public class AppWindow extends Application {
             }
         }
 
+        // Agregatna rec (prosek/zbir/najveca/najmanja...) je nedvosmislen znak AGGREGATE_QUERY, bez obzira na
+        // prethodnu odluku - koristi se i za "Namera:" prikaz i kao trening primer kad korisnik potvrdi odgovor
+        // (dispatch u runAction ostaje isti kao za EXTRACT_INFORMATION, samo je oznaka namere preciznija)
+        if (model.hasAggregateWord(input)) {
+            predicted = Intent.AGGREGATE_QUERY;
+        }
+
         List<String> entities = model.extractEntities(input);
         log("Namera: " + predicted + "   Entiteti: " + entities);
 
@@ -2006,7 +2040,7 @@ public class AppWindow extends Application {
             }
         }
 
-        if (predicted == Intent.EXTRACT_INFORMATION) {
+        if (predicted == Intent.EXTRACT_INFORMATION || predicted == Intent.AGGREGATE_QUERY) {
             handleExtraction(input);
             return;
         }
@@ -2548,19 +2582,10 @@ public class AppWindow extends Application {
             model.retrainIntent(IntentCorpus.examples(), IntentCorpus.VERSION);
         }
 
-        if (!model.isEntityModelTrained()) {
-            model.trainEntities(List.of(
-                    new EntityTrainingExample("Daj mi platu za sve koji zive u Beogradu", List.of("Beogradu")),
-                    new EntityTrainingExample("Pronadji sve o Novak Djokovic", List.of("Novak", "Djokovic")),
-                    new EntityTrainingExample("Prikazi mi sve podatke o Pera Peric", List.of("Pera", "Peric")),
-                    new EntityTrainingExample("Unesi podatke u tabelu", List.of()),
-                    new EntityTrainingExample("Popuni formular za registraciju", List.of()),
-                    new EntityTrainingExample("Kreiraj mi izvestaj o Mili Jovanovic", List.of("Mili", "Jovanovic")),
-                    new EntityTrainingExample("Ko zivi u Obrenovcu", List.of("Obrenovcu")),
-                    new EntityTrainingExample("Pera Peric radi u firmi Microsoft", List.of("Pera", "Peric", "Microsoft")),
-                    new EntityTrainingExample("Koja je cena proizvoda u tabeli", List.of()),
-                    new EntityTrainingExample("Izvuci mi ime i prezime iz dokumenta", List.of())
-            ));
+        // Ugradjeni korpus za klasifikaciju entiteta (vidi EntityCorpus): model koji nije treniran ovom verzijom
+        // korpusa (novi, stari ai-model.bin, ili model treniran pre "prev=" obelezja) se jednom dotrenira
+        if (model.getEntityCorpusVersion() < EntityCorpus.VERSION) {
+            model.retrainEntities(EntityCorpus.examples(), EntityCorpus.VERSION);
         }
 
         return model;

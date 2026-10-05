@@ -1,9 +1,11 @@
 package agent;
 
 //Ugradjeni korpus za trening klasifikatora namere: veliki broj razlicitih nacina na koje korisnik trazi popunjavanje
-//obrasca (FILL_FORM) ili postavlja pitanje o podacima (EXTRACT_INFORMATION). Generise se deterministicki iz
-//kombinacija glagola, naziva obrasca i "repova" recenice, pa je uvek isti. Kad god se korpus promeni, poveca se VERSION
-//i svaki sacuvan model se pri sledecem pokretanju ponovo istrenira (vidi AppWindow.loadOrBootstrapModel).
+//obrasca (FILL_FORM), postavlja pitanje o podacima (EXTRACT_INFORMATION), trazi spajanje vise popunjenih dokumenata
+//u Excel (MERGE_DOCUMENTS), ili postavlja agregatno pitanje - prosek/zbir/najveca/najmanja (AGGREGATE_QUERY).
+//Generise se deterministicki iz kombinacija glagola, naziva obrasca i "repova" recenice, pa je uvek isti. Kad god se
+//korpus promeni, poveca se VERSION i svaki sacuvan model se pri sledecem pokretanju ponovo istrenira (vidi
+//AppWindow.loadOrBootstrapModel).
 //made by: @seemovitch
 
 import agent.AIModel.TrainingExample;
@@ -19,7 +21,7 @@ import java.util.List;
 
 public final class IntentCorpus {
 
-    public static final int VERSION = 3;
+    public static final int VERSION = 4;
 
     private IntentCorpus() {
     }
@@ -91,6 +93,36 @@ public final class IntentCorpus {
             "Ko je uplatio Članarinu?", "Da li Luka Jovanović ima uplatu veću od 3000?"
     };
 
+    // ---- MERGE_DOCUMENTS: "Spoji ove dokumente u Excel" - ista reci kao PromptRouter.MERGE_STEMS/CONVERT_STEMS/
+    // EXCEL_WORDS/DOC_STEMS, da klasifikator uci isti obrazac koji taj regeks vec prepoznaje (regeks ostaje
+    // nadlezan za stvarnu odluku u submitPrompt - ovo je samo drugi, probabilisticki signal za istu nameru)
+    private static final String[] MERGE_LEAD = {
+            "spoji", "spoji mi", "molim te spoji", "možeš li da spojiš", "objedini", "ujedini", "sjedini", "združi",
+            "kombinuj", "sastavi", "pretvori", "prebaci", "izvezi", "izvezi mi", "sačuvaj", "ubaci", "napravi excel od",
+            "napravi jedan excel od", "hajde spoji", "ajde objedini"
+    };
+    private static final String[] MERGE_TAILS = {
+            "ove dokumente u excel", "ove dokumente u eksel", "sve ove obrasce u jedan excel",
+            "popunjene obrasce u eksel", "ova dva fajla u xlsx", "sve prikačene dokumente u excel tabelu",
+            "ove word fajlove u excel", "ove prijave u jedan excel", "sve obrasce u jedan xlsx fajl",
+            "ove formulare u excel", "ove uplatnice u jednu excel tabelu", "sve prikačene fajlove u excel",
+            "ove popunjene prijave u eksel tabelu", "ova tri dokumenta u jedan excel fajl"
+    };
+
+    // ---- AGGREGATE_QUERY: "Prosek plata iz Beograda" - ista reci kao AIModel.MAX_PATTERN/MIN_PATTERN/
+    // AVERAGE_PATTERN/SUM_PATTERN, iz istog razloga kao kod MERGE_DOCUMENTS gore
+    private static final String[] AGGREGATE_LEAD = {
+            "koja je", "koji je", "koliki je", "kolika je", "koje su", "izračunaj", "koliko iznosi", "prikaži",
+            "pokaži", "daj mi", "reci mi", "zanima me", "koliko je"
+    };
+    private static final String[] AGGREGATE_TOPICS = {
+            "prosečna plata", "prosek plata iz Beograda", "najveća uplata", "najmanja uplata", "zbir svih iznosa",
+            "suma svih plata", "maksimalna plata", "minimalna uplata", "ukupan zbir uplata iz Novog Sada",
+            "prosečan iznos uplate", "najveći iznos u tabeli", "zbir plata zaposlenih", "prosek uplata za članarinu",
+            "maksimum uplate Luke Jovanovića", "minimum plata u firmi", "prosečna plata zaposlenih u Nišu",
+            "najveća plata u tabeli", "zbir svih plata", "sabirak svih uplata", "ukupna suma plata"
+    };
+
     public static List<TrainingExample> examples() {
         List<TrainingExample> list = new ArrayList<>();
 
@@ -131,6 +163,25 @@ public final class IntentCorpus {
             list.add(extract(q.toLowerCase()));
             list.add(extract(q.replace("?", "")));
         }
+        k = 0;
+        for (String lead : MERGE_LEAD) {
+            for (String tail : MERGE_TAILS) {
+                if (k++ % 2 == 0) {
+                    list.add(merge((lead + " " + tail).trim()));
+                }
+            }
+        }
+
+        k = 0;
+        for (String lead : AGGREGATE_LEAD) {
+            for (String topic : AGGREGATE_TOPICS) {
+                list.add(aggregate(lead + " " + topic + "?"));
+                if (k++ % 2 == 0) {
+                    list.add(aggregate((lead + " " + topic).toLowerCase()));
+                }
+            }
+        }
+
         list.addAll(fromResource());
         return list;
     }
@@ -169,5 +220,13 @@ public final class IntentCorpus {
 
     private static TrainingExample extract(String text) {
         return new TrainingExample(text, Intent.EXTRACT_INFORMATION);
+    }
+
+    private static TrainingExample merge(String text) {
+        return new TrainingExample(text, Intent.MERGE_DOCUMENTS);
+    }
+
+    private static TrainingExample aggregate(String text) {
+        return new TrainingExample(text, Intent.AGGREGATE_QUERY);
     }
 }

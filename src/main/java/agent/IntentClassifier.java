@@ -9,6 +9,8 @@ public interface IntentClassifier {
 
     enum Intent {
         EXTRACT_INFORMATION,
-        FILL_FORM
+        FILL_FORM,
+        MERGE_DOCUMENTS,
+        AGGREGATE_QUERY
     }
 }

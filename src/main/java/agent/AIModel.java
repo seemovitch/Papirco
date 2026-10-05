@@ -57,12 +57,31 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
     private final Map<Intent, Integer> exampleCountByIntent = new HashMap<>();
     private boolean trained = false;
 
-    // Naive Bayes po tokenu (ENTITET/NIJE-ENTITET) nad feature-ima: sama rec, da li je velikim slovom, da li je prva rec
+    // Naive Bayes po tokenu (ENTITET/NIJE-ENTITET) nad feature-ima: sama rec, da li je velikim slovom, da li je
+    // prva rec, prethodna rec (vidi tokenFeatures)
     // 'final' namerno izostavljen - stariji sacuvani modeli (pre ove izmene) ove mape nece imati pri deserijalizaciji
     private Map<Boolean, Map<String, Integer>> entityFeatureCounts = new HashMap<>();
     private Map<Boolean, Integer> entityFeatureTotals = new HashMap<>();
     private Map<Boolean, Integer> entityExampleCounts = new HashMap<>();
     private boolean entityModelTrained = false;
+
+    // Verzija ugradjenog korpusa za trening entiteta (vidi EntityCorpus) kojim je ovaj model vec treniran; stariji
+    // sacuvani modeli ovo polje nemaju (deserijalizuje se kao 0) pa se pri sledecem pokretanju dotrenira
+    private int entityCorpusVersion = 0;
+
+    public int getEntityCorpusVersion() {
+        return entityCorpusVersion;
+    }
+
+    // Ponovo trenira klasifikator entiteta od nule nad datim primerima (namera, aliasi i naucene reci se ne diraju)
+    public void retrainEntities(List<EntityTrainingExample> examples, int corpusVersion) {
+        ensureEntityStateInitialized();
+        entityFeatureCounts.clear();
+        entityFeatureTotals.clear();
+        entityExampleCounts.clear();
+        trainEntities(examples);
+        entityCorpusVersion = corpusVersion;
+    }
 
     // Rucno dodate reci/nadimci/sinonimi (npr. mesta ili ljudi koje gramaticka pravila ne prepoznaju) -
     // svako pojavljivanje kljuca u upitu se tretira kao da upit sadrzi i pridruzenu vrednost
@@ -135,8 +154,9 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
             for (int i = 0; i < tokens.size(); i++) {
                 String token = tokens.get(i);
                 boolean isEntity = entityTokensLower.contains(token.toLowerCase(Locale.ROOT));
+                String prevToken = i > 0 ? tokens.get(i - 1) : null;
 
-                for (String feature : tokenFeatures(token, i == 0)) {
+                for (String feature : tokenFeatures(token, i == 0, prevToken)) {
                     Map<String, Integer> counts = entityFeatureCounts.computeIfAbsent(isEntity, k -> new HashMap<>());
                     counts.merge(feature, 1, Integer::sum);
                     entityFeatureTotals.merge(isEntity, 1, Integer::sum);
@@ -189,12 +209,17 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
         }
     }
 
-    private List<String> tokenFeatures(String token, boolean isFirstWord) {
+    // "prev" (prethodna rec) hvata da reci odmah iza predloga koji obicno uvode mesto/osobu ("iz", "u", "od"...)
+    // cesce jesu entitet, bez obzira na veliko slovo - time se prepoznaje i mesto napisano malim slovom
+    // ("izdvoj sve iz beograda"), dok je ranije "cap" bio skoro jedini signal pa je takva rec bila progledana
+    private List<String> tokenFeatures(String token, boolean isFirstWord, String prevToken) {
         boolean capitalized = !token.isEmpty() && Character.isUpperCase(token.charAt(0));
+        String prev = prevToken == null ? "<START>" : prevToken.toLowerCase(Locale.ROOT);
         return List.of(
                 "word=" + token.toLowerCase(Locale.ROOT),
                 "cap=" + capitalized,
-                "first=" + isFirstWord
+                "first=" + isFirstWord,
+                "prev=" + prev
         );
     }
 
@@ -291,7 +316,8 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
                 continue;
             }
 
-            List<String> features = tokenFeatures(token, i == 0);
+            String prevToken = i > 0 ? tokens.get(i - 1) : null;
+            List<String> features = tokenFeatures(token, i == 0, prevToken);
 
             boolean bestLabel = false;
             double bestScore = Double.NEGATIVE_INFINITY;
