@@ -18,7 +18,7 @@ popisana u `models/models.txt` (naziv verzije → `.bin` fajl → vreme). Prva v
 **"Zorka 1.0"** (`models/zorka-1.0.bin`). Svaki poslati prompt dodatno trenira aktivnu verziju, pa se njen `.bin`
 menja tokom rada. GUI ima **meni modela** (padajuća lista levo dole, pored dugmeta za slanje) koji prikazuje sve
 verzije iz arhive; biranje druge stavke menja aktivan model za ostatak sesije. Pri pokretanju je aktivna
-**najnovija** verzija iz arhive (trenutno "Zorka 1.3"), a CLI (`Main`) koristi istu kao GUI. Ako je projekat pokrenut sa starijim `ai-model.bin`
+**najnovija** verzija iz arhive (trenutno "Zorka 1.5"), a CLI (`Main`) koristi istu kao GUI. Ako je projekat pokrenut sa starijim `ai-model.bin`
 (iz vremena pre arhive), on se pri prvom pokretanju automatski premesti u `models/zorka-1.0.bin` — naučeno stanje
 se ne gubi.
 
@@ -78,20 +78,49 @@ obe dostupne samo u ovoj i budućim verzijama (proverava se preko `AppWindow.mod
   modela. Nazivi polja i vrednosti drugih polja (npr. "Iznos", "Model", brojevi računa) se NE uče — samo vrednosti
   polja označenih kao identitet, i samo reči koje liče na sopstvenu imenicu (počinju velikim slovom, bez cifara).
 
+**"Zorka 1.4"** (`models/zorka-1.4.bin`) — kopija stanja "Zorka 1.3", dotrenirana novim korpusom namere i
+entiteta (naučeno stanje iz 1.3 se ne gubi):
+
+- Klasifikator namere dobija **dve nove namere**, pored EXTRACT_INFORMATION/FILL_FORM: **MERGE_DOCUMENTS**
+  ("Spoji ove dokumente u excel") i **AGGREGATE_QUERY** ("Prosek plata iz Beograda", "Koja je najveća uplata?").
+  Stvarnu odluku i dalje donosi `PromptRouter`/regex (`isMergeFormsRequest`, `AIModel.hasAggregateWord`) — ovo je
+  drugi, probabilistički signal nad istim obrascima, i omogućava da se oba slučaja treniraju preko dijaloga
+  "Da li je ovo bilo uspešno odrađeno?" (ranije spajanje uopšte nije prolazilo kroz taj dijalog).
+- Dijalog za ispravku pogrešne namere ("Ne" → "Pogrešno popunjeno") sada, pošto postoje 4 namere umesto 2, **nudi
+  izbor preostale 3** (umesto da automatski pretpostavi "suprotno od FILL_FORM/EXTRACT_INFORMATION") — korisnik
+  bira tačnu nameru, i baš ta se uči.
+- **Ekstrakcija entiteta prepoznaje mesto napisano malim slovom** kad ga neposredno uvodi predlog koji u srpskom
+  nedvosmisleno traži genitiv — "iz", "od", "kod" (isti skup koji `form.Filler` već koristi za deklinaciju) — npr.
+  "izdvoj sve iz beograda u eksel" sada prepoznaje "beograda" kao entitet (ranije je veliko slovo bilo skoro jedini
+  signal, pa je ovakva rečenica bila progledana). Novo obeležje modela je prethodna reč (`AIModel.tokenFeatures`,
+  "prev="), sa sopstvenim ugrađenim korpusom (`agent.EntityCorpus`, trenira se nezavisno od `IntentCorpus` preko
+  iste verzionisane šeme). **Poznat kompromis**: pošto "iz"/"od"/"kod" ponekad uvode i običnu imenicu koja NIJE
+  mesto (npr. "vratio se iz prodavnice"), retka, potpuno nova reč u tom položaju može pokatkad biti pogrešno
+  prepoznata kao entitet — jeftino u praksi, jer se svaki entitet dalje ionako proverava protiv učitanih podataka.
+
+**"Zorka 1.5"** (`models/zorka-1.5.bin`, **podrazumevana**) — kopija stanja "Zorka 1.4" (bez novog treninga; ovo
+je kapija za novu UI mogućnost, ne izmena modela) koja otključava **Uređivač šablona** — vidi odeljak 9.
+
 ## Funkcionalnosti
 
 ### 1. Razumevanje namere
-Svaki upit se klasifikuje kao **EXTRACT_INFORMATION** (pitanje/pretraga) ili **FILL_FORM** (davanje/dodavanje
-podataka ili popunjavanje obrasca), preko ručno treniranog Naive Bayes klasifikatora. Dijalog za potvrdu
-omogućava ispravku pogrešne klasifikacije u trenutku, a ispravka odmah dodatno trenira model.
+Svaki upit se klasifikuje preko ručno treniranog Naive Bayes klasifikatora kao **EXTRACT_INFORMATION**
+(pitanje/pretraga), **FILL_FORM** (davanje/dodavanje podataka ili popunjavanje obrasca), **MERGE_DOCUMENTS**
+("Zorka 1.4" — spajanje više popunjenih obrazaca u Excel) ili **AGGREGATE_QUERY** ("Zorka 1.4" — prosek/zbir/
+najveća/najmanja). Za poslednje dve, stvarnu odluku i dalje donosi pravilo/regex (`PromptRouter`,
+`AIModel.hasAggregateWord`), ne klasifikator — on je drugi, probabilistički signal i osnova za učenje iz dijaloga
+potvrde. Dijalog za potvrdu omogućava ispravku pogrešne klasifikacije u trenutku (sa 4 moguće namere, "Ne" →
+"Pogrešno popunjeno" nudi izbor preostale 3, ne automatsko "suprotno"), a ispravka odmah dodatno trenira model.
 
-**Ugrađeni korpus za trening** (`agent.IntentCorpus`, ~2.500 primera, uravnoteženo: 1.385 popunjavanje / 1.133
-pitanja): stotine načina da se traži popunjavanje
+**Ugrađeni korpus za trening** (`agent.IntentCorpus`, verzija 4, ~3.050 primera: 1.385 popunjavanje / 1.133
+pitanja / 140 spajanje dokumenata / 390 agregatni upit): stotine načina da se traži popunjavanje
 obrasca (glagoli, nazivi obrasca, "možeš li da…", "trebam…", "hajde…", sa imenima u padežu, sa uslovima i ukucanim
-vrednostima), pitanja o podacima i izjave koje dodaju podatke. Generiše se deterministički iz kombinacija, pa je
-uvek isti. Klasifikator gleda reči bez dijakritika i pisma ("Napravi", "napravi", "НАПРАВИ" su isto). Kad se korpus
-promeni, poveća se `IntentCorpus.VERSION` i svaka sačuvana verzija modela (vidi "Arhiva modela" gore) se pri
-sledećem pokretanju **jednom ponovo istrenira** — naučeni entiteti i aliasi se ne diraju.
+vrednostima), pitanja o podacima, izjave koje dodaju podatke, zahtevi za spajanje dokumenata i agregatna pitanja.
+Generiše se deterministički iz kombinacija, pa je uvek isti. Klasifikator gleda reči bez dijakritika i pisma
+("Napravi", "napravi", "НАПРАВИ" su isto). Kad se korpus promeni, poveća se `IntentCorpus.VERSION` i svaka
+sačuvana verzija modela (vidi "Arhiva modela" gore) se pri sledećem pokretanju **jednom ponovo istrenira** —
+naučeni entiteti i aliasi se ne diraju. Entiteti imaju sopstveni, odvojeno verzionisan korpus (`agent.EntityCorpus`,
+vidi "Zorka 1.4" gore) sa istim mehanizmom ponovnog treniranja.
 
 **Usmerivač promptova** (`agent.PromptRouter`): uz učitan šablon i dokument, odluku šta prompt znači ne donosi
 sam klasifikator (koji može da pogreši) nego pravila, a prikazana namera se uskladi sa tom odlukom. Redosled:
@@ -117,10 +146,12 @@ ispravi nameru, njegova ispravka ima prednost nad odlukom usmerivača.
 `… - dopuna.xlsx` (čak ni kad sadrže "=", npr. "Napravi uplatnicu za korisnika sa ID = 1"). Podaci se menjaju
 samo izjavama ("Marko Markovic je iz Beograda", "Dodaj Petra Petrovića…").
 
-**Trening nad bazama podataka** (`src/main/resources/training/intent-data.tsv`, korpus verzija 3, ~6.700 primera): pored
+**Trening nad bazama podataka** (`src/main/resources/training/intent-data.tsv`, uključeno od korpus verzije 3,
+4.151 primera — 2.353 pitanja / 1.798 popunjavanje): pored
 ručnog korpusa, uključeni su primeri generisani iz baza `Desktop\Data\01–08` — pitanja o kolonama ("telefon direktora
 za OŠ …"), redovima, grupama i agregatima (EXTRACT_INFORMATION) i zahtevi za popunjavanje svih 10 obrazaca sa
-nadimcima obrasca, osobama, grupama i ukucanim vrednostima (FILL_FORM). Klasifikator ignoriše reči koje nikad nije video
+nadimcima obrasca, osobama, grupama i ukucanim vrednostima (FILL_FORM). Ukupno (ručni korpus + ovaj fajl, korpus
+verzija 4): **7.199 primera**. Klasifikator ignoriše reči koje nikad nije video
 (imena ustanova). Na primerima koji nisu korišćeni za trening: FILL 100%, EXTRACT ~96%. Delimični nazivi kolona
 ("budžet", "telefon direktora", "naziv prve aktivnosti") rešava `agent.HeaderResolver` (sinonimi, redni brojevi, reči iz
 vrednosti kolone); Excel listovi sa opisom kolona/napomenama i latinična kopija ćiriličnog lista se ne pretražuju.
@@ -163,7 +194,8 @@ ukucane vrednosti, baza + ukucano).
   lokativ, instrumental, nepostojano "a": Petar→Petra), pa "Beogradu"/"Beograda"/"Beograd" sve poklapaju isto
   mesto. **Dijakritici nisu obavezni** — "Cukarica" i "Čukarica" su isto, kao i "vozd karadjordje" i "Vožd Karađorđe".
 - **Ekstrakcija entiteta** — prepoznaje imena/mesta iz slobodnog teksta (npr. "sve o Novak Djokovic"), uključujući
-  ime na početku rečenice ("Marko Markovic je iz Beograda" — model inače uči da je prva reč glagol).
+  ime na početku rečenice ("Marko Markovic je iz Beograda" — model inače uči da je prva reč glagol), i (od "Zorka
+  1.4") mesto malim slovom odmah posle "iz"/"od"/"kod" ("izdvoj sve iz beograda u eksel" — vidi "Zorka 1.4" gore).
 - Ako ništa strukturirano ne poklopi upit, pada na pretragu teksta/reda sa najvećim preklapanjem reči.
 
 **Spajanje (JOIN) više tabela** (`agent.TableJoiner`) — kad se preko dugmeta "+" prikači drugi/treći dokument (do
@@ -401,7 +433,8 @@ Sve posebne komande (ne obični prompt) počinju sa `/`, isto kao slash-komande 
   ponovo trenira taj primer; "Ne" pita zašto ("Podaci nisu ispravno uneseni", "Pogrešno popunjeno", "Drugo" + slobodan
   tekst). "Pogrešno popunjeno" uči suprotnu nameru za taj upit; svi odgovori se beleže u `feedback.tsv` (lokalno).
 - **Podešavanja:** slajder veličine teksta poruka asistenta (14–17 px; menja samo slova u porukama, ne veličinu polja);
-  pamti se u `settings.dat`. Prazna polja učitanog šablona se ispisuju kao lista, jedno ispod drugog.- **Kartica "Popuni formular"** — dok je aktivan model "Zorka 1.1" (meni modela dole levo), prevlačenje ili izbor
+  pamti se u `settings.dat`. Prazna polja učitanog šablona se ispisuju kao lista, jedno ispod drugog.
+- **Kartica "Popuni formular"** — dok je aktivan model "Zorka 1.1" (meni modela dole levo), prevlačenje ili izbor
   **više fajlova odjednom** (umesto jednog) na tu karticu ne učitava prvi kao prazan šablon nego spaja sve
   prepoznate popunjene primerke istog obrasca u jedan Excel — vidi "Čitanje unazad iz popunjenog Word obrasca" u
   odeljku 4a.
@@ -410,13 +443,43 @@ Sve posebne komande (ne obični prompt) počinju sa `/`, isto kao slash-komande 
 - **Gotovi šabloni** (desno) — vidi odeljak 5.
 - Senke, hover/klik animacije i tamna tema (`ui/app.css`); početna veličina prozora 1260×640.
 
+### 9. Uređivač šablona ("Zorka 1.5")
+Dok je aktivan model "Zorka 1.5" ili noviji, panel "Česti šabloni" dobija dugme **"+ Novi šablon (uredi)"** —
+korisnik može da napravi NOV sablon klikom, bez pisanja Java koda, za obrasce koji nemaju `___` praznine (tabele,
+kućice, tekst koji se dodaje ispod naslova) — do sada jedini način da se takav obrazac doda bio je ručno pisanje
+`form.DocxFormTemplates.Field` unosa.
+
+- **Tok rada** (`ui.TemplateEditorWindow`) — otvori prazan `.docx` ili `.pdf`:
+  - **Word** — `form.DocumentStructureScanner` ispiše dokument kao listu blokova (paragrafi i ćelije tabele, tim
+    redom kojim se javljaju), i za svaki predloži koje vrste polja (`DocxFormTemplates.Kind`) su mu verovatne
+    (crte unutar bloka → `REGEX`; prazan paragraf ispod → `AFTER_HEADING`; ćelija sa "Da"/"Ne" tekstom → `CELL_YESNO`,
+    tolerantno na ćirilicu; stavka numerisane/obeležene liste → `CHECK`; `APPEND`/`REPLACE_PARAGRAPH` su uvek
+    ponuđeni, kao opšti izbor). Korisnik klikne blok, potvrdi (ili promeni) vrstu, unese naziv polja i, opciono,
+    `{KOLONA}` iz baze.
+  - **PDF** — prava AcroForm polja se pročitaju direktno (`Filler.readPdfFormFields`); korisnik samo upiše
+    prijateljski naziv za svako polje koje želi da koristi.
+  - Unese se naziv šablona, nadimci (odvojeni zarezom) i glavno polje (za naziv izlaznog fajla/pretragu), i sačuva.
+- **Čuvanje** (`form.TemplateArchive`, `form.CustomTemplateCodec`, `form.CustomTemplatePackage`) — polja se čuvaju
+  kao običan tekst (`java.util.Properties`, NE Java serijalizacija — ostaje čitljivo i preko budućih verzija
+  aplikacije), zajedno sa izvornim praznim dokumentom, u JEDAN `.papirco-template` zip fajl; registar
+  (`custom-templates/templates.txt`) je istog oblika kao `models/models.txt`.
+- **Odmah upotrebljivo** — novi šablon se pojavljuje u panelu (isti red-izgled kao ugrađeni/sopstveni šabloni),
+  učitava se klikom, prepoznaje se po nadimku u četu, i **popunjava se identičnim motorom** kao ugrađeni šabloni
+  (`DocxFormFiller`/`DocxFormReader` ne znaju niti im je bitno da li `Definition` dolazi iz Java koda ili iz
+  Uređivača) — preko `form.RuntimeTemplateRegistry`, male mape u memoriji (samo za trenutnu sesiju) koju
+  `Filler` i `AppWindow.loadFormFile` pitaju kad fajl nije poznat ugrađenim mapama.
+- **Izvoz/uvoz** — dugme **↗** na sopstvenom šablonu ga kopira kao jedan `.papirco-template` fajl (podrazumevano na
+  Desktop, isto imenovanje kao ostali izvozi), koji se može poslati drugoj osobi ili uvesti na drugu instalaciju
+  preko **"Uvezi šablon..."**. Fajl nosi oznaku verzije formata — nekompatibilan (budući) format javlja jasnu
+  grešku umesto da nešto pogrešno učita.
+
 ## Struktura projekta
 
 | Paket | Sadržaj |
 |---|---|
-| `ui` | `AppWindow` (ceo JavaFX prozor), `Launcher` |
-| `agent` | `AIModel` (klasifikator namere, entiteti, filtriranje, agregati, popunjavanje polja), `AIInfoExtractor` (rešavanje polja obrazaca, šabloni vrednosti, format novca, red(ovi) iz baze + ukucane vrednosti), `PromptRouter` (šta prompt znači uz učitan šablon), `FieldOverrides` (vrednosti polja ukucane u prompt), `TableJoiner` (spajanje tabela više dokumenata po identitetu osobe), `HeaderResolver` (delimično/sinonimsko poklapanje naziva kolone), `ModelArchive` (arhiva verzija modela — "Zorka 1.0"...), `IntentCorpus` (ugrađeni korpus za trening namere), `IntentClassifier`, `EntityExtractor`, `Tokenizer` |
-| `form` | `Filler` (popunjavanje `.docx`/`.pdf`/budžet `.xlsx`, izvoz Excela, izlazni folderi), `PdfTemplateFields` (mapa polja, šabloni vrednosti, nazivi polja i nadimci za ugrađene PDF šablone), `DocxFormTemplates` (položaj polja u Word/Excel obrascima), `DocxFormFiller` (upis u Word obrasce) i `DocxFormReader` (obrnuto — čitanje vrednosti nazad iz već popunjenog Word obrasca, "Zorka 1.1") |
+| `ui` | `AppWindow` (ceo JavaFX prozor), `Launcher`, `TemplateEditorWindow` (Uređivač šablona, "Zorka 1.5") |
+| `agent` | `AIModel` (klasifikator namere, entiteti, filtriranje, agregati, popunjavanje polja), `AIInfoExtractor` (rešavanje polja obrazaca, šabloni vrednosti, format novca, red(ovi) iz baze + ukucane vrednosti), `PromptRouter` (šta prompt znači uz učitan šablon), `FieldOverrides` (vrednosti polja ukucane u prompt), `TableJoiner` (spajanje tabela više dokumenata po identitetu osobe), `HeaderResolver` (delimično/sinonimsko poklapanje naziva kolone), `ModelArchive` (arhiva verzija modela — "Zorka 1.0"...), `IntentCorpus` (ugrađeni korpus za trening namere), `EntityCorpus` (ugrađeni korpus za trening entiteta, "Zorka 1.4"), `IntentClassifier`, `EntityExtractor`, `Tokenizer` |
+| `form` | `Filler` (popunjavanje `.docx`/`.pdf`/budžet `.xlsx`, izvoz Excela, izlazni folderi), `PdfTemplateFields` (mapa polja, šabloni vrednosti, nazivi polja i nadimci za ugrađene PDF šablone), `DocxFormTemplates` (položaj polja u Word/Excel obrascima), `DocxFormFiller` (upis u Word obrasce), `DocxFormReader` (obrnuto — čitanje vrednosti nazad iz već popunjenog Word obrasca, "Zorka 1.1"), `DocumentStructureScanner` (spisak blokova praznog dokumenta sa predlogom vrste polja, za Uređivač šablona), `TemplateArchive`/`CustomTemplateCodec`/`CustomTemplatePackage` (registar, (de)serijalizacija i `.papirco-template` pakovanje sopstvenih šablona), `RuntimeTemplateRegistry` (sopstveni šablon prepoznat u tekućoj sesiji) |
 | `parser`, `service` | Čitanje Excel/Word/PDF u `DocumentData` (tabele + tekst) |
 | `model` | `Document`, `DocumentData`, `TableData`, `TextData`, `FormTemplate` (polja, šabloni vrednosti, nazivi polja) |
 | `utils` | `grammarUtils` (ćirilica↔latinica, dijakritici, padeži), `NameNormalizer` (ime/prezime u nominativ), `docUtils` |
@@ -466,6 +529,16 @@ učitavanje fajlova, klik na šablon, unos prompta, potvrda dijaloga). Test-harn
   i kroz pravi `AppWindow`: prebacivanje na "Zorka 1.1" preko menija modela, pa prevlačenje 2 popunjena primerka
   istog obrasca na karticu "Popuni formular" — tačan spojen `.xlsx` sa 2 reda; van "Zorka 1.1" isti fajlovi
   ispravno padaju nazad na staro ponašanje (učitava se samo prvi kao prazan šablon).
+- **MERGE_DOCUMENTS/AGGREGATE_QUERY i ekstrakcija entiteta sa "prev=" ("Zorka 1.4")**: klasifikator tačno uči obe
+  nove namere (6/6 na ručno biranim primerima), dijalog za ispravku nudi tačno preostale 3 namere i stvarno trenira
+  izabranu, a agregatni upit bez eksplicitnog odredišta i dalje tačno računa (ne dodaje red u bazu). Prepoznavanje
+  mesta malim slovom posle "iz" potvrđeno na stvarnom prijavljenom slučaju ("izdvoj sve iz beograda u eksel").
+- **Uređivač šablona ("Zorka 1.5")**: provereno test-harness-ima (ne samo ručno) za svih 5 celina — čuvanje/učitavanje
+  sa diska (11/11, uključujući ćirilicu i prazna polja), prepoznavanje vrste polja na sintetičkom dokumentu sa
+  svim vrstama blokova (11/11), ceo tok Uređivača za Word (9/9) i PDF (4/4) šablon, i pun krug kroz pravi `AppWindow`
+  — sablon napravljen u Uređivaču, sačuvan, učitan klikom na svoj red u panelu, popunjen pravim čet-promptom, i
+  IZLAZNI `.docx` fajl na Desktopu proveren da ima tačnu vrednost u tačnoj ćeliji tabele i tačnom paragrafu (7/7);
+  izvoz/uvoz na proizvoljnu putanju (van `custom-templates/`), kao fajl "poslat od nekog drugog" (5/5).
 
 ## Poznata ograničenja
 
@@ -499,3 +572,11 @@ učitavanje fajlova, klik na šablon, unos prompta, potvrda dijaloga). Test-harn
   tačan tekst koji ju je markirao (npr. "X" iz baze) — inherentno ograničenje, kućica ne pamti šta ju je zaokružilo.
   Spajanje više popunjenih primeraka u Excel ("Zorka 1.1") zahteva da svi budu **isti** obrazac — mešoviti izbor
   fajlova se preskače po jedan (uz poruku), ne pokušava da se pomeša u jednu tabelu.
+- **Ekstrakcija entiteta posle "iz"/"od"/"kod"** ("Zorka 1.4") ponekad pogrešno prepozna običnu imenicu koja NIJE
+  mesto kao entitet (npr. "vratio se iz prodavnice") — poznat, prihvaćen kompromis čistog Naive Bayes-a nad
+  nezavisnim obeležjima bez prave liste mesta; u praksi jeftino jer se entitet dalje ionako proverava protiv
+  učitanih podataka.
+- **Uređivač šablona** ("Zorka 1.5") nema pravi (piksel-tačan) prikaz dokumenta, samo strukturni spisak blokova
+  (`DocumentStructureScanner`) — POI ne daje renderer stranice. Prepoznavanje PRIVUČENOG/izabranog fajla kao već
+  postojećeg sopstvenog šablona je po NAZIVU fajla, isto ograničenje kao kod ugrađenih šablona (klik na sam red
+  šablona u panelu tom problemu ne podleže, jer ne zavisi od naziva fajla).
