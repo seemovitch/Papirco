@@ -20,7 +20,7 @@ korpus, bez aliasa i naučenih reči) i ne menjaju se tokom rada: sve što aktiv
 `/nauci`, sopstveno učenje) čuva se u njenoj lokalnoj kopiji `models/local/<isti naziv>.bin` (nije u git-u), koja se
 pri sledećem pokretanju učitava umesto fabričke. GUI ima **meni modela** (padajuća lista levo dole, pored dugmeta za slanje) koji prikazuje sve
 verzije iz arhive; biranje druge stavke menja aktivan model za ostatak sesije. Pri pokretanju je aktivna
-**najnovija** verzija iz arhive (trenutno "Zorka 1.6"), a CLI (`Main`) koristi istu kao GUI. Ako je projekat pokrenut sa starijim `ai-model.bin`
+**najnovija** verzija iz arhive (trenutno "Zorka 1.7"), a CLI (`Main`) koristi istu kao GUI. Ako je projekat pokrenut sa starijim `ai-model.bin`
 (iz vremena pre arhive), on se pri prvom pokretanju automatski premesti u `models/zorka-1.0.bin` — naučeno stanje
 se ne gubi.
 
@@ -103,9 +103,13 @@ entiteta (naučeno stanje iz 1.3 se ne gubi):
 **"Zorka 1.5"** (`models/zorka-1.5.bin`) — kopija stanja "Zorka 1.4" (bez novog treninga; ovo
 je kapija za novu UI mogućnost, ne izmena modela) koja otključava **Uređivač šablona** — vidi odeljak 9.
 
-**"Zorka 1.6"** (`models/zorka-1.6.bin`, **podrazumevana**) — kopija stanja "Zorka 1.5" (bez novog treninga) koja
+**"Zorka 1.6"** (`models/zorka-1.6.bin`) — kopija stanja "Zorka 1.5" (bez novog treninga) koja
 otključava **kontrolisano učenje**: prikaz tumačenja upita ("Shvatio sam: ..."), regresioni test pre svake nove
 lekcije i komande `/provera`, `/nauceno`, `/zaboravi` — vidi odeljak 7a.
+
+**"Zorka 1.7"** (`models/zorka-1.7.bin`, **podrazumevana**) — prvi **zaista novi model** (ne samo kapija): isti korpus,
+ali bogatija obeležja (parovi reči, koreni reči, završeci reči), pa ima izmereno bolju tačnost; pita za povratnu
+informaciju samo kad je nesiguran i čuva samostalno naučene reči u karantinu — vidi odeljak 7b.
 
 ## Funkcionalnosti
 
@@ -447,6 +451,37 @@ Sve posebne komande (ne obični prompt) počinju sa `/`, isto kao slash-komande 
 - Mera tačnosti je namera kakvu korisnik vidi (`AIModel.predictIntent`: klasifikator + pravilo agregatne reči). Model
   treniran samo korpusom: **44/50 (88%)** na zlatnom skupu — JUnit test ne dozvoljava pad ispod toga.
 
+### 7b. Kontekst reči, pitanje samo kad je nesiguran, karantin ("Zorka 1.7")
+- **Obeležja** (`AIModel.featureSet`, čuva se uz model — stariji modeli rade kao i pre): za nameru, pored pojedinačnih
+  reči, i **parovi susednih reči** ("u_excel", "vise_od", "na_ime") i **koreni reči** (prvih 5 slova:
+  "napravi/napravim/napraviti"); za entitete i **završetak reči** (2 i 3 slova) — u srpskom završetak nosi padež
+  ("-u" mesto u lokativu, "-ića" prezime u genitivu), pa se prepoznaje i mesto/ime koje model nikad nije video, i
+  malim slovom ("ko radi u zrenjaninu").
+- **Izmereno** (svako obeležje posebno, isti korpus; namera na zlatnom skupu, entiteti na zlatnom skupu entiteta
+  `resources/training/golden-entity.tsv`, 40 rečenica sa drugim imenima i mestima nego u korpusu):
+
+  | Obeležja | Namera (zlatni skup) | Entiteti F1 |
+  |---|---|---|
+  | samo reči (Zorka 1.0–1.6) | 44/50 | 95,2% |
+  | + parovi reči + koreni | **47/50** | 95,2% |
+  | + završeci reči | 44/50 | **99,1%** |
+  | + sledeća reč | 44/50 | 96,3% (lošije — nije uključeno) |
+  | + oblik reči (cifre, dužina) | 44/50 | 96,2% (uz završetke ne dodaje ništa — nije uključeno) |
+  | **Zorka 1.7** (parovi + koreni + završeci) | **47/50** | **99,1%** |
+
+  Petostruka unakrsna provera nad korpusom za nameru: 91,9% → 92,4% (korpus je generisan iz šablona, pa je ovo
+  manje osetljiva mera od zlatnog skupa). Korpus entiteta je proširen (v2, 82 rečenice) jer sa 30 rečenica bogatija
+  obeležja nisu imala iz čega da uče; to je podiglo i starije modele (F1 90,6% → 95,2%). Zlatni skupovi su mali (50
+  upita, 55 entiteta), pa su razlike od 1–2 primera orijentacione.
+- **Pitanje samo kad je nesiguran** (`Learner.needsConfirmation`): "Da li je ovo bilo uspešno odrađeno?" se prikazuje
+  kad je verovatnoća najverovatnije namere ispod 0,99, kad je prikazanu nameru odredilo pravilo suprotno klasifikatoru,
+  ili kad upit nema nijednu poznatu reč. Inače se prikazuje samo dugme **"Nije dobro?"** (isti tok ispravke). Prag je
+  izmeren: model pita posle ~9% odgovora na korpusu i ~26% na novim formulacijama, a to obuhvata ~62% odnosno ~80%
+  grešaka (Naive Bayes je preterano samouveren, pa je prag visok).
+- **Karantin** (`AIModel.observeEntity`): reč koju asistent sam pokupi iz popunjenog polja ("Zorka 1.3") postaje
+  trajni entitet tek posle 3 viđenja, ili odmah ako postoji u učitanim podacima; `/nauci` i dalje uči odmah. `/nauceno`
+  prikazuje i reči na čekanju.
+
 ### 8. GUI (JavaFX)
 - **Gornja traka** (fiksna dok se čet skroluje): logo, **Izvezi razgovor** (čet u `.txt`) i **Podešavanja**
   (modal).
@@ -524,7 +559,7 @@ kućice, tekst koji se dodaje ispod naslova) — do sada jedini način da se tak
 | Paket | Sadržaj |
 |---|---|
 | `ui` | `AppWindow` (ceo JavaFX prozor), `Launcher`, `TemplateEditorWindow` (Uređivač šablona, "Zorka 1.5") |
-| `agent` | `AIModel` (klasifikator namere, entiteti, filtriranje, agregati, popunjavanje polja), `AIInfoExtractor` (rešavanje polja obrazaca, šabloni vrednosti, format novca, red(ovi) iz baze + ukucane vrednosti), `PromptRouter` (šta prompt znači uz učitan šablon), `FieldOverrides` (vrednosti polja ukucane u prompt), `TableJoiner` (spajanje tabela više dokumenata po identitetu osobe), `HeaderResolver` (delimično/sinonimsko poklapanje naziva kolone), `ModelArchive` (arhiva verzija modela — "Zorka 1.0"...), `ParsedQuery` (strukturirano tumačenje upita), `LearningLog` (dnevnik učenja), `Learner` (ponovno pravljenje modela iz dnevnika, zlatni skup, regresioni test), `IntentCorpus` (ugrađeni korpus za trening namere), `EntityCorpus` (ugrađeni korpus za trening entiteta, "Zorka 1.4"), `IntentClassifier`, `EntityExtractor`, `Tokenizer` |
+| `agent` | `AIModel` (klasifikator namere, entiteti, filtriranje, agregati, popunjavanje polja), `AIInfoExtractor` (rešavanje polja obrazaca, šabloni vrednosti, format novca, red(ovi) iz baze + ukucane vrednosti), `PromptRouter` (šta prompt znači uz učitan šablon), `FieldOverrides` (vrednosti polja ukucane u prompt), `TableJoiner` (spajanje tabela više dokumenata po identitetu osobe), `HeaderResolver` (delimično/sinonimsko poklapanje naziva kolone), `ModelArchive` (arhiva verzija modela — "Zorka 1.0"...), `ParsedQuery` (strukturirano tumačenje upita), `LearningLog` (dnevnik učenja), `Learner` (ponovno pravljenje modela iz dnevnika, zlatni skupovi namere i entiteta, regresioni test, prag za pitanje "Da li je uspešno?"), `IntentCorpus` (ugrađeni korpus za trening namere), `EntityCorpus` (ugrađeni korpus za trening entiteta, "Zorka 1.4"), `IntentClassifier`, `EntityExtractor`, `Tokenizer` |
 | `form` | `Filler` (popunjavanje `.docx`/`.pdf`/budžet `.xlsx`, izvoz Excela, izlazni folderi), `PdfTemplateFields` (mapa polja, šabloni vrednosti, nazivi polja i nadimci za ugrađene PDF šablone), `DocxFormTemplates` (položaj polja u Word/Excel obrascima), `DocxFormFiller` (upis u Word obrasce), `DocxFormReader` (obrnuto — čitanje vrednosti nazad iz već popunjenog Word obrasca, "Zorka 1.1"), `DocumentStructureScanner` (spisak blokova praznog dokumenta sa predlogom vrste polja, za Uređivač šablona), `TemplateArchive`/`CustomTemplateCodec`/`CustomTemplatePackage` (registar, (de)serijalizacija i `.papirco-template` pakovanje sopstvenih šablona), `RuntimeTemplateRegistry` (sopstveni šablon prepoznat u tekućoj sesiji) |
 | `parser`, `service` | Čitanje Excel/Word/PDF u `DocumentData` (tabele + tekst) |
 | `model` | `Document`, `DocumentData`, `TableData`, `TextData`, `FormTemplate` (polja, šabloni vrednosti, nazivi polja) |
@@ -538,7 +573,8 @@ učitavanje fajlova, klik na šablon, unos prompta, potvrda dijaloga). Taj test-
 repozitorijumu su JUnit testovi (`src/test/java`, pokretanje `mvn test`) za čitanje brojeva, opsege i agregate (i na
 srpskom/nemačkom jeziku sistema), prepoznavanje spajanja i glagola popunjavanja, prompt koji asistent ne ume da
 izvrši, Excel obrazac budžeta i bezbedan uvoz šablona, tumačenje upita (`ParsedQuery`), dnevnik učenja
-(uvoz starog `feedback.tsv`, zaboravljanje), regresioni test i prag tačnosti na zlatnom skupu (27 testova).
+(uvoz starog `feedback.tsv`, zaboravljanje), regresioni test i prag tačnosti na zlatnom skupu, obeležja Zorke 1.7 i
+karantin (33 testa).
 
 - **Nalog za uplatu** (`trening_uplatnica.xlsx`, 100 redova): 9 načina pisanja prompta × 100 redova (nominativ,
   padež, bez dijakritika, `Nalog_Za_Uplatu`, prezime pa ime, VELIKA SLOVA…) — namera, prepoznavanje šablona,

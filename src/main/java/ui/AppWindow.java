@@ -248,7 +248,8 @@ public class AppWindow extends Application {
                 + "  • (Zorka 1.3) Isto i za obrasce koje ne poznajem, i sama učim nova imena/mesta iz onoga što upišeš\n"
                 + "  • (Zorka 1.4) Bolje razumem zahteve za spajanje dokumenata i agregatna pitanja (\"Prosek plata iz Beograda\", \"Koja je najveća uplata?\"), i prepoznajem mesto i kad je napisano malim slovom (\"sve iz beograda\")\n"
                 + "  • (Zorka 1.5) Uređivač šablona: \"+ Novi šablon (uredi)\" u panelu Česti šabloni - napravi svoj šablon klikom, bez programiranja, i izvezi/uvezi ga kao .papirco-template fajl\n"
-                + "  • (Zorka 1.6) Kažem kako sam razumeo pitanje (\"Shvatio sam: prosek kolone „Plata“ · uslovi: Grad = Beograd\"), a novu lekciju iz tvog odgovora učim samo ako ne pokvari ono što sam već tačno naučio (/provera, /nauceno, /zaboravi)\n\n"
+                + "  • (Zorka 1.6) Kažem kako sam razumeo pitanje (\"Shvatio sam: prosek kolone „Plata“ · uslovi: Grad = Beograd\"), a novu lekciju iz tvog odgovora učim samo ako ne pokvari ono što sam već tačno naučio (/provera, /nauceno, /zaboravi)\n"
+                + "  • (Zorka 1.7) Gledam i parove reči, korene i završetke reči (padeže), pa bolje razumem nove formulacije i prepoznajem imena i mesta koja nikad nisam video; \"Da li je ovo bilo uspešno?\" pitam samo kad nisam siguran, a nove reči iz popunjenih polja pamtim tek kad ih vidim 3 puta\n\n"
                 + "Kako se koristi: prevuci fajl na karticu (ili klikni na nju), pa piši prompt ispod.\n"
                 + "Komande: kucaj / da vidiš listu (/nauci, /ocisti, /provera, /nauceno, /zaboravi).");
     }
@@ -1944,11 +1945,13 @@ public class AppWindow extends Application {
     private void askFeedback(String input, Intent intent) {
         // tumacenje se uzima ODMAH (na niti koja je obradila prompt), pre nego sto sledeci prompt postavi svoje
         String interpretation = describeForLog(intent);
+        // Zorka 1.7: pita samo kad je model nesiguran (vidi Learner.needsConfirmation); inace nudi samo "Nije dobro?"
+        boolean ask = !modelAtLeast(1, 7) || Learner.needsConfirmation(model, input, intent);
         if (!Platform.isFxApplicationThread()) {
-            Platform.runLater(() -> askFeedback(input, intent, interpretation));
+            Platform.runLater(() -> askFeedback(input, intent, interpretation, ask));
             return;
         }
-        askFeedback(input, intent, interpretation);
+        askFeedback(input, intent, interpretation, ask);
     }
 
     private String describeForLog(Intent intent) {
@@ -1956,7 +1959,16 @@ public class AppWindow extends Application {
         return parsed == null ? intent.name() : parsed.withAction(intent, parsed.destination()).toLogString();
     }
 
-    private void askFeedback(String input, Intent intent, String interpretation) {
+    private void askFeedback(String input, Intent intent, String interpretation, boolean ask) {
+        if (!ask) {
+            // siguran odgovor: nema pitanja ni "Da" (model to vec zna), ali greska i dalje moze da se ispravi
+            Button wrong = feedbackButton("Nije dobro?");
+            VBox box = new VBox(10, wrong);
+            box.setFillWidth(false);
+            wrong.setOnAction(e -> askWhyFailed(box, input, intent, interpretation));
+            addAssistantCard(box);
+            return;
+        }
         Label question = assistantText("Da li je ovo bilo uspešno odrađeno?");
         Button yes = feedbackButton("Da");
         Button no = feedbackButton("Ne");
@@ -2657,7 +2669,12 @@ public class AppWindow extends Application {
         sb.append("  • zlatni skup (upiti koje nisam video u treningu): ").append(golden.correct()).append("/")
                 .append(golden.total()).append(" (").append(golden.percent()).append(")\n");
         sb.append("  • tvoje lekcije iz dnevnika: ").append(learned.correct()).append("/").append(learned.total())
-                .append(" (").append(learned.percent()).append(")");
+                .append(" (").append(learned.percent()).append(")\n");
+        Learner.EntityReport entities = Learner.evaluateEntities(model, Learner.goldenEntitySet());
+        sb.append("  • prepoznavanje imena i mesta (zlatni skup): ").append(entities.summary());
+        if (model.getFeatureSet() != 0) {
+            sb.append("\n  • obeležja: parovi reči, koreni reči, završeci reči (Zorka 1.7)");
+        }
         List<Learner.Miss> misses = new ArrayList<>(golden.misses());
         misses.addAll(learned.misses());
         if (!misses.isEmpty()) {
@@ -2679,8 +2696,14 @@ public class AppWindow extends Application {
             log("Dnevnik učenja nije moguće pročitati (" + e.getMessage() + ")");
             return;
         }
+        // Zorka 1.7: reci koje je asistent sam pokupio, a jos nisu dovoljno puta vidjene da postanu entitet
+        StringBuilder pending = new StringBuilder();
+        model.getPendingEntities().forEach((word, seen) -> pending.append(pending.length() == 0 ? "" : ", ")
+                .append(word).append(" (").append(seen).append("/").append(AIModel.QUARANTINE_SIGHTINGS).append(")"));
+        String pendingLine = pending.length() == 0 ? "" : "\nNa čekanju (postaju imena/mesta posle "
+                + AIModel.QUARANTINE_SIGHTINGS + " viđenja): " + pending;
         if (active.isEmpty()) {
-            log("Još nisam ništa naučio iz tvojih odgovora (dnevnik: " + LEARNING_LOG.file().toAbsolutePath() + ").");
+            log("Još nisam ništa naučio iz tvojih odgovora (dnevnik: " + LEARNING_LOG.file().toAbsolutePath() + ")." + pendingLine);
             return;
         }
         StringBuilder sb = new StringBuilder("Naučene lekcije (" + active.size() + "), poslednje prve:");
@@ -2688,6 +2711,7 @@ public class AppWindow extends Application {
             LearningLog.Entry e = active.get(i);
             sb.append("\n  • \"").append(e.prompt()).append("\" → ").append(e.lessonIntent());
         }
+        sb.append(pendingLine);
         sb.append("\nCeo dnevnik: ").append(LEARNING_LOG.file().toAbsolutePath()).append("  ·  /zaboravi <deo upita> briše lekciju");
         log(sb.toString());
     }
@@ -2895,7 +2919,13 @@ public class AppWindow extends Application {
         for (String word : value.split("[\\s,]+")) {
             if (word.length() >= 3 && Character.isUpperCase(word.codePointAt(0))
                     && word.chars().anyMatch(Character::isLetter) && word.chars().noneMatch(Character::isDigit)) {
-                model.teachEntity(word);
+                // Zorka 1.7: karantin - rec postaje entitet tek posle QUARANTINE_SIGHTINGS vidjenja, osim ako vec postoji
+                // u ucitanim podacima (tada je potvrdjeno da je stvarna vrednost, ne slucajna rec iz polja)
+                if (modelAtLeast(1, 7) && !(currentDocument != null && model.anyCellContainsPhrase(currentDocument, word))) {
+                    model.observeEntity(word);
+                } else {
+                    model.teachEntity(word);
+                }
                 any = true;
             }
         }

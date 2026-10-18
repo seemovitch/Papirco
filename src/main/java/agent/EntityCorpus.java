@@ -21,7 +21,7 @@ import java.util.List;
 
 public final class EntityCorpus {
 
-    public static final int VERSION = 1;
+    public static final int VERSION = 2;
 
     private EntityCorpus() {
     }
@@ -63,7 +63,61 @@ public final class EntityCorpus {
                 new EntityTrainingExample("vratio se iz odmora", List.of()),
                 new EntityTrainingExample("ostavio sam kisobran u kancelariji", List.of()),
                 new EntityTrainingExample("izasao je iz zgrade", List.of()),
-                new EntityTrainingExample("spava u krevetu", List.of())
+                new EntityTrainingExample("spava u krevetu", List.of()),
+
+                // v2 (Zorka 1.7): vise primera da bi bogatija obelezja (sledeca rec, zavrsetak reci) imala iz cega da uce.
+                // Osobe u padezima (ime + prezime), mesta malim i velikim slovom, cirilica - druga imena i mesta nego u
+                // zlatnom skupu (golden-entity.tsv), da provera ostane posten test
+                new EntityTrainingExample("Napravi uplatnicu za Teodoru Simić", List.of("Teodoru", "Simić")),
+                new EntityTrainingExample("popuni zahtev za Vuka Lazića iz Pirota", List.of("Vuka", "Lazića", "Pirota")),
+                new EntityTrainingExample("koji je broj telefona Sare Popović", List.of("Sare", "Popović")),
+                new EntityTrainingExample("plata Nemanje Tomića", List.of("Nemanje", "Tomića")),
+                new EntityTrainingExample("pronađi Jovana Babića", List.of("Jovana", "Babića")),
+                new EntityTrainingExample("Aleksandar Mitić je iz Bora", List.of("Aleksandar", "Mitić", "Bora")),
+                new EntityTrainingExample("sve informacije o Katarini Vasić", List.of("Katarini", "Vasić")),
+                new EntityTrainingExample("izdaj priznanicu za Uroša Pešića", List.of("Uroša", "Pešića")),
+                new EntityTrainingExample("dodaj Milenu Ćirić iz Loznice", List.of("Milenu", "Ćirić", "Loznice")),
+                new EntityTrainingExample("adresa Gorana Bogdanovića", List.of("Gorana", "Bogdanovića")),
+                new EntityTrainingExample("Tamara Živković radi u Kikindi", List.of("Tamara", "Živković", "Kikindi")),
+                new EntityTrainingExample("prikaži podatke o Vladimiru Stankoviću", List.of("Vladimiru", "Stankoviću")),
+                new EntityTrainingExample("ko radi u loznici", List.of("loznici")),
+                new EntityTrainingExample("sve iz zaječara u excel", List.of("zaječara")),
+                new EntityTrainingExample("zaposleni iz Kikinde", List.of("Kikinde")),
+                new EntityTrainingExample("učenici iz Vršca", List.of("Vršca")),
+                new EntityTrainingExample("prosek plata u Rumi", List.of("Rumi")),
+                new EntityTrainingExample("ko živi u Inđiji ili Paraćinu", List.of("Inđiji", "Paraćinu")),
+                new EntityTrainingExample("škole iz prokuplja", List.of("prokuplja")),
+                new EntityTrainingExample("izvezi sve iz negotina u word", List.of("negotina")),
+                new EntityTrainingExample("koliko zaposlenih ima u Ćupriji", List.of("Ćupriji")),
+                new EntityTrainingExample("najveća plata u Aranđelovcu", List.of("Aranđelovcu")),
+                new EntityTrainingExample("Направи уплатницу за Теодору Симић", List.of("Теодору", "Симић")),
+                new EntityTrainingExample("ко ради у Пироту", List.of("Пироту")),
+                new EntityTrainingExample("подаци о Вуку Лазићу из Бора", List.of("Вуку", "Лазићу", "Бора")),
+
+                // reci iz domena (plata, tabela, iznos, zaposlen, obrasci...) koje NISU entiteti, i kad stoje iza "iz"/"u"
+                // ili velikim slovom na pocetku
+                new EntityTrainingExample("koja je prosečna plata", List.of()),
+                new EntityTrainingExample("prikaži sve iz dokumenta", List.of()),
+                new EntityTrainingExample("izvezi rezultat u excel", List.of()),
+                new EntityTrainingExample("Napravi uplatnicu za sve", List.of()),
+                new EntityTrainingExample("popuni formular sa podacima", List.of()),
+                new EntityTrainingExample("ko nije zaposlen u firmi", List.of()),
+                new EntityTrainingExample("koliko ima redova u tabeli", List.of()),
+                new EntityTrainingExample("ko ima najveći iznos", List.of()),
+                new EntityTrainingExample("uplatnica sa iznosom 3000", List.of()),
+                new EntityTrainingExample("spoji dokumente u word", List.of()),
+                new EntityTrainingExample("pošalji mi izveštaj o platama", List.of()),
+                new EntityTrainingExample("broj telefona i adresa", List.of()),
+                new EntityTrainingExample("svi koji su zaposleni", List.of()),
+                new EntityTrainingExample("Prikaži kolone iz ove tabele", List.of()),
+                new EntityTrainingExample("napravi priznanicu za svakog iz spiska", List.of()),
+                new EntityTrainingExample("Popuni zahtev za informacije", List.of()),
+                new EntityTrainingExample("zaposleni sa platom većom od 1000", List.of()),
+                new EntityTrainingExample("koji je email direktora", List.of()),
+                new EntityTrainingExample("Izvuci podatke iz fajla", List.of()),
+                new EntityTrainingExample("upiši moje ime u obrazac", List.of()),
+                new EntityTrainingExample("došao je iz banke", List.of()),
+                new EntityTrainingExample("dokument je u folderu", List.of())
         );
     }
 }

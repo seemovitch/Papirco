@@ -132,8 +132,37 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
         wordCountsByIntent.clear();
         totalWordsByIntent.clear();
         exampleCountByIntent.clear();
+        intentVocabulary = null;
         train(examples);
         intentCorpusVersion = corpusVersion;
+    }
+
+    // ---- Obelezja (Zorka 1.7) ----------------------------------------------------------------------------------------
+    // Koja obelezja model koristi - cuva se uz model, pa stariji modeli (0 = samo pojedinacne reci i obelezja entiteta iz
+    // Zorke 1.4) rade kao i pre, a novi model se trenira i koristi sa bogatijim skupom. Obelezja se mogu birati
+    // pojedinacno (bitovi) da bi se izmerio doprinos svakog (vidi FeatureExperiment u testovima / README).
+    public static final int INTENT_BIGRAMS = 1;     // parovi susednih reci: "vise_od", "na_ime", "u_excel"
+    public static final int INTENT_STEMS = 2;       // koren reci (prvih 5 slova): "napravi/napravim/napraviti" -> "^napra"
+    public static final int ENTITY_NEXT = 4;        // sledeca rec - izmereno, ne pomaze (README 7b), nije u Zorki 1.7
+    public static final int ENTITY_SUFFIX = 8;      // zavrsetak reci (2 i 3 slova) - padez: "Beogradu", "Petrovića"
+    public static final int ENTITY_SHAPE = 16;      // oblik reci: cifre, duzina - izmereno, uz zavrsetke reci ne dodaje nista, nije u Zorki 1.7
+    public static final int FEATURES_ZORKA_1_7 = INTENT_BIGRAMS | INTENT_STEMS | ENTITY_SUFFIX;
+
+    private int featureSet = 0;
+
+    public int getFeatureSet() {
+        return featureSet;
+    }
+
+    // Menja skup obelezja - model posle toga MORA ponovo da se istrenira (retrainIntent/retrainEntities), jer stari
+    // brojaci odgovaraju starim obelezjima
+    public void setFeatureSet(int features) {
+        featureSet = features;
+        intentVocabulary = null;
+    }
+
+    private boolean has(int feature) {
+        return (featureSet & feature) != 0;
     }
 
     // Tokeni za klasifikaciju namere: cirilica->latinica, bez dijakritika, mala slova - "Napravi uplatnicu",
@@ -142,10 +171,49 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
         return tokenizer.tokenize(grammarUtils.normalizeForMatch(text == null ? "" : text.replace('_', ' ')).toLowerCase(Locale.ROOT));
     }
 
+    // Obelezja za nameru: reci, pa (zavisno od featureSet) parovi susednih reci i koreni reci. Par reci nosi kontekst
+    // koji pojedinacna rec nema ("u excel" je odrediste izvoza, "excel" sam moze biti i ime kolone ili fajla).
+    private List<String> intentFeatures(String text) {
+        List<String> tokens = intentTokens(text);
+        if (featureSet == 0) {
+            return tokens;
+        }
+        List<String> features = new ArrayList<>(tokens);
+        if (has(INTENT_BIGRAMS)) {
+            for (int i = 0; i + 1 < tokens.size(); i++) {
+                features.add(tokens.get(i) + "_" + tokens.get(i + 1));
+            }
+        }
+        if (has(INTENT_STEMS)) {
+            for (String t : tokens) {
+                if (t.length() >= 6 && t.chars().allMatch(Character::isLetter)) {
+                    features.add("^" + t.substring(0, 5));
+                }
+            }
+        }
+        return features;
+    }
+
+    // Skup svih obelezja koje je klasifikator namere video (kesira se; brise se pri svakom treningu)
+    private transient Set<String> intentVocabulary;
+
+    private Set<String> intentVocabulary() {
+        Set<String> vocabulary = intentVocabulary;
+        if (vocabulary == null) {
+            vocabulary = new HashSet<>();
+            for (Map<String, Integer> counts : wordCountsByIntent.values()) {
+                vocabulary.addAll(counts.keySet());
+            }
+            intentVocabulary = vocabulary;
+        }
+        return vocabulary;
+    }
+
     public void train(List<TrainingExample> examples) {
+        intentVocabulary = null;
         for (TrainingExample example : examples) {
             Map<String, Integer> counts = wordCountsByIntent.computeIfAbsent(example.intent(), i -> new HashMap<>());
-            for (String token : intentTokens(example.text())) {
+            for (String token : intentFeatures(example.text())) {
                 counts.merge(token, 1, Integer::sum);
                 totalWordsByIntent.merge(example.intent(), 1, Integer::sum);
             }
@@ -169,7 +237,7 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
                 boolean isEntity = entityTokensLower.contains(token.toLowerCase(Locale.ROOT));
                 String prevToken = i > 0 ? tokens.get(i - 1) : null;
 
-                for (String feature : tokenFeatures(token, i == 0, prevToken)) {
+                for (String feature : tokenFeatures(token, i == 0, prevToken, i + 1 < tokens.size() ? tokens.get(i + 1) : null)) {
                     Map<String, Integer> counts = entityFeatureCounts.computeIfAbsent(isEntity, k -> new HashMap<>());
                     counts.merge(feature, 1, Integer::sum);
                     entityFeatureTotals.merge(isEntity, 1, Integer::sum);
@@ -201,6 +269,35 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
         }
     }
 
+    // Karantin za SAMOSTALNO naucene reci (Zorka 1.7): rec koju je asistent sam pokupio iz popunjenog polja (vidi
+    // AppWindow.teachNameLikeWords) postaje trajni entitet tek kad se vidi QUARANTINE_SIGHTINGS puta - jednom upisana
+    // "Škola" ili "Ulica" tako ne postaje zauvek "ime". /nauci (teachEntity) i dalje uci odmah.
+    public static final int QUARANTINE_SIGHTINGS = 3;
+
+    private Map<String, Integer> pendingEntities = new HashMap<>();
+
+    // Belezi jos jedno vidjenje reci; vraca true kad je upravo prebacena iz karantina u naucene entitete
+    public boolean observeEntity(String word) {
+        ensureAliasesInitialized();
+        String key = word.toLowerCase(Locale.ROOT);
+        if (taughtEntities.contains(key)) {
+            return false;
+        }
+        int seen = pendingEntities.merge(key, 1, Integer::sum);
+        if (seen >= QUARANTINE_SIGHTINGS) {
+            pendingEntities.remove(key);
+            teachEntity(word);
+            return true;
+        }
+        return false;
+    }
+
+    // Reci u karantinu i koliko puta su vidjene
+    public Map<String, Integer> getPendingEntities() {
+        ensureAliasesInitialized();
+        return Collections.unmodifiableMap(pendingEntities);
+    }
+
     // Rucno dodaje alias/sinonim: svaki naredni upit koji sadrzi 'alias' ce se ponasati kao da sadrzi i
     // 'canonicalValue' (npr. nadimak -> pravo ime, ili sinonim koji gramaticka pravila ne pokrivaju)
     public void addAlias(String alias, String canonicalValue) {
@@ -220,20 +317,42 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
         if (taughtEntities == null) {
             taughtEntities = new HashSet<>();
         }
+        if (pendingEntities == null) {
+            pendingEntities = new HashMap<>();
+        }
     }
 
     // "prev" (prethodna rec) hvata da reci odmah iza predloga koji obicno uvode mesto/osobu ("iz", "u", "od"...)
     // cesce jesu entitet, bez obzira na veliko slovo - time se prepoznaje i mesto napisano malim slovom
     // ("izdvoj sve iz beograda"), dok je ranije "cap" bio skoro jedini signal pa je takva rec bila progledana
-    private List<String> tokenFeatures(String token, boolean isFirstWord, String prevToken) {
+    // Zorka 1.7 (featureSet): i SLEDECA rec (ime stoji ispred prezimena, mesto ispred "u excel"...) i ZAVRSETAK reci -
+    // u srpskom zavrsetak nosi padez ("-u" mesto u lokativu, "-ića"/"-ovića" prezime u genitivu), pa model prepoznaje
+    // i rec koju nikad nije video, samo po tome kako se zavrsava
+    private List<String> tokenFeatures(String token, boolean isFirstWord, String prevToken, String nextToken) {
         boolean capitalized = !token.isEmpty() && Character.isUpperCase(token.charAt(0));
         String prev = prevToken == null ? "<START>" : prevToken.toLowerCase(Locale.ROOT);
-        return List.of(
-                "word=" + token.toLowerCase(Locale.ROOT),
+        String lower = token.toLowerCase(Locale.ROOT);
+        List<String> features = new ArrayList<>(List.of(
+                "word=" + lower,
                 "cap=" + capitalized,
                 "first=" + isFirstWord,
                 "prev=" + prev
-        );
+        ));
+        if (has(ENTITY_NEXT)) {
+            features.add("next=" + (nextToken == null ? "<END>" : grammarUtils.normalizeForMatch(nextToken).toLowerCase(Locale.ROOT)));
+        }
+        if (has(ENTITY_SUFFIX)) {
+            String folded = grammarUtils.normalizeForMatch(lower);
+            if (folded.length() >= 4) {
+                features.add("suf2=" + folded.substring(folded.length() - 2));
+                features.add("suf3=" + folded.substring(folded.length() - 3));
+            }
+        }
+        if (has(ENTITY_SHAPE)) {
+            features.add("digit=" + token.chars().anyMatch(Character::isDigit));
+            features.add("len=" + Math.min(token.length(), 8) / 3);
+        }
+        return features;
     }
 
     private void ensureEntityStateInitialized() {
@@ -287,24 +406,43 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
 
     @Override
     public Intent classify(String userRequest) {
+        return scoreIntents(userRequest).best();
+    }
+
+    // Verovatnoca svake namere (normalizovani Naive Bayes skorovi), od najverovatnije; known = koliko reci/obelezja upita
+    // je model uopste video - upit bez ijedne poznate reci nema na cemu da zasnuje odluku
+    public record IntentScores(List<Intent> ranked, List<Double> probabilities, int known) {
+        public Intent best() {
+            return ranked.get(0);
+        }
+
+        public double confidence() {
+            return probabilities.get(0);
+        }
+
+        // Razlika verovatnoca prve i druge namere - mala razlika znaci da model "okleva" izmedju dve
+        public double margin() {
+            return probabilities.size() < 2 ? 1.0 : probabilities.get(0) - probabilities.get(1);
+        }
+    }
+
+    public IntentScores scoreIntents(String userRequest) {
         if (!trained) {
             throw new IllegalStateException("Model nije treniran - pozovi train() pre klasifikacije.");
         }
 
-        List<String> tokens = intentTokens(userRequest);
         int totalExamples = exampleCountByIntent.values().stream().mapToInt(Integer::intValue).sum();
-        Set<String> vocabulary = new HashSet<>();
-        for (Map<String, Integer> counts : wordCountsByIntent.values()) {
-            vocabulary.addAll(counts.keySet());
-        }
+        Set<String> vocabulary = intentVocabulary();
         int vocabSize = vocabulary.size();
         // Reci koje model nikad nije video (imena, nazivi ustanova...) se ne racunaju - inace bi klasu sa MANJE reci u
         // treningu (cija je verovatnoca nepoznate reci veca) favorizovale bez ikakvog razloga
-        tokens = tokens.stream().filter(vocabulary::contains).toList();
+        List<String> tokens = intentFeatures(userRequest).stream().filter(vocabulary::contains).toList();
 
-        Intent best = null;
-        double bestScore = Double.NEGATIVE_INFINITY;
-        for (Intent intent : Intent.values()) {
+        Intent[] intents = Intent.values();
+        double[] scores = new double[intents.length];
+        double max = Double.NEGATIVE_INFINITY;
+        for (int k = 0; k < intents.length; k++) {
+            Intent intent = intents[k];
             double score = Math.log(exampleCountByIntent.getOrDefault(intent, 0) / (double) totalExamples + 1e-9);
             Map<String, Integer> counts = wordCountsByIntent.getOrDefault(intent, Map.of());
             int totalWords = totalWordsByIntent.getOrDefault(intent, 0);
@@ -313,14 +451,29 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
                 int count = counts.getOrDefault(token, 0);
                 score += Math.log((count + 1.0) / (totalWords + vocabSize));
             }
-
-            if (score > bestScore) {
-                bestScore = score;
-                best = intent;
-            }
+            scores[k] = score;
+            max = Math.max(max, score);
         }
 
-        return best;
+        double sum = 0;
+        double[] probs = new double[intents.length];
+        for (int k = 0; k < intents.length; k++) {
+            probs[k] = Math.exp(scores[k] - max);
+            sum += probs[k];
+        }
+        Integer[] order = new Integer[intents.length];
+        for (int k = 0; k < order.length; k++) {
+            order[k] = k;
+        }
+        // stabilno sortiranje: kod istog skora pobedjuje namera koja je ranije u Intent.values() (isto kao do sada)
+        Arrays.sort(order, (a, b) -> Double.compare(scores[b], scores[a]));
+        List<Intent> ranked = new ArrayList<>();
+        List<Double> probabilities = new ArrayList<>();
+        for (int k : order) {
+            ranked.add(intents[k]);
+            probabilities.add(probs[k] / sum);
+        }
+        return new IntentScores(ranked, probabilities, tokens.size());
     }
 
     @Override
@@ -352,7 +505,7 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
             }
 
             String prevToken = i > 0 ? tokens.get(i - 1) : null;
-            List<String> features = tokenFeatures(token, i == 0, prevToken);
+            List<String> features = tokenFeatures(token, i == 0, prevToken, i + 1 < tokens.size() ? tokens.get(i + 1) : null);
 
             boolean bestLabel = false;
             double bestScore = Double.NEGATIVE_INFINITY;

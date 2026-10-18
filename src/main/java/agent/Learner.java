@@ -137,6 +137,102 @@ public final class Learner {
         return new ArrayList<>(byText.values());
     }
 
+    // ---- Pitanje "Da li je ovo bilo uspesno?" samo kad je model nesiguran (Zorka 1.7) ---------------------------------
+    // Prag je izmeren 5-strukom unakrsnom proverom nad korpusom i na zlatnom skupu (README, odeljak 7b): ispod 0.99
+    // model pita posle ~9% odgovora na korpusu i ~26% na novim formulacijama, a to obuhvata ~62% odnosno ~80% gresaka.
+    // Naive Bayes je preterano samouveren (verovatnoce su skoro uvek blizu 1), pa je prag visok.
+    public static final double CONFIDENCE_THRESHOLD = 0.99;
+
+    // Treba pitati kad: klasifikator nije dovoljno siguran, ili je prikazanu nameru odredilo pravilo suprotno klasifikatoru
+    // (pravilo i model se ne slazu), ili upit nema nijednu rec koju model zna
+    public static boolean needsConfirmation(AIModel model, String prompt, Intent shownIntent) {
+        AIModel.IntentScores scores = model.scoreIntents(prompt);
+        return scores.known() == 0 || scores.best() != shownIntent || scores.confidence() < CONFIDENCE_THRESHOLD;
+    }
+
+    // ---- Entiteti ----------------------------------------------------------------------------------------------------
+
+    public record EntityExample(String text, List<String> entities) {
+    }
+
+    // Po reci: tp = tacno prepoznat entitet, fp = rec pogresno proglasena entitetom, fn = propusten entitet
+    public record EntityReport(int tp, int fp, int fn, List<String> mistakes) {
+        public double precision() {
+            return tp + fp == 0 ? 1.0 : tp / (double) (tp + fp);
+        }
+
+        public double recall() {
+            return tp + fn == 0 ? 1.0 : tp / (double) (tp + fn);
+        }
+
+        public double f1() {
+            double p = precision();
+            double r = recall();
+            return p + r == 0 ? 0 : 2 * p * r / (p + r);
+        }
+
+        public String summary() {
+            return String.format(java.util.Locale.ROOT, "preciznost %.1f%%, odziv %.1f%%, F1 %.1f%%",
+                    precision() * 100, recall() * 100, f1() * 100);
+        }
+    }
+
+    public static EntityReport evaluateEntities(AIModel model, List<EntityExample> set) {
+        int tp = 0;
+        int fp = 0;
+        int fn = 0;
+        List<String> mistakes = new ArrayList<>();
+        for (EntityExample e : set) {
+            List<String> expected = new ArrayList<>();
+            e.entities().forEach(w -> expected.add(w.toLowerCase(java.util.Locale.ROOT)));
+            List<String> found = new ArrayList<>();
+            model.extractEntities(e.text()).forEach(w -> found.add(w.toLowerCase(java.util.Locale.ROOT)));
+            List<String> remaining = new ArrayList<>(expected);
+            List<String> extra = new ArrayList<>();
+            for (String w : found) {
+                if (remaining.remove(w)) {
+                    tp++;
+                } else {
+                    fp++;
+                    extra.add(w);
+                }
+            }
+            fn += remaining.size();
+            if (!extra.isEmpty() || !remaining.isEmpty()) {
+                mistakes.add("\"" + e.text() + "\"" + (remaining.isEmpty() ? "" : " propušteno " + remaining)
+                        + (extra.isEmpty() ? "" : " višak " + extra));
+            }
+        }
+        return new EntityReport(tp, fp, fn, mistakes);
+    }
+
+    // Zlatni skup entiteta (resources/training/golden-entity.tsv, linija = recenica<TAB>entiteti razdvojeni razmakom)
+    public static List<EntityExample> goldenEntitySet() {
+        List<EntityExample> list = new ArrayList<>();
+        for (String line : resourceLines("/training/golden-entity.tsv")) {
+            int tab = line.indexOf('\t');
+            if (line.startsWith("#") || line.isBlank()) {
+                continue;
+            }
+            String text = tab < 0 ? line.trim() : line.substring(0, tab).trim();
+            String ents = tab < 0 ? "" : line.substring(tab + 1).trim();
+            list.add(new EntityExample(text, ents.isEmpty() ? List.of() : List.of(ents.split("\\s+"))));
+        }
+        return list;
+    }
+
+    private static List<String> resourceLines(String resource) {
+        List<String> lines = new ArrayList<>();
+        try (InputStream in = Learner.class.getResourceAsStream(resource)) {
+            if (in != null) {
+                new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8)).lines().forEach(lines::add);
+            }
+        } catch (IOException e) {
+            // bez resursa - prazan skup
+        }
+        return lines;
+    }
+
     // Zlatni skup (resources/training/golden-intent.tsv, linija = NAMERA<TAB>tekst, # = komentar)
     public static List<TrainingExample> goldenSet() {
         List<TrainingExample> list = new ArrayList<>();
