@@ -529,8 +529,22 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
         return false;
     }
 
+    // Negacija se trazi u upitu prevedenom na latinicu, ali SA dijakriticima: bez njih bi lokativ "u Nišu" postao "u nisu"
+    // i upit bi se tumacio kao "ko NISU iz Niša". Za isti slucaj otkucan bez dijakritika ("u Nisu"), "nisu"/"nije" odmah
+    // iza predloga nije glagol nego mesto, pa se ne racuna kao negacija.
+    private static final Set<String> NEGATION_BLOCKING_PREPOSITIONS = Set.of("u", "iz", "od", "do", "za", "kod", "ka", "prema", "po", "na");
+
     private boolean isNegated(String query) {
-        return NEGATION.matcher(forKeywordMatch(query)).find();
+        String text = grammarUtils.cyrToLat(query == null ? "" : query);
+        Matcher m = NEGATION.matcher(text);
+        while (m.find()) {
+            String before = text.substring(0, m.start()).trim();
+            String prevWord = before.isEmpty() ? "" : before.substring(before.lastIndexOf(' ') + 1).toLowerCase(Locale.ROOT);
+            if (!NEGATION_BLOCKING_PREPOSITIONS.contains(prevWord)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Prepoznaje "najveca"/"maksimalna" (MAX), "najmanja"/"minimalna" (MIN) ili "prosecna"/"prosek" (AVERAGE).

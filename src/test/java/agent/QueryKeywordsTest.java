@@ -63,6 +63,21 @@ class QueryKeywordsTest {
         assertTrue(max.rows().get(0).contains("Bora"));
     }
 
+    // "u Nišu" bez dijakritika je "u nisu" - to je mesto, ne negacija "nisu"
+    @Test
+    void placeInLocativeIsNotANegation() {
+        DocumentData pay = data(List.of("Ime", "Grad", "Plata"),
+                List.of("Ana", "Beograd", "5000"), List.of("Bora", "Niš", "15000"), List.of("Ceca", "Niš", "25000"));
+        for (String q : List.of("zbir plata u Nišu", "zbir plata u Nisu", "збир плата у Нишу")) {
+            AIModel.ExtractionTable sum = model.extractForExport(pay, q);
+            assertNotNull(sum, q);
+            assertEquals("40000", sum.rows().get(0).get(0), q);
+        }
+        for (String q : List.of("ko nije iz Niša", "Ко није из Ниша?", "ko nisu iz Nisa")) {
+            assertEquals(List.of("Ana"), firstNames(model.extractForExport(pay, q)), q);
+        }
+    }
+
     @Test
     void referencesDataTellsDocumentQuestionsFromUnrelatedPrompts() {
         assertTrue(model.referencesData(people, "ko je iz Beograda"));
