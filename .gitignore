@@ -45,3 +45,6 @@ bin/
 
 # lokalno naucene kopije modela (vidi agent.ModelArchive) - fabricki models/*.bin se ne menjaju tokom rada
 /models/local/
+
+# sabloni napravljeni u Uredjivacu sablona na ovom racunaru (vidi form.TemplateArchive)
+/custom-templates/
