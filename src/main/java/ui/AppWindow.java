@@ -9,7 +9,10 @@ import agent.AIModel.TrainingExample;
 import agent.IntentClassifier.Intent;
 import agent.EntityCorpus;
 import agent.IntentCorpus;
+import agent.Learner;
+import agent.LearningLog;
 import agent.ModelArchive;
+import agent.ParsedQuery;
 import agent.PromptFormData;
 import agent.PromptRouter;
 import agent.TableJoiner;
@@ -105,7 +108,11 @@ public class AppWindow extends Application {
     // Sabloni koje je korisnik sam dodao u panel "Cesti sabloni" (apsolutne putanje, po jedna u redu)
     private static final Path USER_TEMPLATES_FILE = Path.of("user-templates.dat");
     private static final Path SETTINGS_FILE = Path.of("settings.dat");
+    // stari zapis povratnih informacija (pre dnevnika ucenja) - samo se jednom uveze u LEARNING_LOG
     private static final Path FEEDBACK_FILE = Path.of("feedback.tsv");
+    // Dnevnik ucenja (vidi agent.LearningLog): svaka povratna informacija, sa tumacenjem upita i statusom lekcije - model
+    // namere se iz njega moze napraviti iznova (korpus + aktivne lekcije), pa ucenje prezivi novu verziju korpusa
+    private static final LearningLog LEARNING_LOG = new LearningLog(Path.of("learning-log.tsv"));
     // Velicina teksta poruka asistenta (px) - najmanja je dosadasnja velicina, najveca tek malo veca
     private static final int MIN_FONT_SIZE = 14;
     private static final int MAX_FONT_SIZE = 17;
@@ -130,6 +137,8 @@ public class AppWindow extends Application {
     private boolean busy;
     // Postavlja runAction kad prompt nije bio nesto sto asistent ume - tada se ne pita "Da li je ovo bilo uspesno?"
     private boolean lastActionUnsure;
+    // Tumacenje poslednjeg upita (vidi handleExtraction) - prikazuje se korisniku i upisuje u dnevnik ucenja uz odgovor
+    private volatile ParsedQuery lastInterpretation;
     private Button sendButton;
 
     private AIModel model;
@@ -197,8 +206,10 @@ public class AppWindow extends Application {
     public void start(Stage stage) {
         primaryStage = stage;
         loadSettings();
+        importLegacyFeedback();
         currentModelEntry = modelArchive.latest();
         model = loadOrBootstrapModel(modelArchive.fileToLoad(currentModelEntry));
+        syncWithLearningLog();
         extractor = new AIInfoExtractor(model);
         router = new PromptRouter(model);
 
@@ -236,9 +247,10 @@ public class AppWindow extends Application {
                 + "  • (Zorka 1.2) Popunjavam obrazac iz podataka ukucanih u prompt: \"Popuni uplatnicu sa sledećim podacima: Ime Prezime, Adresa, Mesto; iznos = 300; svrha uplate = Članarina\"\n"
                 + "  • (Zorka 1.3) Isto i za obrasce koje ne poznajem, i sama učim nova imena/mesta iz onoga što upišeš\n"
                 + "  • (Zorka 1.4) Bolje razumem zahteve za spajanje dokumenata i agregatna pitanja (\"Prosek plata iz Beograda\", \"Koja je najveća uplata?\"), i prepoznajem mesto i kad je napisano malim slovom (\"sve iz beograda\")\n"
-                + "  • (Zorka 1.5) Uređivač šablona: \"+ Novi šablon (uredi)\" u panelu Česti šabloni - napravi svoj šablon klikom, bez programiranja, i izvezi/uvezi ga kao .papirco-template fajl\n\n"
+                + "  • (Zorka 1.5) Uređivač šablona: \"+ Novi šablon (uredi)\" u panelu Česti šabloni - napravi svoj šablon klikom, bez programiranja, i izvezi/uvezi ga kao .papirco-template fajl\n"
+                + "  • (Zorka 1.6) Kažem kako sam razumeo pitanje (\"Shvatio sam: prosek kolone „Plata“ · uslovi: Grad = Beograd\"), a novu lekciju iz tvog odgovora učim samo ako ne pokvari ono što sam već tačno naučio (/provera, /nauceno, /zaboravi)\n\n"
                 + "Kako se koristi: prevuci fajl na karticu (ili klikni na nju), pa piši prompt ispod.\n"
-                + "Komande: kucaj / da vidiš listu (/nauci, /ocisti).");
+                + "Komande: kucaj / da vidiš listu (/nauci, /ocisti, /provera, /nauceno, /zaboravi).");
     }
 
     // Gornja traka, "lepljiva" za vrh (BorderPane.setTop ostaje fiksiran dok se cet skroluje) - logo krajnje
@@ -1926,13 +1938,25 @@ public class AppWindow extends Application {
 
     // ---- Povratna informacija: "Da li je ovo bilo uspesno odradjeno?" -------------------------------------------------
     // Posle svake obrade prompta asistent pita da li je uspelo. "Da" pojacava nameru (model uci taj primer); "Ne" pita
-    // zasto - "Pogresno popunjeno" uci suprotnu nameru za taj upit, ostali razlozi (i tekst kod "Drugo") se samo
-    // beleze u feedback.tsv. Sve se belezi (vreme, model, namera, odgovor, razlog, upit) za kasniju analizu.
+    // zasto - "Pogresno popunjeno" uci nameru koju korisnik izabere, ostali razlozi (i tekst kod "Drugo") se samo
+    // beleze. Sve ide u dnevnik ucenja (vidi agent.LearningLog): vreme, model, upit, tumacenje, namera, odgovor, razlog.
+    // Od Zorke 1.6 lekcija prolazi regresioni test (agent.Learner.tryLearn) pre nego sto je model nauci.
     private void askFeedback(String input, Intent intent) {
+        // tumacenje se uzima ODMAH (na niti koja je obradila prompt), pre nego sto sledeci prompt postavi svoje
+        String interpretation = describeForLog(intent);
         if (!Platform.isFxApplicationThread()) {
-            Platform.runLater(() -> askFeedback(input, intent));
+            Platform.runLater(() -> askFeedback(input, intent, interpretation));
             return;
         }
+        askFeedback(input, intent, interpretation);
+    }
+
+    private String describeForLog(Intent intent) {
+        ParsedQuery parsed = lastInterpretation;
+        return parsed == null ? intent.name() : parsed.withAction(intent, parsed.destination()).toLogString();
+    }
+
+    private void askFeedback(String input, Intent intent, String interpretation) {
         Label question = assistantText("Da li je ovo bilo uspešno odrađeno?");
         Button yes = feedbackButton("Da");
         Button no = feedbackButton("Ne");
@@ -1943,16 +1967,74 @@ public class AppWindow extends Application {
             if (refuseWhileBusy()) {
                 return;
             }
-            recordFeedback(input, intent, "DA", "");
-            model.train(List.of(new TrainingExample(input, intent)));
-            saveModelQuietly();
-            box.getChildren().setAll(assistantText("Hvala - zapamćeno je da je ovo bilo tačno."));
+            String result = learnLesson(input, intent, "DA", null, "", interpretation);
+            box.getChildren().setAll(assistantText(result != null ? result : "Hvala - zapamćeno je da je ovo bilo tačno."));
         });
-        no.setOnAction(e -> askWhyFailed(box, input, intent));
+        no.setOnAction(e -> askWhyFailed(box, input, intent, interpretation));
         addAssistantCard(box);
     }
 
-    private void askWhyFailed(VBox box, String input, Intent intent) {
+    // Uci nameru (potvrdjenu ili ispravljenu) i upisuje je u dnevnik. Zorka 1.6+: lekcija se prvo isproba na kopiji
+    // modela (ponovljena dok model ne odgovori tacno na taj upit, vidi Learner.teach) - ako bi model posle nje bio losiji
+    // na regresionom skupu (zlatni skup + ranije potvrdjeni upiti), ne uci se. Vraca objasnjenje kad lekcija nije naucena
+    // ili nije dovoljna; null znaci da je naucena i da model sada tako odgovara.
+    private String learnLesson(String input, Intent predicted, String verdict, Intent correct, String reason, String interpretation) {
+        TrainingExample lesson = new TrainingExample(input, correct != null ? correct : predicted);
+        LearningLog.Status status = LearningLog.Status.AKTIVNO;
+        String refusal = null;
+        if (modelAtLeast(1, 6)) {
+            Learner.Decision decision = Learner.tryLearn(model, lesson, Learner.regressionSet(safeLessons()));
+            if (!decision.accepted()) {
+                status = LearningLog.Status.ODBIJENO;
+                refusal = "Ovo nisam naučio: model bi posle toga pogrešio na " + decision.broken().size()
+                        + " ranije tačnih primera (tačnost " + decision.before().percent() + " → " + decision.after().percent() + ")"
+                        + decision.broken().stream().limit(3).map(m -> "\n  • \"" + m.text() + "\" bi postalo " + m.actual())
+                        .collect(Collectors.joining())
+                        + "\nAko je ipak tako, ispravi i te primere, ili koristi /zaboravi da obrišeš stariju lekciju.";
+            } else if (!decision.effective()) {
+                refusal = "Zabeleženo, ali ni posle " + decision.repeats() + " ponavljanja ovaj upit još ne tumačim kao "
+                        + lesson.intent() + (model.hasAggregateWord(input)
+                        ? " - nadjačava ga pravilo agregatne reči (prosek/zbir/najveći...)."
+                        : " - ostatak korpusa i dalje jače vuče na drugu stranu; još nekoliko sličnih ispravki će pomoći.");
+            }
+        }
+        recordFeedback(input, predicted, verdict, reason, correct, interpretation, status);
+        if (status == LearningLog.Status.AKTIVNO) {
+            // model namere = ugradjeni korpus + lekcije iz dnevnika, tacno tim redom (isto kao posle /zaboravi ili pri
+            // pokretanju) - lekcija koja zamenjuje raniju odluku o istom upitu tako ne ostavlja trag stare odluke
+            Learner.rebuildIntent(model, safeLessons());
+            saveModelQuietly();
+        }
+        return refusal;
+    }
+
+    // Model sacuvan pre poslednje izmene dnevnika (ili pre dnevnika uopste) se pravi iznova iz korpusa + lekcija
+    private void syncWithLearningLog() {
+        List<TrainingExample> lessons = safeLessons();
+        if (!java.util.Objects.equals(Learner.signature(lessons), model.getLessonsSignature())) {
+            Learner.rebuildIntent(model, lessons);
+            saveModelQuietly();
+        }
+    }
+
+    // Lekcije iz dnevnika; neispravan/nedostupan dnevnik ne sme da obori rad - tada se uci bez njih
+    private static List<TrainingExample> safeLessons() {
+        try {
+            return LEARNING_LOG.lessons();
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    private void importLegacyFeedback() {
+        try {
+            LEARNING_LOG.importLegacyFeedback(FEEDBACK_FILE);
+        } catch (IOException | RuntimeException e) {
+            // stari feedback.tsv ostaje netaknut; dnevnik krece prazan
+        }
+    }
+
+    private void askWhyFailed(VBox box, String input, Intent intent, String interpretation) {
         Label question = assistantText("Šta nije u redu?");
         Button wrongData = feedbackButton("Podaci nisu ispravno uneseni");
         Button wrongFill = feedbackButton("Pogrešno popunjeno");
@@ -1962,8 +2044,8 @@ public class AppWindow extends Application {
         box.getChildren().setAll(question, options);
         scrollChatToBottom();
 
-        wrongData.setOnAction(e -> finishFeedback(box, input, intent, "Podaci nisu ispravno uneseni", "", null));
-        wrongFill.setOnAction(e -> askCorrectIntent(box, input, intent));
+        wrongData.setOnAction(e -> finishFeedback(box, input, intent, "Podaci nisu ispravno uneseni", "", null, interpretation));
+        wrongFill.setOnAction(e -> askCorrectIntent(box, input, intent, interpretation));
         other.setOnAction(e -> {
             TextField reason = new TextField();
             reason.setPromptText("Napiši razlog...");
@@ -1973,7 +2055,7 @@ public class AppWindow extends Application {
             Runnable submit = () -> {
                 String text = reason.getText().trim();
                 if (!text.isEmpty()) {
-                    finishFeedback(box, input, intent, "Drugo", text, null);
+                    finishFeedback(box, input, intent, "Drugo", text, null, interpretation);
                 }
             };
             send.setOnAction(ev -> submit.run());
@@ -1986,7 +2068,7 @@ public class AppWindow extends Application {
 
     // Sa 4 moguce namere "pogresno" ne znaci vise automatski "suprotno od FILL_FORM/EXTRACT_INFORMATION" - korisnik
     // bira koja je namera zapravo bila u pitanju, i TA se uci (model.train), ne pogadjanje
-    private void askCorrectIntent(VBox box, String input, Intent wrongIntent) {
+    private void askCorrectIntent(VBox box, String input, Intent wrongIntent, String interpretation) {
         Label question = assistantText("Šta je ovo trebalo da bude?");
         VBox options = new VBox(6);
         options.setFillWidth(false);
@@ -1995,7 +2077,7 @@ public class AppWindow extends Application {
                 continue;
             }
             Button choice = feedbackButton(intentLabel(candidate));
-            choice.setOnAction(e -> finishFeedback(box, input, wrongIntent, "Pogrešno popunjeno", intentLabel(candidate), candidate));
+            choice.setOnAction(e -> finishFeedback(box, input, wrongIntent, "Pogrešno popunjeno", intentLabel(candidate), candidate, interpretation));
             options.getChildren().add(choice);
         }
         box.getChildren().setAll(question, options);
@@ -2003,35 +2085,30 @@ public class AppWindow extends Application {
     }
 
     private String intentLabel(Intent intent) {
-        return switch (intent) {
-            case FILL_FORM -> "Popunjavanje obrasca";
-            case EXTRACT_INFORMATION -> "Pitanje o podacima";
-            case MERGE_DOCUMENTS -> "Spajanje dokumenata u Excel";
-            case AGGREGATE_QUERY -> "Agregatni upit (prosek/zbir/najveća...)";
-        };
+        return LearningLog.intentLabel(intent);
     }
 
-    private void finishFeedback(VBox box, String input, Intent intent, String reasonType, String detail, Intent correctIntent) {
+    private void finishFeedback(VBox box, String input, Intent intent, String reasonType, String detail, Intent correctIntent,
+                                String interpretation) {
         if (correctIntent != null && refuseWhileBusy()) {
             return;
         }
-        recordFeedback(input, intent, "NE", reasonType + (detail.isEmpty() ? "" : ": " + detail));
+        String reason = reasonType + (detail.isEmpty() ? "" : ": " + detail);
         String learned = "Razlog je zabeležen.";
         if (correctIntent != null) {
-            model.train(List.of(new TrainingExample(input, correctIntent)));
-            saveModelQuietly();
-            learned = "Naučeno: ovakav upit ubuduće tumačim kao " + correctIntent + ".";
+            String refusal = learnLesson(input, intent, "NE", correctIntent, reason, interpretation);
+            learned = refusal != null ? refusal : "Naučeno: ovakav upit ubuduće tumačim kao " + correctIntent + ".";
+        } else {
+            recordFeedback(input, intent, "NE", reason, null, interpretation, LearningLog.Status.BELESKA);
         }
         box.getChildren().setAll(assistantText("Hvala na odgovoru. " + learned));
     }
 
-    private void recordFeedback(String input, Intent intent, String verdict, String reason) {
-        String line = String.join("\t", LocalDateTime.now().toString(), currentModelEntry.name(), intent.name(), verdict,
-                reason.replaceAll("[\\t\\r\\n]+", " "), input.replaceAll("[\\t\\r\\n]+", " ")) + System.lineSeparator();
+    private void recordFeedback(String input, Intent intent, String verdict, String reason, Intent correct,
+                                String interpretation, LearningLog.Status status) {
         try {
-            Files.writeString(FEEDBACK_FILE, line, StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE,
-                    java.nio.file.StandardOpenOption.APPEND);
-        } catch (IOException e) {
+            LEARNING_LOG.append(currentModelEntry.name(), input, intent, verdict, correct, reason, interpretation, status);
+        } catch (IOException | RuntimeException e) {
             log("Upozorenje: povratna informacija nije zabeležena (" + e.getMessage() + ")");
         }
     }
@@ -2179,7 +2256,10 @@ public class AppWindow extends Application {
 
     private static final List<SlashCommand> SLASH_COMMANDS = List.of(
             new SlashCommand("/nauci", "nauči novu reč ili nadimak:  /nauci <reč>  ili  /nauci <nadimak> = <vrednost>"),
-            new SlashCommand("/ocisti", "obriši ceo razgovor sa ekrana"));
+            new SlashCommand("/ocisti", "obriši ceo razgovor sa ekrana"),
+            new SlashCommand("/provera", "tačnost modela na zlatnom skupu i na tvojim lekcijama (Zorka 1.6)"),
+            new SlashCommand("/nauceno", "šta sam naučio iz tvojih odgovora (Zorka 1.6)"),
+            new SlashCommand("/zaboravi", "zaboravi naučenu lekciju:  /zaboravi <deo upita>  (Zorka 1.6)"));
 
     private final javafx.stage.Popup slashPopup = new javafx.stage.Popup();
     private final VBox slashItems = new VBox(2);
@@ -2242,7 +2322,7 @@ public class AppWindow extends Application {
 
     private void acceptSlashCommand(SlashCommand c) {
         hideSlashMenu();
-        promptField.setText(c.name().equals("/nauci") ? c.name() + " " : c.name());
+        promptField.setText(c.name().equals("/nauci") || c.name().equals("/zaboravi") ? c.name() + " " : c.name());
         promptField.requestFocus();
         promptField.positionCaret(promptField.getText().length());
     }
@@ -2308,6 +2388,10 @@ public class AppWindow extends Application {
             teach(input.substring(7).trim());
             return;
         }
+        if (handleLearningCommand(input)) {
+            return;
+        }
+        lastInterpretation = null;
 
         // "Spoji ove dokumente u eksel" - od modela Zorka 1.1; spaja prikacene POPUNJENE obrasce (.docx) u jedan Excel.
         // Ako su prikaceni obicni dokumenti sa podacima (nijedan nije prepoznat popunjen obrazac), to nije spajanje nego
@@ -2525,11 +2609,112 @@ public class AppWindow extends Application {
             replyUnsure();
             return;
         }
+        model.clearLastInterpretation();
         switch (destination) {
             case EXCEL -> exportExtractionToExcel(query);
             case WORD -> exportExtractionToWord(query);
             default -> logResults(extractor.process(currentDocument, query));
         }
+        // Tumacenje cele recenice (uslovi, opseg, agregat, kolone) - u dnevnik uvek, korisniku od Zorke 1.6
+        ParsedQuery parsed = model.lastInterpretation();
+        if (parsed != null) {
+            lastInterpretation = parsed.withAction(null, destination.name());
+            if (modelAtLeast(1, 6) && !parsed.isEmpty()) {
+                log("Shvatio sam: " + lastInterpretation.describe());
+            }
+        }
+    }
+
+    // ---- Komande dnevnika ucenja (Zorka 1.6): /provera, /nauceno, /zaboravi <tekst> ----------------------------------
+    private boolean handleLearningCommand(String input) {
+        String lower = input.toLowerCase(Locale.ROOT);
+        boolean check = lower.equals("/provera");
+        boolean list = lower.equals("/nauceno");
+        boolean forget = lower.equals("/zaboravi") || lower.startsWith("/zaboravi ");
+        if (!check && !list && !forget) {
+            return false;
+        }
+        if (!modelAtLeast(1, 6)) {
+            log("Ova komanda radi u modelu \"Zorka 1.6\" ili novijem - izaberi ga u meniju modela dole levo.");
+            return true;
+        }
+        if (check) {
+            showAccuracy();
+        } else if (list) {
+            showLessons();
+        } else {
+            forgetLessons(input.substring("/zaboravi".length()).trim());
+        }
+        return true;
+    }
+
+    // Tacnost na zlatnom skupu (upiti koje model nije video u treningu) i na lekcijama iz dnevnika
+    private void showAccuracy() {
+        List<TrainingExample> lessons = safeLessons();
+        Learner.Report golden = Learner.evaluate(model, Learner.goldenSet());
+        Learner.Report learned = Learner.evaluate(model, lessons);
+        StringBuilder sb = new StringBuilder("Provera modela \"" + currentModelEntry.name() + "\":\n");
+        sb.append("  • zlatni skup (upiti koje nisam video u treningu): ").append(golden.correct()).append("/")
+                .append(golden.total()).append(" (").append(golden.percent()).append(")\n");
+        sb.append("  • tvoje lekcije iz dnevnika: ").append(learned.correct()).append("/").append(learned.total())
+                .append(" (").append(learned.percent()).append(")");
+        List<Learner.Miss> misses = new ArrayList<>(golden.misses());
+        misses.addAll(learned.misses());
+        if (!misses.isEmpty()) {
+            sb.append("\nGreške:");
+            misses.stream().limit(8).forEach(m -> sb.append("\n  • \"").append(m.text()).append("\" → ").append(m.actual())
+                    .append(" (treba ").append(m.expected()).append(")"));
+            if (misses.size() > 8) {
+                sb.append("\n  … i još ").append(misses.size() - 8);
+            }
+        }
+        log(sb.toString());
+    }
+
+    private void showLessons() {
+        List<LearningLog.Entry> active;
+        try {
+            active = LEARNING_LOG.entries().stream().filter(LearningLog.Entry::isActiveLesson).toList();
+        } catch (RuntimeException e) {
+            log("Dnevnik učenja nije moguće pročitati (" + e.getMessage() + ")");
+            return;
+        }
+        if (active.isEmpty()) {
+            log("Još nisam ništa naučio iz tvojih odgovora (dnevnik: " + LEARNING_LOG.file().toAbsolutePath() + ").");
+            return;
+        }
+        StringBuilder sb = new StringBuilder("Naučene lekcije (" + active.size() + "), poslednje prve:");
+        for (int i = active.size() - 1; i >= Math.max(0, active.size() - 15); i--) {
+            LearningLog.Entry e = active.get(i);
+            sb.append("\n  • \"").append(e.prompt()).append("\" → ").append(e.lessonIntent());
+        }
+        sb.append("\nCeo dnevnik: ").append(LEARNING_LOG.file().toAbsolutePath()).append("  ·  /zaboravi <deo upita> briše lekciju");
+        log(sb.toString());
+    }
+
+    // Zaboravlja lekcije ciji upit sadrzi tekst, pa model namere pravi iznova (korpus + preostale lekcije)
+    private void forgetLessons(String text) {
+        if (text.isBlank()) {
+            log("Napiši šta da zaboravim:  /zaboravi <deo upita>   (lista: /nauceno)");
+            return;
+        }
+        List<LearningLog.Entry> forgotten;
+        try {
+            forgotten = LEARNING_LOG.forget(text);
+        } catch (IOException | RuntimeException e) {
+            log("Dnevnik učenja nije moguće izmeniti (" + e.getMessage() + ")");
+            return;
+        }
+        if (forgotten.isEmpty()) {
+            log("Nema naučene lekcije koja sadrži \"" + text + "\" (lista: /nauceno).");
+            return;
+        }
+        Learner.rebuildIntent(model, safeLessons());
+        saveModelQuietly();
+        StringBuilder sb = new StringBuilder("Zaboravljeno (" + forgotten.size() + "):");
+        forgotten.stream().limit(10).forEach(e -> sb.append("\n  • \"").append(e.prompt()).append("\" → ").append(e.lessonIntent()));
+        sb.append("\nModel je ponovo napravljen od ugrađenog korpusa i preostalih lekcija.");
+        log(sb.toString());
     }
 
     private static boolean hasDestinationPhrase(String input) {
@@ -2931,6 +3116,7 @@ public class AppWindow extends Application {
             extractor = new AIInfoExtractor(model);
             router = new PromptRouter(model);
             currentModelEntry = entry;
+            syncWithLearningLog();
         } catch (Exception e) {
             log("Greška pri učitavanju modela \"" + name + "\": " + e.getMessage());
         }
@@ -3051,8 +3237,9 @@ public class AppWindow extends Application {
 
         // Ugradjeni korpus za klasifikaciju namere (stotine nacina da se trazi popunjavanje obrasca / postavi pitanje):
         // model koji nije treniran ovom verzijom korpusa (novi ili stari ai-model.bin) se jednom dotrenira
+        // Lekcije iz dnevnika ucenja se ponovo nauce uz novi korpus - nova verzija korpusa ih vise ne brise
         if (model.getIntentCorpusVersion() < IntentCorpus.VERSION) {
-            model.retrainIntent(IntentCorpus.examples(), IntentCorpus.VERSION);
+            Learner.rebuildIntent(model, safeLessons());
         }
 
         // Ugradjeni korpus za klasifikaciju entiteta (vidi EntityCorpus): model koji nije treniran ovom verzijom

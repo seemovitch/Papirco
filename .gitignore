@@ -48,3 +48,7 @@ bin/
 
 # sabloni napravljeni u Uredjivacu sablona na ovom racunaru (vidi form.TemplateArchive)
 /custom-templates/
+
+# dnevnik ucenja (vidi agent.LearningLog) - lokalne povratne informacije korisnika
+/learning-log.tsv
+/learning-log.tsv.tmp

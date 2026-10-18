@@ -115,6 +115,18 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
         return intentCorpusVersion;
     }
 
+    // Otisak lekcija iz dnevnika ucenja od kojih je model namere napravljen (vidi Learner.signature/rebuildIntent) - kad se
+    // razlikuje od trenutnog dnevnika, model se pravi iznova; stariji modeli nemaju polje (null = bez lekcija)
+    private String lessonsSignature;
+
+    public String getLessonsSignature() {
+        return lessonsSignature;
+    }
+
+    public void setLessonsSignature(String signature) {
+        lessonsSignature = signature;
+    }
+
     // Ponovo trenira klasifikator namere od nule nad datim primerima (entiteti, aliasi i naucene reci se ne diraju)
     public void retrainIntent(List<TrainingExample> examples, int corpusVersion) {
         wordCountsByIntent.clear();
@@ -249,6 +261,28 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
         try (ObjectInputStream in = new ObjectInputStream(new FileInputStream(path))) {
             return (AIModel) in.readObject();
         }
+    }
+
+    // Nezavisna kopija modela (ista serijalizacija kao save/load, samo u memoriji) - Learner na njoj prvo isproba novu
+    // lekciju, pa je pravi model uci tek ako kopija nije postala losija na regresionom skupu
+    public AIModel copy() {
+        try {
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
+                out.writeObject(this);
+            }
+            try (ObjectInputStream in = new ObjectInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray()))) {
+                return (AIModel) in.readObject();
+            }
+        } catch (IOException | ClassNotFoundException e) {
+            throw new IllegalStateException("Kopiranje modela nije uspelo", e);
+        }
+    }
+
+    // Namera kakvu korisnik vidi: agregatna rec (prosek/zbir/najveca...) je nedvosmislen znak AGGREGATE_QUERY bez obzira
+    // na klasifikator (isto pravilo kao u prozoru), inace odlucuje klasifikator
+    public Intent predictIntent(String userRequest) {
+        return hasAggregateWord(userRequest) ? Intent.AGGREGATE_QUERY : classify(userRequest);
     }
 
     @Override
@@ -1444,164 +1478,245 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
     // aggregateLabel je "Prosek"/"Zbir" kad je rezultat jedan izracunat broj (agregat preko svih redova), inace null
     private record TableExtraction(List<String> headers, List<List<String>> rows, String aggregateLabel) {}
 
+    // Plan upita nad JEDNOM tabelom: sve sto je razumljeno iz prompta (filteri, opseg, agregat, kolone za prikaz), pre
+    // citanja ijednog reda. computeExtraction = planTable (tumacenje) pa executePlan (izvrsavanje) - tumacenje se tako
+    // moze prikazati korisniku i upisati u dnevnik ucenja kao ParsedQuery (vidi toParsedQuery)
+    private record TablePlan(int tableIndex, Map<Integer, String> filters, List<Map<Integer, String>> groups,
+                             Map<Integer, String> fixedFilters, List<ClauseCondition> clauses, boolean negated,
+                             RangeCondition range, int rangeCol, Aggregate aggregate, int aggregateCol,
+                             List<Integer> outputCols) {}
+
+    // Tumacenje PRVOG upita koji je prosao kroz computeExtraction posle clearLastInterpretation(): plan tabele koja je dala
+    // rezultat, inace prazno; null dok nijedan upit nije prosao tuda. Prvi upit je uvek cela recenica - kasniji pozivi
+    // za pojedinacne entitete (AIInfoExtractor pada na njih kad cela recenica ne nadje nista) ga ne prepisuju, pa
+    // odgovor nadjen tim zaobilaznim putem nije predstavljen kao da je recenica tako protumacena. Ne cuva se uz model.
+    private transient volatile ParsedQuery lastInterpretation;
+
+    public ParsedQuery lastInterpretation() {
+        return lastInterpretation;
+    }
+
+    public void clearLastInterpretation() {
+        lastInterpretation = null;
+    }
+
+    // Kako bi upit bio protumacen nad datim podacima (uslovi, opseg, agregat, kolone) - namera i odrediste ostaju prazni
+    public ParsedQuery interpret(DocumentData data, String query) {
+        lastInterpretation = null;
+        computeExtraction(data, query);
+        ParsedQuery parsed = lastInterpretation;
+        return parsed == null ? ParsedQuery.EMPTY : parsed;
+    }
+
     private TableExtraction computeExtraction(DocumentData data, String query) {
         boolean rangeInValue = rangeIsPartOfValue(data, query);
         RangeCondition range = rangeInValue ? null : parseRange(query);
         boolean negated = isNegated(query);
         Aggregate aggregate = parseAggregate(query);
 
-        for (TableData table : data.getTables()) {
-            List<String> headers = table.getHeaders();
-            List<List<String>> rows = table.getRows();
-
-            String valueQuery = rangeInValue ? query : withoutRangePhrases(query);
-            Map<Integer, String> filters = dropHeaderEchoFilters(dropSubsumedFilters(
-                    resolveSameValueConflicts(buildValueFilters(valueQuery, rows), headers, rows, valueQuery)), headers);
-            filters.putAll(explicitColumnFilters(valueQuery, headers, rows));
-            List<Map<Integer, String>> groups = negated ? List.of(filters)
-                    : orAcrossSameValueColumns(buildFilterGroups(valueQuery, headers, rows, filters), rows, negated);
-            if (groups.size() > 1) {
-                filters = unionOfGroups(groups);
-            }
-            Map<Integer, String> fixedFilters = buildBooleanFilter(query, headers, rows, filters, negated);
-            List<ClauseCondition> clauses = negated ? buildClauseConditions(query, headers, rows) : null;
-            if (clauses != null) {
-                filters = new LinkedHashMap<>();
-                fixedFilters = new LinkedHashMap<>();
-                for (ClauseCondition cc : clauses) {
-                    cc.filters().forEach(filters::putIfAbsent);
-                    cc.fixed().forEach(fixedFilters::putIfAbsent);
-                }
-            }
-
-            Set<Integer> usedCols = new HashSet<>(filters.keySet());
-            usedCols.addAll(fixedFilters.keySet());
-
-            int rangeCol = -1;
-            if (range != null) {
-                rangeCol = findExplicitOrNumericColumn(headers, rows, query, usedCols);
-                if (rangeCol == -1) {
-                    continue;
-                }
-                // Namerno se NE dodaje u usedCols: za razliku od fiksnog filtera (gde je vrednost ista za
-                // svaki red, pa je suvisno ponavljati), brojna vrednost opsega se RAZLIKUJE po redu i zato
-                // je korisno prikazati je - inace korisnik ne moze da proveri da li je rezultat stvarno u opsegu
-            }
-
-            int aggregateCol = -1;
-            if (aggregate != null) {
-                aggregateCol = findExplicitOrNumericColumn(headers, rows, query, usedCols);
-                if (aggregateCol == -1) {
-                    continue;
-                }
-            }
-
-            if (filters.isEmpty() && fixedFilters.isEmpty() && rangeCol == -1 && aggregate == null) {
+        for (int t = 0; t < data.getTables().size(); t++) {
+            TableData table = data.getTables().get(t);
+            TablePlan plan = planTable(t, table, query, rangeInValue, range, negated, aggregate);
+            if (plan == null) {
                 continue;
             }
-
-            // Kandidat-redovi koji zadovoljavaju vrednosne filtere, boolean filtere i opseg (jos bez agregata)
-            List<List<String>> candidateRows = new ArrayList<>();
-            for (List<String> row : rows) {
-                boolean valuesOk = clauses != null ? rowMatchesClauses(row, clauses)
-                        : rowMatchesAnyGroup(row, groups, negated) && rowMatchesFilters(row, fixedFilters, false);
-                if (valuesOk && rowMatchesRange(row, rangeCol, range)) {
-                    candidateRows.add(row);
+            TableExtraction result = executePlan(table, plan);
+            if (result != null) {
+                if (lastInterpretation == null) {
+                    lastInterpretation = toParsedQuery(data, plan);
                 }
+                return result;
             }
-            if (candidateRows.isEmpty()) {
-                continue;
-            }
+        }
+        if (lastInterpretation == null) {
+            lastInterpretation = ParsedQuery.EMPTY;
+        }
+        return null;
+    }
 
-            // Prosek nije vezan za jedan red - racuna se preko svih kandidata i vraca kao jedan broj
-            if (aggregate == Aggregate.AVERAGE) {
-                Double avg = averageOf(candidateRows, aggregateCol);
-                if (avg == null) {
-                    continue;
-                }
-                return new TableExtraction(List.of(headers.get(aggregateCol)), List.of(List.of(formatNumber(avg))), "Prosek");
-            }
+    // Tumacenje upita nad jednom tabelom; null ako tabela nema nista sto upit trazi (nema filtera, opsega ni agregata,
+    // ili nema kolone za opseg/agregat)
+    private TablePlan planTable(int tableIndex, TableData table, String query, boolean rangeInValue, RangeCondition range,
+                                boolean negated, Aggregate aggregate) {
+        List<String> headers = table.getHeaders();
+        List<List<String>> rows = table.getRows();
 
-            if (aggregate == Aggregate.SUM) {
-                Double total = sumOf(candidateRows, aggregateCol);
-                if (total == null) {
-                    continue;
-                }
-                return new TableExtraction(List.of(headers.get(aggregateCol)), List.of(List.of(formatNumber(total))), "Zbir");
-            }
-
-            // Najveca/najmanja vrednost - suzava kandidate na red(ove) sa tom ekstremnom vrednoscu
-            if (aggregate == Aggregate.MAX || aggregate == Aggregate.MIN) {
-                candidateRows = extremeRows(candidateRows, aggregateCol, aggregate == Aggregate.MAX);
-                if (candidateRows.isEmpty()) {
-                    continue;
-                }
-            }
-
-            // Eksplicitno pomenuta kolona se uvek prikazuje - OSIM ako je pomenuta samo da bi pokrenula
-            // implicitan boolean filter (fixedFilters), jer tu njena sopstvena vrednost nije ono sto se trazi
-            // Rec headera koja stoji SAMO unutar trazene vrednosti ne racuna se kao pominjanje kolone ("stari grad"
-            // ne trazi kolonu "grad")
-            String headerQuery = withoutFilterValues(query, filters);
-            List<Integer> outputCols = new ArrayList<>();
-            for (int c = 0; c < headers.size(); c++) {
-                if (!fixedFilters.containsKey(c) && queryMatchesValue(headerQuery, headers.get(c))) {
-                    outputCols.add(c);
-                }
-            }
-            // Nepotpun naziv kolone ("budzet", "telefon direktora") - pokusaj sa delimicnim poklapanjem i sinonimima
-            if (outputCols.isEmpty() && aggregate == null) {
-                final Map<Integer, String> filterCols = filters;
-                final Map<Integer, String> fixedCols = fixedFilters;
-                outputCols.addAll(HeaderResolver.resolve(headerQuery, headers, rows,
-                        c -> !filterCols.containsKey(c) && !fixedCols.containsKey(c)));
-            }
-
-            // Ako su SVE eksplicitno pomenute kolone ujedno i kolone po kojima se filtrira (npr. upit samo
-            // trazi "iz mesne zajednice Dorćol", bez pominjanja bilo cega drugog) ILI kolona po kojoj se
-            // trazi ekstrem (npr. "ko ima najvecu platu" pominje samo "platu"), prikaz bi bio beskoristan -
-            // ista vrednost ponovljena za svaki red, bez imena i ostalih podataka. U tom slucaju se dodaju
-            // i sve ostale kolone, isto kao kad nijedna nije eksplicitno pomenuta.
-            Set<Integer> nonInformativeCols = new HashSet<>(filters.keySet());
-            if (aggregate == Aggregate.MAX || aggregate == Aggregate.MIN) {
-                nonInformativeCols.add(aggregateCol);
-            }
-            if (range != null) {
-                nonInformativeCols.add(rangeCol);
-            }
-            boolean onlyFilterColumnsMentioned = !outputCols.isEmpty() && nonInformativeCols.containsAll(outputCols);
-            if (outputCols.isEmpty() || onlyFilterColumnsMentioned) {
-                // Ime/prezime se UVEK prikazuju kad se pada u "prikazi sve" - i kad su iskoriscene kao filter
-                // (npr. "sve informacije o Marku Markovicu" trazi TACNO tu osobu preko imena, pa izostavljanje
-                // imena iz odgovora ne bi imalo smisla, za razliku od npr. grada koji ostaje isti za sve redove)
-                for (int c = 0; c < headers.size(); c++) {
-                    if ((!usedCols.contains(c) || isNameHeader(headers.get(c))) && !outputCols.contains(c)) {
-                        outputCols.add(c);
-                    }
-                }
-                Collections.sort(outputCols);
-            }
-
-            List<String> outHeaders = new ArrayList<>();
-            for (int c : outputCols) {
-                outHeaders.add(headers.get(c));
-            }
-
-            List<List<String>> outRows = new ArrayList<>();
-            for (List<String> row : candidateRows) {
-                List<String> values = new ArrayList<>();
-                for (int c : outputCols) {
-                    values.add(c < row.size() ? row.get(c) : "");
-                }
-                outRows.add(values);
-            }
-
-            if (!outRows.isEmpty()) {
-                return new TableExtraction(outHeaders, outRows, null);
+        String valueQuery = rangeInValue ? query : withoutRangePhrases(query);
+        Map<Integer, String> filters = dropHeaderEchoFilters(dropSubsumedFilters(
+                resolveSameValueConflicts(buildValueFilters(valueQuery, rows), headers, rows, valueQuery)), headers);
+        filters.putAll(explicitColumnFilters(valueQuery, headers, rows));
+        List<Map<Integer, String>> groups = negated ? List.of(filters)
+                : orAcrossSameValueColumns(buildFilterGroups(valueQuery, headers, rows, filters), rows, negated);
+        if (groups.size() > 1) {
+            filters = unionOfGroups(groups);
+        }
+        Map<Integer, String> fixedFilters = buildBooleanFilter(query, headers, rows, filters, negated);
+        List<ClauseCondition> clauses = negated ? buildClauseConditions(query, headers, rows) : null;
+        if (clauses != null) {
+            filters = new LinkedHashMap<>();
+            fixedFilters = new LinkedHashMap<>();
+            for (ClauseCondition cc : clauses) {
+                cc.filters().forEach(filters::putIfAbsent);
+                cc.fixed().forEach(fixedFilters::putIfAbsent);
             }
         }
 
-        return null;
+        Set<Integer> usedCols = new HashSet<>(filters.keySet());
+        usedCols.addAll(fixedFilters.keySet());
+
+        int rangeCol = -1;
+        if (range != null) {
+            rangeCol = findExplicitOrNumericColumn(headers, rows, query, usedCols);
+            if (rangeCol == -1) {
+                return null;
+            }
+            // Namerno se NE dodaje u usedCols: za razliku od fiksnog filtera (gde je vrednost ista za
+            // svaki red, pa je suvisno ponavljati), brojna vrednost opsega se RAZLIKUJE po redu i zato
+            // je korisno prikazati je - inace korisnik ne moze da proveri da li je rezultat stvarno u opsegu
+        }
+
+        int aggregateCol = -1;
+        if (aggregate != null) {
+            aggregateCol = findExplicitOrNumericColumn(headers, rows, query, usedCols);
+            if (aggregateCol == -1) {
+                return null;
+            }
+        }
+
+        if (filters.isEmpty() && fixedFilters.isEmpty() && rangeCol == -1 && aggregate == null) {
+            return null;
+        }
+
+        // Eksplicitno pomenuta kolona se uvek prikazuje - OSIM ako je pomenuta samo da bi pokrenula
+        // implicitan boolean filter (fixedFilters), jer tu njena sopstvena vrednost nije ono sto se trazi
+        // Rec headera koja stoji SAMO unutar trazene vrednosti ne racuna se kao pominjanje kolone ("stari grad"
+        // ne trazi kolonu "grad")
+        String headerQuery = withoutFilterValues(query, filters);
+        List<Integer> outputCols = new ArrayList<>();
+        for (int c = 0; c < headers.size(); c++) {
+            if (!fixedFilters.containsKey(c) && queryMatchesValue(headerQuery, headers.get(c))) {
+                outputCols.add(c);
+            }
+        }
+        // Nepotpun naziv kolone ("budzet", "telefon direktora") - pokusaj sa delimicnim poklapanjem i sinonimima
+        if (outputCols.isEmpty() && aggregate == null) {
+            final Map<Integer, String> filterCols = filters;
+            final Map<Integer, String> fixedCols = fixedFilters;
+            outputCols.addAll(HeaderResolver.resolve(headerQuery, headers, rows,
+                    c -> !filterCols.containsKey(c) && !fixedCols.containsKey(c)));
+        }
+
+        // Ako su SVE eksplicitno pomenute kolone ujedno i kolone po kojima se filtrira (npr. upit samo
+        // trazi "iz mesne zajednice Dorćol", bez pominjanja bilo cega drugog) ILI kolona po kojoj se
+        // trazi ekstrem (npr. "ko ima najvecu platu" pominje samo "platu"), prikaz bi bio beskoristan -
+        // ista vrednost ponovljena za svaki red, bez imena i ostalih podataka. U tom slucaju se dodaju
+        // i sve ostale kolone, isto kao kad nijedna nije eksplicitno pomenuta.
+        Set<Integer> nonInformativeCols = new HashSet<>(filters.keySet());
+        if (aggregate == Aggregate.MAX || aggregate == Aggregate.MIN) {
+            nonInformativeCols.add(aggregateCol);
+        }
+        if (range != null) {
+            nonInformativeCols.add(rangeCol);
+        }
+        boolean onlyFilterColumnsMentioned = !outputCols.isEmpty() && nonInformativeCols.containsAll(outputCols);
+        if (outputCols.isEmpty() || onlyFilterColumnsMentioned) {
+            // Ime/prezime se UVEK prikazuju kad se pada u "prikazi sve" - i kad su iskoriscene kao filter
+            // (npr. "sve informacije o Marku Markovicu" trazi TACNO tu osobu preko imena, pa izostavljanje
+            // imena iz odgovora ne bi imalo smisla, za razliku od npr. grada koji ostaje isti za sve redove)
+            for (int c = 0; c < headers.size(); c++) {
+                if ((!usedCols.contains(c) || isNameHeader(headers.get(c))) && !outputCols.contains(c)) {
+                    outputCols.add(c);
+                }
+            }
+            Collections.sort(outputCols);
+        }
+
+        return new TablePlan(tableIndex, filters, groups, fixedFilters, clauses, negated, range, rangeCol,
+                aggregate, aggregateCol, outputCols);
+    }
+
+    // Izvrsava plan nad redovima tabele; null ako nijedan red ne zadovoljava uslove
+    private TableExtraction executePlan(TableData table, TablePlan plan) {
+        List<String> headers = table.getHeaders();
+        List<List<String>> rows = table.getRows();
+        Aggregate aggregate = plan.aggregate();
+        int aggregateCol = plan.aggregateCol();
+
+        // Kandidat-redovi koji zadovoljavaju vrednosne filtere, boolean filtere i opseg (jos bez agregata)
+        List<List<String>> candidateRows = new ArrayList<>();
+        for (List<String> row : rows) {
+            boolean valuesOk = plan.clauses() != null ? rowMatchesClauses(row, plan.clauses())
+                    : rowMatchesAnyGroup(row, plan.groups(), plan.negated()) && rowMatchesFilters(row, plan.fixedFilters(), false);
+            if (valuesOk && rowMatchesRange(row, plan.rangeCol(), plan.range())) {
+                candidateRows.add(row);
+            }
+        }
+        if (candidateRows.isEmpty()) {
+            return null;
+        }
+
+        // Prosek nije vezan za jedan red - racuna se preko svih kandidata i vraca kao jedan broj
+        if (aggregate == Aggregate.AVERAGE) {
+            Double avg = averageOf(candidateRows, aggregateCol);
+            return avg == null ? null
+                    : new TableExtraction(List.of(headers.get(aggregateCol)), List.of(List.of(formatNumber(avg))), "Prosek");
+        }
+
+        if (aggregate == Aggregate.SUM) {
+            Double total = sumOf(candidateRows, aggregateCol);
+            return total == null ? null
+                    : new TableExtraction(List.of(headers.get(aggregateCol)), List.of(List.of(formatNumber(total))), "Zbir");
+        }
+
+        // Najveca/najmanja vrednost - suzava kandidate na red(ove) sa tom ekstremnom vrednoscu
+        if (aggregate == Aggregate.MAX || aggregate == Aggregate.MIN) {
+            candidateRows = extremeRows(candidateRows, aggregateCol, aggregate == Aggregate.MAX);
+            if (candidateRows.isEmpty()) {
+                return null;
+            }
+        }
+
+        List<String> outHeaders = new ArrayList<>();
+        for (int c : plan.outputCols()) {
+            outHeaders.add(headers.get(c));
+        }
+
+        List<List<String>> outRows = new ArrayList<>();
+        for (List<String> row : candidateRows) {
+            List<String> values = new ArrayList<>();
+            for (int c : plan.outputCols()) {
+                values.add(c < row.size() ? row.get(c) : "");
+            }
+            outRows.add(values);
+        }
+
+        return outRows.isEmpty() ? null : new TableExtraction(outHeaders, outRows, null);
+    }
+
+    // Plan -> tumacenje sa nazivima kolona umesto indeksa (za prikaz i dnevnik ucenja)
+    private ParsedQuery toParsedQuery(DocumentData data, TablePlan plan) {
+        List<String> headers = data.getTables().get(plan.tableIndex()).getHeaders();
+        List<ParsedQuery.Condition> conditions = new ArrayList<>();
+        if (plan.clauses() != null) {
+            for (ClauseCondition cc : plan.clauses()) {
+                cc.filters().forEach((c, v) -> conditions.add(new ParsedQuery.Condition(header(headers, c), v, cc.negated())));
+                cc.fixed().forEach((c, v) -> conditions.add(new ParsedQuery.Condition(header(headers, c), v, false)));
+            }
+        } else {
+            plan.filters().forEach((c, v) -> conditions.add(new ParsedQuery.Condition(header(headers, c), v, plan.negated())));
+            plan.fixedFilters().forEach((c, v) -> conditions.add(new ParsedQuery.Condition(header(headers, c), v, false)));
+        }
+        RangeCondition r = plan.range();
+        ParsedQuery.Range range = r == null || plan.rangeCol() < 0 ? null
+                : new ParsedQuery.Range(header(headers, plan.rangeCol()), r.min(), r.max(), !r.minExclusive() && !r.maxExclusive());
+        ParsedQuery.Aggregate aggregate = plan.aggregate() == null ? null : ParsedQuery.Aggregate.valueOf(plan.aggregate().name());
+        String aggregateColumn = plan.aggregateCol() < 0 ? null : header(headers, plan.aggregateCol());
+        List<String> columns = plan.outputCols().stream().map(c -> header(headers, c)).toList();
+        return new ParsedQuery(null, aggregate, aggregateColumn, conditions, range, columns, null);
+    }
+
+    private static String header(List<String> headers, int col) {
+        return col >= 0 && col < headers.size() ? headers.get(col) : "kolona " + (col + 1);
     }
 
     // Po jedna vrednost po koloni - visestruke pronadjene vrednosti se kombinuju sa AND.

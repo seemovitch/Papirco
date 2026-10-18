@@ -1,0 +1,165 @@
+package agent;
+
+import agent.AIModel.TrainingExample;
+import agent.IntentClassifier.Intent;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+// Kontrolisano ucenje namere: (1) model se pravi iz ugradjenog korpusa + aktivnih lekcija iz dnevnika (rebuildIntent),
+// (2) tacnost se meri na regresionom skupu = zlatni (held-out) skup + ranije potvrdjene lekcije (evaluate), i (3) nova
+// lekcija se prihvata samo ako model posle nje NIJE losiji na tom skupu (tryLearn) - jedna pogresna potvrda ("Da" na
+// pogresno protumacen upit) tako ne moze da pokvari ono sto je vec potvrdjeno kao tacno.
+public final class Learner {
+
+    // Najvise koliko puta se jedna lekcija ponovi: sa ~7000 primera u korpusu jedan primer retko promeni odluku Naive
+    // Bayes-a, pa se lekcija ponavlja dok model ne odgovori tacno na bas taj upit (vidi teach)
+    public static final int MAX_REPEATS = 20;
+
+    private Learner() {
+    }
+
+    public record Miss(String text, Intent expected, Intent actual) {
+    }
+
+    public record Report(int correct, int total, List<Miss> misses) {
+        public double accuracy() {
+            return total == 0 ? 1.0 : correct / (double) total;
+        }
+
+        public String percent() {
+            return String.format(java.util.Locale.ROOT, "%.1f%%", accuracy() * 100);
+        }
+    }
+
+    // broken = primeri koje je model znao pre lekcije, a posle ne; repeats = koliko puta je lekcija ponovljena;
+    // effective = da li model posle lekcije na taj upit odgovara ispravnom namerom (predictIntent)
+    public record Decision(boolean accepted, Report before, Report after, List<Miss> broken, int repeats, boolean effective) {
+    }
+
+    // Tacnost namere kakvu korisnik vidi (predictIntent: klasifikator + pravilo agregatne reci; bez PromptRouter-a, koji
+    // zavisi od ucitanog dokumenta i sablona) na datom skupu
+    public static Report evaluate(AIModel model, List<TrainingExample> set) {
+        int correct = 0;
+        List<Miss> misses = new ArrayList<>();
+        for (TrainingExample e : set) {
+            Intent actual = model.predictIntent(e.text());
+            if (actual == e.intent()) {
+                correct++;
+            } else {
+                misses.add(new Miss(e.text(), e.intent(), actual));
+            }
+        }
+        return new Report(correct, set.size(), misses);
+    }
+
+    // Uci lekciju jednom (kao ranije "Da"), pa je ponavlja dok klasifikator ne odgovori tom namerom na taj upit, najvise
+    // MAX_REPEATS puta ukupno. Deterministicko - isti model i ista lekcija daju isti broj ponavljanja (vidi rebuildIntent).
+    public static int teach(AIModel model, TrainingExample lesson) {
+        int repeats = 0;
+        do {
+            model.train(List.of(lesson));
+            repeats++;
+        } while (repeats < MAX_REPEATS && model.classify(lesson.text()) != lesson.intent());
+        return repeats;
+    }
+
+    // Isproba lekciju na KOPIJI modela; ako kopija na regresionom skupu ima bar onoliko tacnih koliko i pre, lekcija se
+    // uci i u pravom modelu (accepted), inace pravi model ostaje netaknut. Primeri istog teksta kao lekcija se izuzimaju
+    // iz skupa - nova odluka korisnika o tom upitu zamenjuje stariju, ne "kvari" je.
+    public static Decision tryLearn(AIModel model, TrainingExample lesson, List<TrainingExample> regressionSet) {
+        String lessonKey = LearningLog.key(lesson.text());
+        List<TrainingExample> set = regressionSet.stream()
+                .filter(e -> !LearningLog.key(e.text()).equals(lessonKey)).toList();
+        Report before = evaluate(model, set);
+        AIModel candidate = model.copy();
+        int repeats = teach(candidate, lesson);
+        boolean effective = candidate.predictIntent(lesson.text()) == lesson.intent();
+        Report after = evaluate(candidate, set);
+
+        Set<String> missedBefore = new HashSet<>();
+        before.misses().forEach(m -> missedBefore.add(m.text()));
+        List<Miss> broken = after.misses().stream().filter(m -> !missedBefore.contains(m.text())).toList();
+
+        boolean accepted = after.correct() >= before.correct();
+        if (accepted) {
+            teach(model, lesson);
+        }
+        return new Decision(accepted, before, after, broken, repeats, effective);
+    }
+
+    // Model namere od nule: ugradjeni korpus, pa aktivne lekcije redom, svaka naucena isto kao kad je data (teach) -
+    // entiteti, aliasi i naucene reci se ne diraju
+    public static void rebuildIntent(AIModel model, List<TrainingExample> lessons) {
+        model.retrainIntent(IntentCorpus.examples(), IntentCorpus.VERSION);
+        for (TrainingExample lesson : lessons) {
+            teach(model, lesson);
+        }
+        model.setLessonsSignature(signature(lessons));
+    }
+
+    // Otisak liste lekcija (redosled i namere su bitni, jer rebuildIntent uci redom); null za praznu listu - isto kao kod
+    // modela koji nikad nije ucio iz dnevnika
+    public static String signature(List<TrainingExample> lessons) {
+        if (lessons.isEmpty()) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (TrainingExample e : lessons) {
+            sb.append(LearningLog.key(e.text())).append('\t').append(e.intent()).append('\n');
+        }
+        try {
+            byte[] hash = java.security.MessageDigest.getInstance("SHA-256").digest(sb.toString().getBytes(StandardCharsets.UTF_8));
+            return lessons.size() + ":" + java.util.HexFormat.of().formatHex(hash, 0, 8);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            return lessons.size() + ":" + sb.toString().hashCode();
+        }
+    }
+
+    // Regresioni skup: zlatni skup + lekcije iz dnevnika; za isti tekst vazi lekcija (korisnik zna bolje od zlatnog skupa)
+    public static List<TrainingExample> regressionSet(List<TrainingExample> lessons) {
+        Map<String, TrainingExample> byText = new LinkedHashMap<>();
+        for (TrainingExample e : goldenSet()) {
+            byText.put(LearningLog.key(e.text()), e);
+        }
+        for (TrainingExample e : lessons) {
+            byText.put(LearningLog.key(e.text()), e);
+        }
+        return new ArrayList<>(byText.values());
+    }
+
+    // Zlatni skup (resources/training/golden-intent.tsv, linija = NAMERA<TAB>tekst, # = komentar)
+    public static List<TrainingExample> goldenSet() {
+        List<TrainingExample> list = new ArrayList<>();
+        try (InputStream in = Learner.class.getResourceAsStream("/training/golden-intent.tsv")) {
+            if (in == null) {
+                return list;
+            }
+            BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+            String line;
+            while ((line = reader.readLine()) != null) {
+                int tab = line.indexOf('\t');
+                if (line.startsWith("#") || tab <= 0) {
+                    continue;
+                }
+                try {
+                    list.add(new TrainingExample(line.substring(tab + 1).trim(), Intent.valueOf(line.substring(0, tab).trim())));
+                } catch (IllegalArgumentException ignored) {
+                    // nepoznata namera - red se preskace
+                }
+            }
+        } catch (IOException e) {
+            // bez resursa nema zlatnog skupa - regresioni skup su samo lekcije
+        }
+        return list;
+    }
+}

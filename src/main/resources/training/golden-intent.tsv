@@ -1,0 +1,52 @@
+# Zlatni (held-out) skup za proveru namere - NAMERA<TAB>tekst. Ovi primeri NISU u korpusu za trening (IntentCorpus);
+# sluze da se izmeri tacnost modela na upitima koje nikad nije video (Learner.evaluate, LearnerTest, komanda /provera).
+EXTRACT_INFORMATION	Ko sve živi u Kragujevcu?
+EXTRACT_INFORMATION	koji je broj telefona Milice Jovanović
+EXTRACT_INFORMATION	Pokaži mi adresu škole u Čačku
+EXTRACT_INFORMATION	Ко ради у Новом Саду?
+EXTRACT_INFORMATION	izlistaj sve zaposlene iz Subotice
+EXTRACT_INFORMATION	Gde stanuje Nenad Ilić?
+EXTRACT_INFORMATION	koji email ima direktor
+EXTRACT_INFORMATION	ko nije zaposlen a živi u Nišu
+EXTRACT_INFORMATION	Prikaži sve podatke o Jeleni Marković
+EXTRACT_INFORMATION	Које године је рођен Марко?
+EXTRACT_INFORMATION	koje škole su iz Vranja
+EXTRACT_INFORMATION	izdvoj sve iz Šapca u excel
+EXTRACT_INFORMATION	ko ima platu veću od 80000
+EXTRACT_INFORMATION	daj mi spisak ljudi iz Zrenjanina u word
+EXTRACT_INFORMATION	kome je ime Stefan
+EXTRACT_INFORMATION	kolika je plata Dejana Petrovića
+FILL_FORM	Napravi uplatnicu za Milicu Jovanović
+FILL_FORM	popuni nalog za uplatu za sve iz Niša
+FILL_FORM	Попуни захтев за информације за Ану Илић
+FILL_FORM	sastavi prijavu na konkurs za školu iz Čačka
+FILL_FORM	napravi priznanicu za Nenada
+FILL_FORM	odštampaj uplatnicu za Jelenu Marković
+FILL_FORM	popuni obrazac za sve zaposlene
+FILL_FORM	Napravi zahtev za informacije o lokaciji za Petra Petrovića
+FILL_FORM	izdaj uplatnicu na ime Dejan Ilić
+FILL_FORM	spremi predlog programa za školu u Vranju
+FILL_FORM	popuni formular za Stefana iz Subotice
+FILL_FORM	napravi naloge za uplatu za sve iz Beograda
+FILL_FORM	Направи уплатницу за све из Крагујевца
+FILL_FORM	popuni prijavu za javni poziv za OŠ Vuk Karadžić
+FILL_FORM	uplatnica za Marka sa iznosom 5000
+FILL_FORM	napravi predlog projekta za učeničku zadrugu
+MERGE_DOCUMENTS	spoji sve ove obrasce u jednu tabelu
+MERGE_DOCUMENTS	objedini prikačene prijave u excel
+MERGE_DOCUMENTS	Спој ове документе у ексел
+MERGE_DOCUMENTS	ujedini popunjene zahteve u jedan fajl
+MERGE_DOCUMENTS	zdruzi sve dokumente u xlsx
+MERGE_DOCUMENTS	napravi tabelu od svih prikačenih obrazaca
+MERGE_DOCUMENTS	spoji popunjene formulare u jedan excel
+MERGE_DOCUMENTS	objedini ove word fajlove u tabelu
+AGGREGATE_QUERY	koliki je prosek plata u Nišu
+AGGREGATE_QUERY	koliko iznosi najmanja kazna
+AGGREGATE_QUERY	ukupan zbir svih iznosa
+AGGREGATE_QUERY	ko ima najveću platu u Beogradu
+AGGREGATE_QUERY	Која је просечна зарада радника из Ниша?
+AGGREGATE_QUERY	koja škola ima najveći budžet
+AGGREGATE_QUERY	saberi sve uplate iz Čačka
+AGGREGATE_QUERY	prosečna starost zaposlenih
+AGGREGATE_QUERY	najmanji iznos iz Subotice
+AGGREGATE_QUERY	maksimalna plata u tabeli
