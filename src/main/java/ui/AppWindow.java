@@ -234,7 +234,9 @@ public class AppWindow extends Application {
                 + "  • Dodajem i menjam redove u Excel tabeli (\"Dodaj Petra Petrovića iz Niša\")\n"
                 + "  • Spajam više tabela po imenu osobe i (Zorka 1.1) više popunjenih obrazaca u jedan Excel\n"
                 + "  • (Zorka 1.2) Popunjavam obrazac iz podataka ukucanih u prompt: \"Popuni uplatnicu sa sledećim podacima: Ime Prezime, Adresa, Mesto; iznos = 300; svrha uplate = Članarina\"\n"
-                + "  • (Zorka 1.3) Isto i za obrasce koje ne poznajem, i sama učim nova imena/mesta iz onoga što upišeš\n\n"
+                + "  • (Zorka 1.3) Isto i za obrasce koje ne poznajem, i sama učim nova imena/mesta iz onoga što upišeš\n"
+                + "  • (Zorka 1.4) Bolje razumem zahteve za spajanje dokumenata i agregatna pitanja (\"Prosek plata iz Beograda\", \"Koja je najveća uplata?\"), i prepoznajem mesto i kad je napisano malim slovom (\"sve iz beograda\")\n"
+                + "  • (Zorka 1.5) Uređivač šablona: \"+ Novi šablon (uredi)\" u panelu Česti šabloni - napravi svoj šablon klikom, bez programiranja, i izvezi/uvezi ga kao .papirco-template fajl\n\n"
                 + "Kako se koristi: prevuci fajl na karticu (ili klikni na nju), pa piši prompt ispod.\n"
                 + "Komande: kucaj / da vidiš listu (/nauci, /ocisti).");
     }
