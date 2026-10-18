@@ -1,0 +1,601 @@
+# Papirco — AI asistent za dokumente
+
+Diplomski projekat: desktop aplikacija koja čita Excel/Word/PDF dokumente i odgovara na prirodne (srpske)
+upite, popunjava Word i PDF obrasce i uređuje Excel podatke — sve preko ručno napisanog Naive Bayes modela i
+regex/deklinacione gramatike, **bez** eksternog LLM-a ili API poziva.
+
+## Pokretanje
+
+Zahteva Java 21 i Maven. Biblioteke: Apache POI 5.3.0 (Excel/Word), Apache PDFBox 2.0.24 + Tabula 1.0.5 (PDF),
+JavaFX 21.0.8 (GUI).
+
+- **GUI (JavaFX):** pokreni `ui.Launcher` (posebna start-klasa koja zaobilazi "JavaFX runtime components are
+  missing" grešku kad se pokreće direktno iz IDE-a bez modularnog classpath-a).
+- **CLI:** pokreni `Main` za interaktivni rad u konzoli (`/file <putanja>`, `/form <putanja>`, `/nauci ...`, `/exit`, prompt).
+
+**Arhiva modela** (`agent.ModelArchive`) — naučeno stanje (intenti/entiteti/aliasi) čuva se kao verzija u `models/`,
+popisana u `models/models.txt` (naziv verzije → `.bin` fajl → vreme). Prva verzija se zove
+**"Zorka 1.0"** (`models/zorka-1.0.bin`). `.bin` fajlovi u `models/` su **fabričke** kopije (čiste - samo ugrađeni
+korpus, bez aliasa i naučenih reči) i ne menjaju se tokom rada: sve što aktivna verzija nauči (povratna informacija,
+`/nauci`, sopstveno učenje) čuva se u njenoj lokalnoj kopiji `models/local/<isti naziv>.bin` (nije u git-u), koja se
+pri sledećem pokretanju učitava umesto fabričke. GUI ima **meni modela** (padajuća lista levo dole, pored dugmeta za slanje) koji prikazuje sve
+verzije iz arhive; biranje druge stavke menja aktivan model za ostatak sesije. Pri pokretanju je aktivna
+**najnovija** verzija iz arhive (trenutno "Zorka 1.5"), a CLI (`Main`) koristi istu kao GUI. Ako je projekat pokrenut sa starijim `ai-model.bin`
+(iz vremena pre arhive), on se pri prvom pokretanju automatski premesti u `models/zorka-1.0.bin` — naučeno stanje
+se ne gubi.
+
+**"Zorka snapshot 1.1"** (`models/zorka-snapshot-1.1.bin`) — sačuvana prvobitna kopija "Zorka 1.0" iz trenutka
+kreiranja 1.1 (bez ikakvih kasnijih dodataka); u meniju je samo za poređenje/vraćanje, bez funkcije spajanja.
+
+**"Zorka 1.1"** (`models/zorka-1.1.bin`) — registrovana kao tačna kopija naučenog stanja "Zorka 1.0" u trenutku
+kreiranja (nasleđuje sve dotad naučeno, pa se dalje samostalno dotrenirava nezavisno od "Zorka 1.0"). Aktivira se
+u istom meniju modela. Dok je aktivna, kartica **"Popuni formular"** dobija dodatnu sposobnost: prevlačenje (ili
+klik pa izbor preko birača fajlova) **više VEĆ POPUNJENIH primeraka istog Word obrasca odjednom** ne učitava samo
+jedan kao prazan šablon, nego ih **čita unazad** (`form.DocxFormReader`) i spaja u **jedan Excel** — zaglavlja su
+nazivi polja obrasca, svaki red je jedan fajl. Van "Zorka 1.1" kartica se ponaša kao pre (učitava se samo prvi
+prevučeni/izabrani fajl). Vidi "Čitanje unazad iz popunjenog Word obrasca" u odeljku 2.
+
+**"Zorka 1.2"** (`models/zorka-1.2.bin`, **podrazumevana**) — kopija stanja "Zorka 1.1" (nasleđuje sve njene
+mogućnosti) uz **popunjavanje obrasca iz podataka ukucanih u prompt** (`agent.PromptFormData`), bez ijedne učitane baze:
+
+    Popuni uplatnicu sa sledećim podacima: Milica Vučićević, Šarenik BB, Ivanjica; svrha uplate = Za karijer centar;
+    primalac = Šumarski fakultet u Beogradu; iznos = 300; valuta = RSD; račun primaoca = 840-32896845-12; model = 97;
+    poziv na broj = 19-02268-742121-74-04-940
+
+- obrazac se bira po pominjanju u promptu ("uplatnicu"/"nalog za uplatu" → Nalog za uplatu, ugrađeni šablon se
+  učita sam) ili se koristi već učitan šablon;
+- uvodni deo bez naziva polja (ime, adresa, mesto) ide u prvo polje za osobu (uplatilac: ime u prvom redu, adresa i
+  mesto u drugom); `polje = vrednost` popunjava odgovarajuća polja; slovne greške u nazivu polja se ispravljaju
+  ("svhra uplate", "racn primaoca", "modle" → tačno polje), a pisma latinica/ćirilica su oba dozvoljena;
+- ako je uz to učitana baza, koristi se SAMO da se vrednostima vrati pravopis (dijakritici) kad ista vrednost postoji
+  u bazi - redovi baze se ne traže; ukucane reči bez dijakritika, kojih nema u bazi, ostaju kako su ukucane;
+- posle popunjavanja asistent pita "Da li je ovo bilo uspešno odrađeno?" (uči iz odgovora). Stariji modeli (1.0,
+  snapshot 1.1) se ponašaju kao pre; 1.1 nema ovo popunjavanje.
+
+**"Zorka 1.3"** (`models/zorka-1.3.bin`, **podrazumevana**) — kopija stanja "Zorka 1.2" uz dve dodatne mogućnosti,
+obe dostupne samo u ovoj i budućim verzijama (proverava se preko `AppWindow.modelAtLeast`, koje čita "Zorka
+&lt;glavna&gt;.&lt;sporedna&gt;" iz naziva aktivnog modela):
+
+- **Popunjavanje iz ukucanih podataka radi i za obrazac koji aplikacija NIKAD ranije nije videla** — ne samo za
+  8 ugrađenih (Nalog za uplatu, Priznanica i 6 Word obrazaca). Kad se učita `.docx`/`.pdf` bez unapred pripremljene
+  mape naziva polja, svako prazno polje otkriveno u tekstu (tekst neposredno ispred `___`, videti
+  `model.FormTemplate.detectBlanks`) **samo postaje sopstveni naziv** — isti mehanizam koji za poznate obrasce ručno
+  piše `form.PdfTemplateFields`/`form.DocxFormTemplates` ovde se dešava automatski, na licu mesta. Koje od otkrivenih
+  polja predstavlja osobu (za uvodni deo bez naziva polja) se **pogađa po rečima u samoj labeli** ("ime", "prezime",
+  "kandidat", "podnosilac"... vidi `agent.PromptFormData.guessIdentityField`) — NE uvek prvo polje u dokumentu, jer
+  stvarni obrasci često prvo nabrajaju druge podatke (npr. naziv ustanove) pre imena osobe. Kad je već učitan BILO
+  KOJI dokument (poznat ili nepoznat), slučajno poklapanje reči iz rečenice sa nazivom nekog DRUGOG poznatog obrasca
+  se ignoriše - ne zamenjuje se ono što je korisnik već učitao. Rezultat: "Popuni \<bilo koji učitan obrazac\> sa
+  sledećim podacima: ..." radi identično kao za Nalog za uplatu, bez obzira da li je aplikacija ikad videla taj
+  tačan dokument.
+  - **Provereno na stvarnom, spolja pribavljenom dokumentu** — pravi konkursni formular Ministarstva prosvete
+    (mpn.gov.rs), koji aplikacija nikad ranije nije videla: sva 4 tipkana polja tačno popunjena, uključujući slučaj
+    gde ime kandidata NIJE prvo polje u dokumentu (ispred njega ide naziv ustanove) - `guessIdentityField` ga ipak
+    tačno prepozna po rečima "име"/"презиме"/"кандидат" u labeli.
+- **Sopstveno učenje novih entiteta** — vrednost upisana u polje koje identifikuje osobu/mesto/ustanovu (uplatilac,
+  ili polje pogođeno preko `guessIdentityField` kod nepoznatog obrasca) se odmah, bez potvrde, trajno uči kao entitet
+  (`agent.AIModel.teachEntity`, isto što i `/nauci <ime>`) — bezbedno jer je vrednost direktno ukucana od korisnika za
+  baš to polje, ne pogođena. Reč/fraza koja pri tom nastane (npr. nečije ime) ostaje trajno prepoznata u SVIM
+  budućim upitima (pretragama, popunjavanju...), ne samo u tom jednom promptu, i preživljava snimanje/učitavanje
+  modela. Nazivi polja i vrednosti drugih polja (npr. "Iznos", "Model", brojevi računa) se NE uče — samo vrednosti
+  polja označenih kao identitet, i samo reči koje liče na sopstvenu imenicu (počinju velikim slovom, bez cifara).
+
+**"Zorka 1.4"** (`models/zorka-1.4.bin`) — kopija stanja "Zorka 1.3", dotrenirana novim korpusom namere i
+entiteta (naučeno stanje iz 1.3 se ne gubi):
+
+- Klasifikator namere dobija **dve nove namere**, pored EXTRACT_INFORMATION/FILL_FORM: **MERGE_DOCUMENTS**
+  ("Spoji ove dokumente u excel") i **AGGREGATE_QUERY** ("Prosek plata iz Beograda", "Koja je najveća uplata?").
+  Stvarnu odluku i dalje donosi `PromptRouter`/regex (`isMergeFormsRequest`, `AIModel.hasAggregateWord`) — ovo je
+  drugi, probabilistički signal nad istim obrascima, i omogućava da se oba slučaja treniraju preko dijaloga
+  "Da li je ovo bilo uspešno odrađeno?" (ranije spajanje uopšte nije prolazilo kroz taj dijalog).
+- Dijalog za ispravku pogrešne namere ("Ne" → "Pogrešno popunjeno") sada, pošto postoje 4 namere umesto 2, **nudi
+  izbor preostale 3** (umesto da automatski pretpostavi "suprotno od FILL_FORM/EXTRACT_INFORMATION") — korisnik
+  bira tačnu nameru, i baš ta se uči.
+- **Ekstrakcija entiteta prepoznaje mesto napisano malim slovom** kad ga neposredno uvodi predlog koji u srpskom
+  nedvosmisleno traži genitiv — "iz", "od", "kod" (isti skup koji `form.Filler` već koristi za deklinaciju) — npr.
+  "izdvoj sve iz beograda u eksel" sada prepoznaje "beograda" kao entitet (ranije je veliko slovo bilo skoro jedini
+  signal, pa je ovakva rečenica bila progledana). Novo obeležje modela je prethodna reč (`AIModel.tokenFeatures`,
+  "prev="), sa sopstvenim ugrađenim korpusom (`agent.EntityCorpus`, trenira se nezavisno od `IntentCorpus` preko
+  iste verzionisane šeme). **Poznat kompromis**: pošto "iz"/"od"/"kod" ponekad uvode i običnu imenicu koja NIJE
+  mesto (npr. "vratio se iz prodavnice"), retka, potpuno nova reč u tom položaju može pokatkad biti pogrešno
+  prepoznata kao entitet — jeftino u praksi, jer se svaki entitet dalje ionako proverava protiv učitanih podataka.
+
+**"Zorka 1.5"** (`models/zorka-1.5.bin`, **podrazumevana**) — kopija stanja "Zorka 1.4" (bez novog treninga; ovo
+je kapija za novu UI mogućnost, ne izmena modela) koja otključava **Uređivač šablona** — vidi odeljak 9.
+
+## Funkcionalnosti
+
+### 1. Razumevanje namere
+Svaki upit se klasifikuje preko ručno treniranog Naive Bayes klasifikatora kao **EXTRACT_INFORMATION**
+(pitanje/pretraga), **FILL_FORM** (davanje/dodavanje podataka ili popunjavanje obrasca), **MERGE_DOCUMENTS**
+("Zorka 1.4" — spajanje više popunjenih obrazaca u Excel) ili **AGGREGATE_QUERY** ("Zorka 1.4" — prosek/zbir/
+najveća/najmanja). Za poslednje dve, stvarnu odluku i dalje donosi pravilo/regex (`PromptRouter`,
+`AIModel.hasAggregateWord`), ne klasifikator — on je drugi, probabilistički signal i osnova za učenje iz dijaloga
+potvrde. Dijalog za potvrdu omogućava ispravku pogrešne klasifikacije u trenutku (sa 4 moguće namere, "Ne" →
+"Pogrešno popunjeno" nudi izbor preostale 3, ne automatsko "suprotno"), a ispravka odmah dodatno trenira model.
+
+**Ugrađeni korpus za trening** (`agent.IntentCorpus`, verzija 4, ~3.050 primera: 1.385 popunjavanje / 1.133
+pitanja / 140 spajanje dokumenata / 390 agregatni upit): stotine načina da se traži popunjavanje
+obrasca (glagoli, nazivi obrasca, "možeš li da…", "trebam…", "hajde…", sa imenima u padežu, sa uslovima i ukucanim
+vrednostima), pitanja o podacima, izjave koje dodaju podatke, zahtevi za spajanje dokumenata i agregatna pitanja.
+Generiše se deterministički iz kombinacija, pa je uvek isti. Klasifikator gleda reči bez dijakritika i pisma
+("Napravi", "napravi", "НАПРАВИ" su isto). Kad se korpus promeni, poveća se `IntentCorpus.VERSION` i svaka
+sačuvana verzija modela (vidi "Arhiva modela" gore) se pri sledećem pokretanju **jednom ponovo istrenira** —
+naučeni entiteti i aliasi se ne diraju. Entiteti imaju sopstveni, odvojeno verzionisan korpus (`agent.EntityCorpus`,
+vidi "Zorka 1.4" gore) sa istim mehanizmom ponovnog treniranja.
+
+**Usmerivač promptova** (`agent.PromptRouter`): uz učitan šablon i dokument, odluku šta prompt znači ne donosi
+sam klasifikator (koji može da pogreši) nego pravila, a prikazana namera se uskladi sa tom odlukom. Redosled:
+
+1. počinje glagolom izmene ("Dodaj…", "Unesi…", "Upiši…", "Izmeni…") → **izmena tabele**;
+2. sadrži glagol koji znači "napravi/popuni" (popuni, ispuni, napravi, kreiraj, izradi, generiši, pripremi, izdaj,
+   štampaj, sastavi… uključujući oblike "popunite", "napraviš", i **slova pogrešno ukucana za jedno mesto**:
+   "popuny", "narpavi") → **popuni šablon**, čak i ako je rečenica pitanje ("Možeš li da napraviš…?");
+3. pominje sam obrazac (nalog, uplatnica, obrazac, formular, šablon, naziv ili nadimak šablona) → **popuni
+   šablon**, osim ako počinje upitnom rečju bez učtivosti ("Koliki je iznos uplatnice za Luku?" je pitanje);
+4. sadrži ukucane vrednosti polja ("iznos 5000, svrha članarina") → **popuni šablon**;
+5. izjava sa novim podacima ("Marko Markovic je iz Beograda") → **izmena tabele**;
+6. pitanje (upitnik, upitna reč — Ko/Koliko/Kada/Kad/Gde/Da li/Ima li/Je li/Postoji li…, "Zanima me…", agregat
+   najveća/prosečna/zbir) → **odgovor u četu**;
+7. gola osoba ili uslov koji nađe redove ("Luka Jovanović", "za Luku Jovanovića", "svi iz Beograda") → **popuni šablon**.
+
+Reči koje su vrednosti u bazi (npr. prezime Popović ili Štampar) se ne mešaju sa glagolima, a ni obične reči koje
+samo liče na glagol ("popust", "sastanak", "izrazi", "izdanje", "spreman"). Ako korisnik u dijalogu
+ispravi nameru, njegova ispravka ima prednost nad odlukom usmerivača.
+
+**Pitanja i naredbe ne menjaju podatke.** Upit sa upitnikom ili upitnom rečju na početku ("Ko…", "Koliko…",
+"Da li…", "Prikaži…") i naredba za pravljenje obrasca ("Popuni…", "Ispuni…", "Napravi…", "Kreiraj…", "Izradi…",
+"Pripremi…") se nikad ne tumače kao izjava sa novim podacima, pa ne mogu da dodaju red ili kolonu niti da naprave
+`… - dopuna.xlsx` (čak ni kad sadrže "=", npr. "Napravi uplatnicu za korisnika sa ID = 1"). Podaci se menjaju
+samo izjavama ("Marko Markovic je iz Beograda", "Dodaj Petra Petrovića…").
+
+**Trening nad bazama podataka** (`src/main/resources/training/intent-data.tsv`, uključeno od korpus verzije 3,
+4.151 primera — 2.353 pitanja / 1.798 popunjavanje): pored
+ručnog korpusa, uključeni su primeri generisani iz baza `Desktop\Data\01–08` — pitanja o kolonama ("telefon direktora
+za OŠ …"), redovima, grupama i agregatima (EXTRACT_INFORMATION) i zahtevi za popunjavanje svih 10 obrazaca sa
+nadimcima obrasca, osobama, grupama i ukucanim vrednostima (FILL_FORM). Ukupno (ručni korpus + ovaj fajl, korpus
+verzija 4): **7.199 primera**. Klasifikator ignoriše reči koje nikad nije video
+(imena ustanova). Na primerima koji nisu korišćeni za trening: FILL 100%, EXTRACT ~96%. Delimični nazivi kolona
+("budžet", "telefon direktora", "naziv prve aktivnosti") rešava `agent.HeaderResolver` (sinonimi, redni brojevi, reči iz
+vrednosti kolone); Excel listovi sa opisom kolona/napomenama i latinična kopija ćiriličnog lista se ne pretražuju.
+Provera nad bazama 01–08: izvlačenje 2.697/2.700, popunjavanje obrazaca 727/727 (jedan red, "za sve iz X", više osoba,
+ukucane vrednosti, baza + ukucano).
+### 2. Pretraga / izvlačenje informacija
+- **Vrednosni filteri** — bilo koja pomenuta vrednost ćelije, kombinovano sa AND (npr. "ljudi iz Beograda koji su zaposleni").
+- **Više vrednosti u istoj koloni = ILI** — "iz Beograda i Novog Sada", "Luka Jovanović i Milan Stojanović": ako delovi
+  upita (razdvojeni sa "i", "te", "ili" ili zarezom) traže iste kolone sa različitim vrednostima, uslovi se ne mogu
+  ispuniti istovremeno pa znače ILI. "Ime Marko i grad Beograd" ostaje I.
+- **Pretraga preko `Kolona = Vrednost` i "Kolona Vrednost"** — "korisnik sa ID = 1", "id=7", "ID 5", "id: 5",
+  "poziv na broj 731262-13": ako kolona postoji i neki red ima TAČNO tu vrednost, to je pretraga tog reda (radi i za
+  vrednosti od jednog znaka, koje se inače ne prepoznaju). Više vrednosti iste kolone znači ILI: "ID = 4 i ID = 5"
+  vraća oba reda. Radi i za pitanja ("Koliki je iznos za korisnika sa ID = 1?" → `5000`).
+- **Brojni opsezi** — "veća plata od X", "manje od X", "između X i Y", fleksibilan red reči, komparativni pridevi;
+  sa dijakriticima ili bez njih i na ćirilici ("više od", "vise od", "више од", "između", "izmedju", "између").
+  "Veće/više od", "preko", "iznad", "manje od", "ispod" su **stroge** granice (X se ne računa), "između" je zatvoren
+  interval. Broj iz izraza opsega nije ujedno i vrednost ćelije: "veće od 10000" ne traži i red sa TAČNO 10000.
+- **Reči višečlane ćelije stoje jedna uz drugu** — "Novi Sad" se prepoznaje samo kad su "novi" i "sad" susedne
+  (u bilo kom redosledu, sa padežima: "u Novom Sadu", "Jovanović Luka"); "napravi novi nalog … sad" ne traži grad.
+- **Duža vrednost obuhvata kraću** — "sve uplate za Univerzitet u Beogradu" ne dodaje i grad Beograd kao uslov, jer
+  je "Beogradu" već deo naziva primaoca.
+- **Agregati** — MAX ("najveća/najveći/maksimalna"), MIN ("najmanja/minimalna"), AVERAGE ("prosečna/prosek") i
+  SUM ("zbir/suma/sabir"). Bez eksplicitno pomenute kolone bira se "prava" brojna kolona (iznos, plata…), a ne
+  kolone-identifikatori (ID, poštanski broj, šifra, model, poziv na broj…) — "najveća uplata" vraća najveći
+  iznos, ne najveći ID.
+- **Negacija po klauzuli** — "nije"/"nisu" invertuje samo klauzulu u kojoj stoji (klauzule razdvajaju zarez,
+  "a", "ali"): "Ko je iz Beograda **a nije** zaposlen?" = Grad je Beograd I Zaposlen je Ne.
+- **Boolean kolone** — pomenuta Da/Ne kolona se tretira kao implicitan filter.
+- **Pametan izbor kolona** — prikazuju se samo kolone relevantne za upit; `Ime`/`Prezime` se UVEK prikazuju za
+  konkretnu osobu, čak i kad su iskorišćene kao filter. Reč zaglavlja koja stoji samo unutar tražene vrednosti
+  ("stari **grad**") ne računa se kao pominjanje kolone.
+- **Ista vrednost u više kolona** — kad se fraza poklopi u dve kolone (škola "Stari grad" u opštini "Stari grad"),
+  kolona se bira po reči tik ispred vrednosti ("u **opštini** Stari grad" → opština, "**škole** Stari grad" → naziv
+  škole), ili po tome koja kolona vrednost ponavlja bar 3× češće ("u Starom gradu"). Bez jasnog signala ostaje
+  presek filtera.
+- **Jače poklapanje pobeđuje** — celija čije se SVE reči pojavljuju u upitu (uz padežne oblike) pobeđuje ćeliju
+  poklopljenu samo tolerancijom prefiksa, a među jakima pobeđuje ona sa više reči ("Vožd Karađorđe" pre
+  "Karađorđe"; "Petra Stefanovića" pre imena "Stefan").
+- **Tolerancija na srpsku gramatiku** — ćirilica↔latinica, deklinacija imenica/prideva (akuzativ, genitiv,
+  lokativ, instrumental, nepostojano "a": Petar→Petra), pa "Beogradu"/"Beograda"/"Beograd" sve poklapaju isto
+  mesto. **Dijakritici nisu obavezni** — "Cukarica" i "Čukarica" su isto, kao i "vozd karadjordje" i "Vožd Karađorđe".
+- **Ekstrakcija entiteta** — prepoznaje imena/mesta iz slobodnog teksta (npr. "sve o Novak Djokovic"), uključujući
+  ime na početku rečenice ("Marko Markovic je iz Beograda" — model inače uči da je prva reč glagol), i (od "Zorka
+  1.4") mesto malim slovom odmah posle "iz"/"od"/"kod" ("izdvoj sve iz beograda u eksel" — vidi "Zorka 1.4" gore).
+- Ako ništa strukturirano ne poklopi upit, pada na pretragu teksta/reda sa najvećim preklapanjem reči.
+- **Brojevi u bilo kom formatu** — `5000`, `5,000.00`, `5.000,00`, `1.234.567`, `12 500` (`utils.NumberParser`); Excel
+  ćelije se čitaju nezavisno od jezika Windows-a (ista tabela daje iste vrednosti na srpskom i engleskom sistemu).
+- **"Nisam siguran da mogu to da uradim."** — odgovor kad prompt ne traži ništa što asistent ume: ne pominje nijednu
+  vrednost, kolonu ni reč iz učitanog dokumenta niti ime/mesto ("napiši mi pesmu", "Koliko je sati?"), a bez učitanog
+  dokumenta kad nije ni pitanje, ni obrazac, ni izmena tabele (`PromptRouter.looksActionable`). Posle takvog odgovora
+  se ne pita "Da li je ovo bilo uspešno odrađeno?".
+
+**Spajanje (JOIN) više tabela** (`agent.TableJoiner`) — kad se preko dugmeta "+" prikači drugi/treći dokument (do
+3, vidi odeljak 8), tabele koje dele **dovoljno istih punih imena** (ista osoba upisana u više fajlova) se
+automatski spajaju u jednu: "izdvoj sve o Luki Lukiću" tada vrati njegove podatke iz **svih** prikačenih fajlova
+odjednom (npr. grad iz jednog fajla i telefon iz drugog, u jednom odgovoru), radi i za popunjavanje obrasca —
+polje šablona može doći iz **bilo kog** od spojenih fajlova. Ime se prepoznaje bez obzira da li je tabela
+zapisuje kao jednu kolonu ("Ime i prezime") ili dve ("Ime"/"Prezime"), tolerantno na pismo/velika slova. Red bez
+para u drugoj tabeli (nepoznato ime, ili ime kog nema nigde drugde) ostaje kao svoj red — polja iz tabele u kojoj
+ga nema jednostavno ostaju **prazna**, ništa se ne gubi (FULL OUTER JOIN). Dve tabele se spajaju samo ako dele
+**bar 2** ista puna imena KOJA POKRIVAJU BAR 30% manje tabele — obično poklapanje nekoliko čestih imena između
+dva inače nepovezana fajla (npr. dve odvojene baze od po nekoliko stotina ljudi) tu granicu ne prelazi, pa
+ostaju odvojene.
+
+### 3. Izvoz rezultata pretrage
+Odredište rezultata kaže sam prompt, bez dijaloga: **"... u excel"** (`eksel`, `xlsx`, "u jedan excel fajl") pravi nov
+Excel na Desktopu, **"... u word"** (`docx`, "u Word dokument") pravi Word sa naslovom i tabelom, a **"... u četu"** ili bez
+ikakvog odredišta rezultat ostaje u četu (`PromptRouter.resultDestination`; deo prompta o odredištu se izbacuje pre
+pretrage). Izvezeni fajl sadrži samo kolone stvarno relevantne za taj upit. Ime firme koje sadrži "Excel" ("radi u
+firmi Excel") ne aktivira izvoz, jer mora da stoji iza predloga ("u", "kao", "na"...) ili glagola izvoza.
+### 4. Popunjavanje obrazaca (Word i PDF)
+Učitava `.docx` ili `.pdf` šablon (ili ugrađeni Excel budžet), poklapa labelu svakog praznog polja sa odgovarajućom kolonom podataka
+(deklinaciono/pismo-tolerantno) i popunjava ga — za **jednu** osobu ili za **sve** osobe koje odgovaraju upitu
+odjednom ("za Luku i Milana", "za sve iz Beograda"), svaka u svom fajlu.
+
+- **Šta se tačno popunjava (uslovi)** — pored imena osobe, obrazac se može tražiti i uslovom: "za sve uplate veće od
+  10000" / "manje od 2500" / "između 3000 i 8000", "za sve koji su uplatili članarinu", "za sve uplate sa svrhom
+  Uplata školarine", "za sve uplate za Univerzitet u Beogradu", "za korisnika sa ID = 5" / "ID 5", "za poziv na
+  broj 731262-13", "za najveću / najmanju uplatu", "za sve uplate Luke Jovanovića" (svaka uplata jedan fajl). Više
+  osoba u jednom promptu: "za A i B", "za A, B i C".
+- **"Za sve"** — bez ikakvog uslova ("napravi uplatnice za sve", "za sve uplate") znači SVAKI red baze; ako u
+  rečenici ostane bilo šta što liči na uslov ("za sve iz Atlantide") ne pravi se ništa. Više od 20 fajlova odjednom
+  traži potvrdu (`Biće napravljeno N popunjenih fajlova. Nastaviti?`).
+- **Vrednosti ukucane u prompt** (`agent.FieldOverrides`) — za šablone koji navode nazive polja (Nalog za uplatu)
+  vrednosti se mogu ukucati direktno i imaju prednost nad bazom: "napravi uplatnicu: uplatilac Marko Marković,
+  primalac Škola programiranja, iznos 12500 dinara, račun 160-1234567890123-12, svrha školarina, model 97, poziv na
+  broj 55-123". Dozvoljeni su i oblici "iznos = 800", "iznos: 3.500,50", "iznos je 1000", "sa iznosom 12500",
+  "svrha uplate: pomoć", razdvajači zarez / tačka-zarez, cirilica, i naziv polja u padežu ("svrhom", "iznosom").
+  **Bez naziva polja** se prepoznaju iznos uz valutu ("3500 dinara", "7.200,00 rsd", "100 eur" → i polje valuta) i
+  broj računa oblika `160-1234567890123-12`. Iznos se formatira `12.500,00`, a slova prve reči postaju velika.
+  - **Baza + ukucano** — "napravi uplatnicu za Luku Jovanovića, iznos 7000" uzima red Luke Jovanovića iz baze, a
+    iznos zamenjuje ukucanim; bez ijednog reda u bazi pravi se jedan obrazac samo od ukucanih vrednosti (polja bez
+    vrednosti ostaju prazna, fajl se zove po prvoj ukucanoj vrednosti).
+  - **Vrednost kao pretraga, a ne kao unos** — iza "za"/"na ime" polja uplatilac, primalac, poziv na broj i račun su
+    pretraga baze ("za uplatioca Luku Jovanovića", "za poziv na broj 731262-13"); bez "za" isti tekst je ukucana
+    vrednost ("uplatilac Zoran Zorić"). Kad rečenica ima "sve", vrednost koja postoji u bazi je uslov ("za sve uplate
+    sa svrhom Članarina"), a ne ukucan unos.
+- **Polje bez odgovarajuće kolone se preskače** — ostaje prazno, ne dobija "najbližu" vrednost. Nema pogađanja
+  prve kolone, a tabela sinonima ("grad"~"mesto"~"odakle"~"iz") važi samo za labele koje ne govore ništa
+  drugo ("koji je iz" → Grad, ali "Mesto i datum prijema" se preskače). Aplikacija u četu navodi šta je
+  preskočeno: `Preskočena polja (nema odgovarajuće kolone u bazi ni ukucane vrednosti): potpis uplatioca`, a pre
+  snimanja ispisuje vrednosti koje će se upisati u polja (prvih nekoliko obrazaca).
+- **Ime i prezime u svim oblicima baze:**
+  - razdvojene kolone `Ime`, `Prezime` → polje "Ime i prezime" dobija `Luka Jovanović`, "Prezime i ime" dobija
+    `Jovanović Luka`;
+  - jedna spojena kolona (`Puno ime`, `Ime i prezime`, ćirilični `Презиме и Име`) → polja "Ime" i "Prezime" se
+    razdvajaju; redosled odlučuje to koja je reč poznato ime (zaglavlje često laže), a tek onda redosled u zaglavlju;
+  - naslov koji imenuje osobu ("Радник месеца", "Student", "Polaznik") dobija puno ime;
+  - polje o srodniku ("Ime oca", "Prezime majke") se popunjava SAMO kolonom koja isto govori o srodniku, nikad
+    imenom same osobe;
+  - ako baza nema kolonu imena, polje se preskače (ne pada na sinonime).
+- **PDF (AcroForm)** — čita prava formularska polja (`getFieldTree()`), popunjava ih i snima. Rade i
+  Adobe LiveCycle (XFA) formulari (XFA sloj se uklanja da upisane vrednosti budu vidljive) i "zaključani"
+  (enkriptovani) PDF-ovi (zaštita se skida pre snimanja). PDF bez formularskih polja pada na detekciju
+  praznina po tekstu (`___`), isto kao `.docx`.
+- **Dijakritici u PDF-u** — ugrađeni font polja često nema č, ć, đ (WinAnsi). Tada se u polje ugradi
+  **Liberation Sans** (uključen u `src/main/resources/fonts/`, SIL OFL; izgled kao Arial, pokriva latinicu i
+  ćirilicu) i vrednost se upisuje sa dijakriticima; veličina i boja teksta ostaju. Font se ugrađuje u celosti
+  (ne kao podskup) — podskup se upisuje tek pri snimanju, a izgled polja se gradi pre toga. Tek ako ni to ne
+  uspe, vrednost se upisuje bez dijakritika.
+- **Imena generisanih fajlova** — uvek `<na šta se odnosi> - <šta je urađeno>`, bez vremenske oznake i bez "_"
+  (podvlake i crtice iz naziva šablona postaju razmaci), a postojeći fajl se nikad ne pregazi (dobija " (2)", " (3)"…):
+  - popunjeni obrasci (PDF i Word) idu u folder `<naziv šablona> - popunjeno` na Desktopu (npr. `Nalog Za Uplatu -
+    popunjeno`), jedan fajl po osobi: `Luka Jovanović - Nalog Za Uplatu - popunjeno.pdf`;
+  - izvod pretrage (Excel/Word): `<osoba ili grad iz upita> - izvod.xlsx` (npr. `Пожаревац - izvod.xlsx`); bez
+    prepoznatog predmeta ime uzima naziv učitanog dokumenta;
+  - spojeni obrasci: `<naziv obrasca> - spojeno.xlsx`; izmena Excela preko četa: `<naziv fajla> - dopuna.xlsx`;
+    izvezen razgovor: `Papirco - razgovor.txt` (ili `<naziv dokumenta> - razgovor.txt` kad je prikačen samo jedan).
+- **Koji šablon se popunjava** — uz učitan šablon o tome odlučuje usmerivač (vidi odeljak 1): prompt se odnosi na
+  šablon ako sadrži glagol "napravi/popuni", pominje obrazac (naziv sa razmacima ili donjim crtama — "nalog za
+  uplatu", "Nalog_Za_Uplatu" — u padežu, velikim slovima i bez dijakritika; opšte reči nalog/uplatnica/obrazac/
+  formular/šablon; ili neki njegov **nadimak** — vidi odeljak 5), sadrži ukucane vrednosti polja, ili je gola osoba/
+  uslov koji nađe redove ("Luka Jovanović", "Uplatnica za Luku"). Pitanja i izjave sa novim podacima ne popunjavaju
+  šablon. Primeri koji svi popunjavaju nalog: "trebam nalog za uplatu za Luku Jovanovića", "Ajde napravi ono za
+  Milana Nikolića", "Nalog Luke Jovanovića", "Uplatnica: Luka Jovanović", "da li možeš da napraviš uplatnicu za …",
+  "Штампај налог за уплату за Луку Јовановића", "molim te, ako možeš, popuni nalog za …".
+
+### 4a. Čitanje unazad iz popunjenog Word obrasca ("Zorka 1.1")
+`form.DocxFormReader` radi suprotno od `Filler`/`DocxFormTemplates`-punjenja: iz VEĆ POPUNJENOG `.docx` primerka
+jednog od 6 poznatih Word obrazaca (tabela iznad, oni sa `DocxFormTemplates` definicijom) izvlači nazad tačno one
+vrednosti koje su upisane, poredeći ga sa ugrađenim praznim originalom na istoj strukturnoj poziciji (tabela/red/
+kolona ili paragraf-sidro) — mnoge vrste polja samo DODAJU tekst ili delimično zamene deo paragrafa, pa se granica
+između nepromenjenog teksta šablona i upisane vrednosti ne može odrediti bez originala za poređenje.
+
+- **`DocxFormReader.detectTemplate(doc)`** — prepoznaje KOJI je od 6 poznatih obrazaca dati fajl (popunjen ili
+  prazan, drugačije nazvan) tako što proveri koliki procenat sidara/polja tog obrasca postoji u dokumentu; vraća
+  najbolje poklapanje ako je ≥ 70%. Ispravno prepoznaje svih 6 obrazaca kad im se da njihov sopstveni prazan original.
+- **Čitanje po vrsti polja** — svaka od 11 vrsta (`CELL`, `CELL_APPEND`, `CELL_REGEX`, `CELL_YESNO`, `APPEND`,
+  `AFTER_HEADING`, `REGEX`, `UNDERSCORE_ABOVE`, `UNDERSCORE_LINES`, `CHECK`, `REPLACE_PARAGRAPH`) ima svoju obrnutu
+  logiku (diff prefiksa, diff regex-a naspram crta za popunjavanje, poređenje numeracije liste za kućice…).
+  Paragraf/ćelija na koju se sidro odnosi se u popunjenom dokumentu traži i po **istoj apsolutnoj poziciji** kao u
+  originalu kad sidro samo po tekstu više ne uspe da se nađe (npr. sidro "У _" za polje "mesto" namerno obuhvata deo
+  prazne linije, pa posle popunjavanja više ne postoji doslovno u tekstu) — pozicija je pouzdana jer popunjavanje
+  ne dodaje/uklanja paragrafe, samo menja tekst unutar njih.
+- **Više praznina u istom paragrafu** (npr. "дана ___20__ године" — dan/mesec i godina u istom paragrafu, bez
+  razdvajača) razrešava se poravnanjem statičkih delova teksta počev **od kraja paragrafa unazad**, da se izbegne
+  da upisana vrednost slučajno sadrži isti kratak statički razdvajač (npr. dan="20").
+- **Kućica (CHECK)** može da se pročita samo kao označena/neoznačena ("Da"/ništa) — tačan tekst koji ju je markirao
+  (npr. "X" u bazi) se ne može povratiti, samo činjenica da je označena.
+- **Provera tačnosti** — round-trip test: isti (već 100%-tačno dokazan) tok punjenja stvarnim redovima baze u svih
+  6 obrazaca, pa čitanje popunjenog rezultata nazad i poređenje sa tačno onim što je upisano — **9806/9806** polja
+  tačno (40 redova × 6 obrazaca, uz normalizaciju pisma za poređenje i posebno pravilo za kućice).
+- **Spajanje promptom** — u modelu "Zorka 1.1" isto radi i tekstom u četu: "Spoji ove dokumente u eksel",
+  "objedini obrasce u jedan excel", "prebaci sve ove fajlove u xlsx", "napravi excel od ovih obrazaca"
+  (`PromptRouter.isMergeFormsRequest` — glagol spajanja, ili glagol pretvaranja + popunjeni obrasci/"ove dokumente",
+  + reč Excel, tolerantno na ćirilicu, padeže i grešku u "excel/eksel/ekscel/exel"; ne aktivira se ni na jedan od
+  ~6.700 primera korpusa namere, što proverava `PromptRouterTest`). Spaja SVE prikačene `.docx` fajlove. Kad prikačeni
+  fajlovi nisu prepoznati popunjeni obrasci (npr. obična Excel baza), ista rečenica je izvoz pretrage
+  ("izvezi sve iz Beograda iz ovog fajla u excel", "izvuci podatke iz dokumenta u excel"), ne spajanje. U "Zorka 1.1" broj prikačenih dokumenata (dugme "+") **nije ograničen** (u ostalim
+  modelima ostaje 3); u "Zorka 1.0" prompt samo javlja da treba izabrati "Zorka 1.1". Sopstvene fraze se uče
+  komandom `/nauci <fraza> = spoji u excel` (npr. `/nauci saberi mi to = spoji u excel`) — čuvaju se kao alias u
+  aktivnom modelu, pa posle toga svaki prompt koji sadrži tu frazu spaja obrasce.
+- **Spajanje više popunjenih primeraka u Excel** — dok je aktivan model "Zorka 1.1" (vidi "Pokretanje" gore),
+  kartica "Popuni formular" prevlačenjem ili izborom **više fajlova istog obrasca odjednom** umesto učitavanja
+  jednog praznog šablona pokreće `AppWindow.loadFilledFormsAndExport`: svaki fajl se prepozna (`detectTemplate`),
+  pročita nazad (`DocxFormReader.read`) i spoji u jedan `.xlsx` (`Filler.exportExcel`) — zaglavlja su nazivi polja
+  obrasca, svaki red jedan fajl. Fajl koji nije prepoznat, ili je drugačiji obrazac od ostalih, se preskače uz
+  poruku u četu, ne prekida ceo posao.
+
+### 5. Gotovi šabloni (desni panel)
+Panel "ČESTI ŠABLONI" sadrži šablone ugrađene u aplikaciju (`src/main/resources/templates/`); klik na red učitava
+šablon u karticu "Popuni formular". Šabloni **ne ulaze u istoriju fajlova**. Panel se skroluje, a tačka i oznaka
+tipa pokazuju vrstu fajla (crveno PDF, plavo Word, zeleno Excel). Novi šablon se dodaje tako što se fajl stavi u
+`templates/` i doda jedan red `addTemplateEntry(...)` u `buildTemplatesPanel()`.
+
+Ugrađeno je 10 šablona (zvanični obrasci) i **svih 10 se popunjava**; svaki ima bazu podataka (`Desktop\Data\01…08`, list
+"Polje u obrascu" u svakoj bazi kaže koja kolona ide u koje polje):
+
+| Šablon | Tip | Kako se popunjava |
+|---|---|---|
+| Nalog za uplatu | PDF | 12 polja formulara mapirana u labele; vrednosti iz baze i ukucane (vidi dole) |
+| Priznanica – republička taksa i troškovi posebne usluge | PDF | 15 polja (`TextField1[0..14]`) mapirano u labele (DKP, broj, datum, ime i prezime, konzularna usluga, tarifni broj/iznos za odeljke A i B, član 10 i 11, ukupno, potpis službenog lica); iznosi u formatu novca, "ukupno" sa valutom |
+| Zahtev – informacije od javnog značaja | DOCX | organ vlasti, 7 kućica (☒ za izabrane opcije), opis tražene informacije po redovima, podaci tražioca ispod crta, mesto/datum |
+| Zahtev – informacije o lokaciji | DOCX | datum, podaci podnosioca, parcela/opština/namena u tabelama, Da/Ne za ostale podatke |
+| Prijava na javni konkurs 2025 | DOCX | 11 polja tabele + datum |
+| Predlog programa | DOCX | 161 polje: tabele, tekstualni odeljci ispod naslova, tabele troškova (aktivnosti, organizacioni, ostali, ukupno) i vremenski plan (X) |
+| Prijava – učeničke zadruge 2024 | DOCX | 14 polja tabele + datum |
+| Predlog projekta – učeničke zadruge 2024 | DOCX | 30 polja: podaci zadruge, projekat, dugi tekstovi ispod naslova, oprema, iznosi |
+| Javni poziv – učeničke zadruge 2024 (budžet) | XLSX | 30 ćelija: podnosilac, naziv programa, 5 stavki troškova × 5 kolona, zbirovi; brojevi se upisuju kao brojevi |
+| Diploma – radnik meseca | DOCX | prazna polja `___` |
+
+Položaj svakog polja u Word/Excel obrascima definiše `form.DocxFormTemplates` (vrste: ćelija tabele, dodavanje na kraj
+paragrafa, prvi prazan red ispod naslova, zamena crta `____` u paragrafu, crta iznad natpisa, više redova crta, kućica,
+Da/Ne, zamena celog paragrafa), a upisuje ih `form.DocxFormFiller` (čuva font ćelije, kućice su znaci liste pa se
+za izabrane pravi kopija numeracije sa ☒, ćirilični obrazac dobija ćirilične vrednosti). Excel obrazac upisuje
+`Filler.fillXlsxBytes`. Provera: za svaki red svake baze (ukupno 2.900+ redova, 77.000+ polja) popunjen fajl se ponovo
+otvori i proveri se da je svaka vrednost upisana tačno na svoje mesto — 100%.
+
+Napomene: polje čija je kolona u redu prazna ostaje prazno (ne popunjava se "sličnom" kolonom); ako se ista osoba
+javlja u dve kolone (npr. uplatilac i blagajnik) a nijedan red ne zadovoljava obe, traži se u bilo kojoj (ILI).
+
+**Nalog za uplatu** (`Nalog_Za_Uplatu.pdf`, Obrazac br. 1) — PDF sa besmislenim imenima polja (`Z3[0]`…)
+mapiran je u čitljive labele (`form.PdfTemplateFields`): uplatilac, svrha uplate, primalac, šifra plaćanja, valuta,
+iznos, račun primaoca, model, poziv na broj, mesto i datum prijema, potpis uplatioca, datum plaćanja. Polja se
+**sastavljaju iz više kolona** preko šablona vrednosti (`{Kolona}` = vrednost kolone, `\n` = novi red, redovi bez
+podataka se izostavljaju):
+
+| Polje | Sastav |
+|---|---|
+| uplatilac | `{Ime uplatioca} {Prezime uplatioca}` + novi red `{Adresa uplatioca}` |
+| primalac | `{Naziv primaoca}` + novi red `{Adresa primaoca}, {Poštanski broj} {Mesto primaoca}` |
+| mesto i datum prijema | `{Mesto uplate}, {Datum uplate}` |
+| iznos | `{Iznos\|novac}` — srpski format novca: `5000` → `5.000,00` (prepoznaje i `5,000.00`, `1234,5`, `150000 RSD`) |
+
+**Nadimci šablona** — `PdfTemplateFields.aliasesFor(...)` navodi druge nazive kojima korisnik zove šablon. Za
+Nalog za uplatu to su "uplatnica", "uplatni nalog" i "nalog za plaćanje", pa "uplatnica za Vuka Stefanovića"
+radi i bez glagola i bez punog naziva. Korisnik može da doda i sopstveni nadimak bez menjanja koda:
+`/nauci račun = nalog za uplatu`.
+
+Novi šabloni se dodaju u `PdfTemplateFields` (mapa labela → polje, plus opcioni šabloni vrednosti i nadimci) i u
+`buildTemplatesPanel()` u `AppWindow`.
+
+### 6. Uređivanje Excel podataka
+- **Popunjavanje prazne ćelije** postojeće osobe (prepoznate po imenu i/ili drugim poznatim vrednostima, i u
+  padežu — "Luki Jovanoviću je plata 5000") — nikad se ne pregazuje već upisana vrednost.
+- **Dodavanje novog reda** za osobu koja još ne postoji u tabeli, poravnato sa postojećim zaglavljima.
+  Ime i prezime se upisuju u **nominativu** iako su ukucani u padežu ("Dodaj Petra Petrovića iz Niša" →
+  `Petar | Petrović | Niš`). Prepoznaju se završeci prezimena (-ića/-iću/-ićem, -skog/-skom), a imena iz
+  ugrađene liste od ~150 čestih imena plus imena već prisutna u koloni `Ime`; nejasan slučaj razrešava oblik
+  prezimena ("Aleksandru Simić" → Aleksandra, "Aleksandru Simiću" → Aleksandar). Ime ukucano bez dijakritika
+  ostaje bez njih. Nepoznato ime ostaje onako kako je ukucano (`utils.NameNormalizer`).
+- **Tabela sa jednom kolonom za ime** (`Puno ime`, `Ime i prezime`, `Prezime i ime`) — ime i prezime se upisuju
+  zajedno, u redosledu koji već koriste postojeći redovi te kolone.
+- **Dodavanje potpuno nove kolone** preko eksplicitne sintakse `Kolona = Vrednost` u izjavi (npr.
+  `"Marko Markovic, Firma = Microsoft"`) — omogućava i unos vrednosti koje se još ne nalaze nigde u tabeli.
+  Ime nove kolone može imati najviše 3 reči; ako je tekst ispred "=" duži i ne završava se nazivom postojeće
+  kolone, dodela se ignoriše (cela rečenica ne može postati naziv kolone). Ako se tekst ispred "=" završava
+  postojećom kolonom, koristi se ta kolona ("… sa ID = 5" → `ID`).
+- Radi bez obzira da li je rečenica klasifikovana kao EXTRACT_INFORMATION ili FILL_FORM.
+- **Kontinuitet sesije** — prva izmena pravi `<naziv fajla> - dopuna.xlsx`; svaka sledeća
+  izmena u istoj sesiji ažurira TAJ isti fajl umesto da pravi nov svaki put. Učitavanje drugog fajla resetuje
+  ovaj kontinuitet.
+
+### 7. Učenje / personalizacija
+Sve posebne komande (ne obični prompt) počinju sa `/`, isto kao slash-komande u čet aplikacijama:
+- `/nauci <reč>` — nauči model da je "reč" entitet koji je promašio.
+- `/nauci <nadimak> = <vrednost>` — dodaj alias/nadimak (npr. da "prestonica" znači "Beograd", ili da "račun"
+  znači "nalog za uplatu", pa se učitani šablon prepoznaje i pod tim nazivom). Ako alias već postoji sa drugom
+  vrednošću, aplikacija upozorava pre pregazivanja. Alias utiče samo na poklapanje reči u upitu — ne pravi
+  naredbu (zato "napravi uplatnicu = popuni" nije potrebno: "Napravi…" je već naredba za popunjavanje).
+- Stanje modela (intenti, entiteti, aliasi) se čuva na disk i ostaje između pokretanja.
+
+### 8. GUI (JavaFX)
+- **Gornja traka** (fiksna dok se čet skroluje): logo, **Izvezi razgovor** (čet u `.txt`) i **Podešavanja**
+  (modal).
+- **Dve "drop" kartice:** "Izvuci informacije" (izvorni podaci) i "Popuni formular" (šablon). Boja se animirano
+  menja prema tipu učitanog fajla — **zeleno** Excel, **plavo** Word, **crveno** PDF — uz kratku "pulse"
+  potvrdu. Fajl se učitava prevlačenjem ili klikom na karticu.
+- **Istorija fajlova** (levo): jedan red po jedinstvenom fajlu (po apsolutnoj putanji), najsvežiji prvi, klik
+  ponovo učitava taj fajl u odgovarajuću karticu; ponovni pristup ne pravi duplikat. Red ima dugme **x** za
+  ručno uklanjanje iz istorije (učitani dokument u memoriji ostaje netaknut). Istorija se čuva u
+  `file-history.dat` (nije u git-u — sadrži apsolutne putanje sa tog računara) i učitava se pri pokretanju;
+  redovi čiji fajl više ne postoji na disku se tiho preskaču.
+- **Više dokumenata ("Izvuci informacije")** — kartica prima fajl(ove) prevlačenjem ili klikom (moze više odjednom);
+  jedan prevučen fajl **zamenjuje** sve prikačeno, više prevučenih fajlova se **dodaje**. Dok je prikačeno bar 2 fajla,
+  kartica piše "Učitano: Više fajlova - klik za prikaz", a klik otvara **modal** sa spiskom: "X" gore desno zatvara,
+  "x" pored fajla ga uklanja iz upotrebe, "Dodaj fajlove" dodaje još, "Ukloni sve" prazni sve. Do 3 fajla (bez
+  ograničenja u modelu Zorka 1.1).
+- **Desni klik na fajl** (istorija fajlova ili sopstveni šablon): **Otvori** (u podrazumevanoj aplikaciji) |
+  **Dodaj u "Izvuci informacije" pojedinačno** (zamenjuje prikačeno) / **zajedno** (dodaje uz prikačeno) | **Izbaci**
+  (iz liste; fajl na disku ostaje).
+- **Istorija fajlova** ima "Obriši sve" (traži potvrdu); **Česti šabloni** imaju "+ Dodaj šablon" (sopstveni šabloni,
+  pamte se u `user-templates.dat`, mogu se ukloniti).
+- **Komande u četu:** kucanjem `/` iznad prompta iskoči meni komandi koje počinju tako (strelice, Tab/Enter, klik):
+  `/nauci ...` i `/ocisti` (briše razgovor sa ekrana).
+- **Povratna informacija** — posle svake obrade prompta asistent pita "Da li je ovo bilo uspešno odrađeno?". "Da"
+  ponovo trenira taj primer; "Ne" pita zašto ("Podaci nisu ispravno uneseni", "Pogrešno popunjeno", "Drugo" + slobodan
+  tekst). "Pogrešno popunjeno" uči suprotnu nameru za taj upit; svi odgovori se beleže u `feedback.tsv` (lokalno).
+- **Podešavanja:** slajder veličine teksta poruka asistenta (14–17 px; menja samo slova u porukama, ne veličinu polja);
+  pamti se u `settings.dat`. Prazna polja učitanog šablona se ispisuju kao lista, jedno ispod drugog.
+- **Kartica "Popuni formular"** — dok je aktivan model "Zorka 1.1" (meni modela dole levo), prevlačenje ili izbor
+  **više fajlova odjednom** (umesto jednog) na tu karticu ne učitava prvi kao prazan šablon nego spaja sve
+  prepoznate popunjene primerke istog obrasca u jedan Excel — vidi "Čitanje unazad iz popunjenog Word obrasca" u
+  odeljku 4a.
+- **Čet** (u sredini) sa različitim bojama za korisnikove poruke i odgovore asistenta, animacijom ulaska poruka i
+  avatarima.
+- **Gotovi šabloni** (desno) — vidi odeljak 5.
+- Senke, hover/klik animacije i tamna tema (`ui/app.css`); početna veličina prozora 1260×640.
+- **Prozor ne zamrzava** — čitanje fajlova, pretraga i popunjavanje rade na jednoj pozadinskoj niti; dok ona radi,
+  dugme za slanje piše "Radim…", a novi prompt (ostaje u polju), učitavanje fajla ili promena modela dobijaju poruku
+  "Sačekaj - još radim na prethodnom zadatku.".
+
+### 9. Uređivač šablona ("Zorka 1.5")
+Dok je aktivan model "Zorka 1.5" ili noviji, panel "Česti šabloni" dobija dugme **"+ Novi šablon (uredi)"** —
+korisnik može da napravi NOV sablon klikom, bez pisanja Java koda, za obrasce koji nemaju `___` praznine (tabele,
+kućice, tekst koji se dodaje ispod naslova) — do sada jedini način da se takav obrazac doda bio je ručno pisanje
+`form.DocxFormTemplates.Field` unosa.
+
+- **Tok rada** (`ui.TemplateEditorWindow`) — otvori prazan `.docx` ili `.pdf`:
+  - **Word** — `form.DocumentStructureScanner` ispiše dokument kao listu blokova (paragrafi i ćelije tabele, tim
+    redom kojim se javljaju), i za svaki predloži koje vrste polja (`DocxFormTemplates.Kind`) su mu verovatne
+    (crte unutar bloka → `REGEX`; prazan paragraf ispod → `AFTER_HEADING`; ćelija sa "Da"/"Ne" tekstom → `CELL_YESNO`,
+    tolerantno na ćirilicu; stavka numerisane/obeležene liste → `CHECK`; `APPEND`/`REPLACE_PARAGRAPH` su uvek
+    ponuđeni, kao opšti izbor). Korisnik klikne blok, potvrdi (ili promeni) vrstu, unese naziv polja i, opciono,
+    `{KOLONA}` iz baze.
+  - **PDF** — prava AcroForm polja se pročitaju direktno (`Filler.readPdfFormFields`); korisnik samo upiše
+    prijateljski naziv za svako polje koje želi da koristi.
+  - Unese se naziv šablona, nadimci (odvojeni zarezom) i glavno polje (za naziv izlaznog fajla/pretragu), i sačuva.
+- **Čuvanje** (`form.TemplateArchive`, `form.CustomTemplateCodec`, `form.CustomTemplatePackage`) — polja se čuvaju
+  kao običan tekst (`java.util.Properties`, NE Java serijalizacija — ostaje čitljivo i preko budućih verzija
+  aplikacije), zajedno sa izvornim praznim dokumentom, u JEDAN `.papirco-template` zip fajl; registar
+  (`custom-templates/templates.txt`) je istog oblika kao `models/models.txt`.
+- **Odmah upotrebljivo** — novi šablon se pojavljuje u panelu (isti red-izgled kao ugrađeni/sopstveni šabloni),
+  učitava se klikom, prepoznaje se po nadimku u četu, i **popunjava se identičnim motorom** kao ugrađeni šabloni
+  (`DocxFormFiller`/`DocxFormReader` ne znaju niti im je bitno da li `Definition` dolazi iz Java koda ili iz
+  Uređivača) — preko `form.RuntimeTemplateRegistry`, male mape u memoriji (samo za trenutnu sesiju) koju
+  `Filler` i `AppWindow.loadFormFile` pitaju kad fajl nije poznat ugrađenim mapama.
+- **Izvoz/uvoz** — dugme **↗** na sopstvenom šablonu ga kopira kao jedan `.papirco-template` fajl (podrazumevano na
+  Desktop, isto imenovanje kao ostali izvozi), koji se može poslati drugoj osobi ili uvesti na drugu instalaciju
+  preko **"Uvezi šablon..."**. Fajl nosi oznaku verzije formata — nekompatibilan (budući) format javlja jasnu
+  grešku umesto da nešto pogrešno učita. Naziv izvornog dokumenta u uvezenom fajlu mora biti običan naziv fajla —
+  putanja koja bi izašla van privremenog foldera ("../...") se odbija.
+
+## Struktura projekta
+
+| Paket | Sadržaj |
+|---|---|
+| `ui` | `AppWindow` (ceo JavaFX prozor), `Launcher`, `TemplateEditorWindow` (Uređivač šablona, "Zorka 1.5") |
+| `agent` | `AIModel` (klasifikator namere, entiteti, filtriranje, agregati, popunjavanje polja), `AIInfoExtractor` (rešavanje polja obrazaca, šabloni vrednosti, format novca, red(ovi) iz baze + ukucane vrednosti), `PromptRouter` (šta prompt znači uz učitan šablon), `FieldOverrides` (vrednosti polja ukucane u prompt), `TableJoiner` (spajanje tabela više dokumenata po identitetu osobe), `HeaderResolver` (delimično/sinonimsko poklapanje naziva kolone), `ModelArchive` (arhiva verzija modela — "Zorka 1.0"...), `IntentCorpus` (ugrađeni korpus za trening namere), `EntityCorpus` (ugrađeni korpus za trening entiteta, "Zorka 1.4"), `IntentClassifier`, `EntityExtractor`, `Tokenizer` |
+| `form` | `Filler` (popunjavanje `.docx`/`.pdf`/budžet `.xlsx`, izvoz Excela, izlazni folderi), `PdfTemplateFields` (mapa polja, šabloni vrednosti, nazivi polja i nadimci za ugrađene PDF šablone), `DocxFormTemplates` (položaj polja u Word/Excel obrascima), `DocxFormFiller` (upis u Word obrasce), `DocxFormReader` (obrnuto — čitanje vrednosti nazad iz već popunjenog Word obrasca, "Zorka 1.1"), `DocumentStructureScanner` (spisak blokova praznog dokumenta sa predlogom vrste polja, za Uređivač šablona), `TemplateArchive`/`CustomTemplateCodec`/`CustomTemplatePackage` (registar, (de)serijalizacija i `.papirco-template` pakovanje sopstvenih šablona), `RuntimeTemplateRegistry` (sopstveni šablon prepoznat u tekućoj sesiji) |
+| `parser`, `service` | Čitanje Excel/Word/PDF u `DocumentData` (tabele + tekst) |
+| `model` | `Document`, `DocumentData`, `TableData`, `TextData`, `FormTemplate` (polja, šabloni vrednosti, nazivi polja) |
+| `utils` | `grammarUtils` (ćirilica↔latinica, dijakritici, padeži), `NameNormalizer` (ime/prezime u nominativ), `docUtils` |
+| `resources` | `templates/` (ugrađeni PDF šabloni), `fonts/` (Liberation Sans), `ui/` (CSS, logo, ikonice) |
+
+## Provera tačnosti
+
+Tokom razvoja model je proveren nad stvarnim podacima (pokretanjem `AppWindow` i simuliranjem korisnika:
+učitavanje fajlova, klik na šablon, unos prompta, potvrda dijaloga). Taj test-harness nije deo repozitorijuma; u
+repozitorijumu su JUnit testovi (`src/test/java`, pokretanje `mvn test`) za čitanje brojeva, opsege i agregate (i na
+srpskom/nemačkom jeziku sistema), prepoznavanje spajanja i glagola popunjavanja, prompt koji asistent ne ume da
+izvrši, Excel obrazac budžeta i bezbedan uvoz šablona.
+
+- **Nalog za uplatu** (`trening_uplatnica.xlsx`, 100 redova): 9 načina pisanja prompta × 100 redova (nominativ,
+  padež, bez dijakritika, `Nalog_Za_Uplatu`, prezime pa ime, VELIKA SLOVA…) — namera, prepoznavanje šablona,
+  pronalaženje reda i sva polja 100%. Za svih 100 redova napravljen je stvarni PDF, ponovo učitan i upoređen:
+  1100/1100 polja tačno. Upiti sa 2 i 3 osobe: 66/66.
+- **Trening "šta god korisnik napiše"** (~4.300 generisanih promptova, isti usmerivač i ekstraktor kao u
+  aplikaciji, čist model koji se pokreće od ugrađenog korpusa): 3.200 kombinacija glagol × obrazac × ime (46 glagola
+  i fraza, 13 naziva obrasca, 8 oblika imena — padež, ASCII, VELIKA SLOVA, prezime-ime, "na ime", "za uplatioca",
+  učtivi/nestrpljivi repovi, uključujući pogrešno ukucane glagole) → usmerivač i pronađeni red **100%**; 700
+  promptova bez glagola ("uplatnica za Luku", "Luka Jovanović", "za Luku…?") 100%; upiti za više osoba 99/99;
+  uslovi (svrha, primalac, iznos veći/manji/između, najveća/najmanja, "sve uplate jedne osobe", "za sve") 100%; ID
+  u 4 oblika (133) i poziv na broj (14) 100%; nepostojeće (nula redova) 4/4; ukucane vrednosti (sva polja,
+  implicitni iznos/valuta/račun, cirilica, baza + ukucano) 100%; negativni primeri — 28 pitanja i 8 izmena tabele
+  ne popunjavaju obrazac (36/36). NB klasifikator sam (bez usmerivača) tačno predviđa nameru u 99,97% kombinacija
+  glagol × obrazac × ime.
+- **Held-out provera** (rečenice napisane odvojeno od generatora, nisu korišćene pri podešavanju): 30 načina da se
+  zatraži nalog ("Trebam nalog…", "Nalog Luke Jovanovića", "Uplatnica: Luka Jovanović", "Popuniti nalog…", cirilica,
+  engleska reč, "Izbaci uplatnicu — Luka Jovanović — sad"…) 29/30 (jedini promašaj je nerazrešiva skraćenica "lk
+  jovanovic"), 11 novih pitanja 11/11 (uključujući "Ima li…", "Postoji li…", "kad je…"), izmene 2/2, ukucane
+  vrednosti + baza 5/5.
+- **Ostale baze:** škole (173 škole → opština, 17 opština → spisak) 100%; `test.xlsx` (plata/grad/zaposlen za sve
+  osobe, agregati, "ko živi u <grad>") 100%; `tabela_popunjena caki.xlsx` (ćirilična zaglavlja, upiti u
+  nominativu i genitivu) 100%.
+- Posebni testovi: negacija po klauzuli (11/11), imena u padežu pri dodavanju reda (20/20), razdvojene/spojene
+  kolone imena (35/35 za popunjavanje, 15/15 za pitanja, 7/7 za dodavanje), preskakanje polja bez kolone,
+  pretraga preko `Kolona = Vrednost` i naredbe koje nisu izjave (12/12).
+- Greške nađene u pravoj sesiji korisnika (izvezeni čet) su reprodukovane i ispravljene: naredba "Napravi
+  uplatnicu za korisnika sa ID = 1" je pravila kolonu, red i `dopuna` fajl umesto da popuni učitani šablon.
+- **Spajanje tabela** (`TableJoiner`): sintetičke dve tabele koje dele većinu imena — 4/4 provere spajanja (red
+  spojen iz obe tabele, red bez para u jednoj ostaje sa praznim poljima iz nje, `AIInfoExtractor` upit i
+  popunjavanje obrasca preko `+` u pravom `AppWindow` nalaze podatke iz OBE odjednom). Negativan test: dve
+  velike, nepovezane baze (svaka ~300–400 osoba) koje slučajno dele i po 40+ istih imena (isti imenik čestih
+  imena/prezimena) se **ne** spajaju — svih 8 parova baza 02–08 ostaje odvojeno.
+- **Čitanje unazad** (`DocxFormReader`, "Zorka 1.1"): round-trip test nad svih 6 poznatih Word obrazaca — isti
+  (već dokazano tačan) tok punjenja stvarnim redovima baze, pa čitanje popunjenog fajla nazad preko
+  `DocxFormReader.read` i poređenje sa tačno upisanim vrednostima — **9806/9806** polja tačno (40 redova ×
+  6 obrazaca), plus `detectTemplate` tačno prepoznaje svih 6 obrazaca nad sopstvenim praznim originalom. Provereno
+  i kroz pravi `AppWindow`: prebacivanje na "Zorka 1.1" preko menija modela, pa prevlačenje 2 popunjena primerka
+  istog obrasca na karticu "Popuni formular" — tačan spojen `.xlsx` sa 2 reda; van "Zorka 1.1" isti fajlovi
+  ispravno padaju nazad na staro ponašanje (učitava se samo prvi kao prazan šablon).
+- **MERGE_DOCUMENTS/AGGREGATE_QUERY i ekstrakcija entiteta sa "prev=" ("Zorka 1.4")**: klasifikator tačno uči obe
+  nove namere (6/6 na ručno biranim primerima), dijalog za ispravku nudi tačno preostale 3 namere i stvarno trenira
+  izabranu, a agregatni upit bez eksplicitnog odredišta i dalje tačno računa (ne dodaje red u bazu). Prepoznavanje
+  mesta malim slovom posle "iz" potvrđeno na stvarnom prijavljenom slučaju ("izdvoj sve iz beograda u eksel").
+- **Uređivač šablona ("Zorka 1.5")**: provereno test-harness-ima (ne samo ručno) za svih 5 celina — čuvanje/učitavanje
+  sa diska (11/11, uključujući ćirilicu i prazna polja), prepoznavanje vrste polja na sintetičkom dokumentu sa
+  svim vrstama blokova (11/11), ceo tok Uređivača za Word (9/9) i PDF (4/4) šablon, i pun krug kroz pravi `AppWindow`
+  — sablon napravljen u Uređivaču, sačuvan, učitan klikom na svoj red u panelu, popunjen pravim čet-promptom, i
+  IZLAZNI `.docx` fajl na Desktopu proveren da ima tačnu vrednost u tačnoj ćeliji tabele i tačnom paragrafu (7/7);
+  izvoz/uvoz na proizvoljnu putanju (van `custom-templates/`), kao fajl "poslat od nekog drugog" (5/5).
+
+## Poznata ograničenja
+
+- Negacija se ne završava na "i": u "Ko nije zaposlen i živi u Beogradu" negacija važi za ceo upit. Razlog je što
+  isto "i" povezuje i više negiranih vrednosti ("nisu iz Beograda i Niša"), pa se ta dva slučaja ne mogu razlikovati.
+- Nepoznato ime (van liste i kolone `Ime`) u padežu pri dodavanju reda ostaje u padežu ("Zvonka Zvonković").
+  Prezimena bez prepoznatljivog završetka ostaju kako su ukucana, osim kad je ime prepoznato kao padežni oblik
+  muškog imena (tada se odbacuje završno "-a": "Bombardera" → "Bombarder").
+- Grad ili druga vrednost koja ne postoji nigde u tabeli ne može se prepoznati iz rečenice — koristi se
+  `Kolona = Vrednost`.
+- Ako se ista vrednost javlja u dve kolone sa sličnom učestalošću (dve kolone grada), a upit ne kaže koja, ostaje
+  presek — npr. "uplate iz Novog Sada" traži i mesto primaoca i mesto uplate.
+- Trodelna imena ("Ana Marija Ilić") se razdvajaju na ime i prezime samo ako su obe prve reči poznata imena.
+- Potpis u PDF nalogu se ne popunjava (baza nema odgovarajuću kolonu) — polje ostaje prazno.
+- Spajanje tabela (`TableJoiner`) prepoznaje identitet samo preko **imena i prezimena osobe** (ne preko npr.
+  naziva ustanove/ID-ja) i samo kad tabela ima kolonu(e) imena. Prag (bar 2 ista imena, bar 30% manje tabele)
+  je heuristika — dve stvarno povezane, ali velike tabele sa malim stvarnim preklapanjem se možda neće spojiti;
+  dve tabele o istim osobama ali sa dosledno drugačije zapisanim imenima (nadimci, inicijali) se neće prepoznati.
+- Dok je šablon učitan, rečenica sa glagolom "popuni/napravi/ispuni…" uvek popunjava taj šablon. Za izmenu Excel
+  tabele koristi izjavu ("Dodaj …", "Marko Markovic ima platu 55000") — te reči nisu naredbe za obrasce.
+- Ukucane vrednosti polja rade samo za šablone koji navode nazive polja (`PdfTemplateFields.fieldAliasesFor` — sada
+  Nalog za uplatu); za `.docx` šablone i dalje popunjava baza. Vrednost se završava na prvom zarezu (osim decimalnog
+  "3.500,50"), pa adresa sa zarezom u vrednosti mora da se ukuca bez njega ili posle tačka-zareza.
+- Nema uslova po datumu ("uplate od 12. maja", "iz maja") — datum se zadaje preko `Kolona = Vrednost`
+  ("Datum uplate = 2026-05-12"). Skraćenice imena ("lk jovanovic") se ne prepoznaju.
+- Ugrađeni nadimci šablona (npr. "uplatnica") su u kodu (`PdfTemplateFields.aliasesFor`) i isti su na svakom
+  računaru; sopstveni nadimci se uče preko `/nauci` i čuvaju se u lokalnoj kopiji aktivne verzije modela
+  (`models/local/zorka-1.5.bin`), pa važe samo na tom računaru.
+- `DocxFormReader` radi samo za jedan od 6 poznatih Word obrazaca (iste definicije kao punjenje) — nepoznat `.docx`
+  se ne prepoznaje (`detectTemplate` vraća `null`). Kućica (`CHECK`) se čita samo kao označena/neoznačena, ne i
+  tačan tekst koji ju je markirao (npr. "X" iz baze) — inherentno ograničenje, kućica ne pamti šta ju je zaokružilo.
+  Spajanje više popunjenih primeraka u Excel ("Zorka 1.1") zahteva da svi budu **isti** obrazac — mešoviti izbor
+  fajlova se preskače po jedan (uz poruku), ne pokušava da se pomeša u jednu tabelu.
+- **Ekstrakcija entiteta posle "iz"/"od"/"kod"** ("Zorka 1.4") ponekad pogrešno prepozna običnu imenicu koja NIJE
+  mesto kao entitet (npr. "vratio se iz prodavnice") — poznat, prihvaćen kompromis čistog Naive Bayes-a nad
+  nezavisnim obeležjima bez prave liste mesta; u praksi jeftino jer se entitet dalje ionako proverava protiv
+  učitanih podataka.
+- **Uređivač šablona** ("Zorka 1.5") nema pravi (piksel-tačan) prikaz dokumenta, samo strukturni spisak blokova
+  (`DocumentStructureScanner`) — POI ne daje renderer stranice. Prepoznavanje PRIVUČENOG/izabranog fajla kao već
+  postojećeg sopstvenog šablona je po NAZIVU fajla, isto ograničenje kao kod ugrađenih šablona (klik na sam red
+  šablona u panelu tom problemu ne podleže, jer ne zavisi od naziva fajla).
