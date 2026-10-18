@@ -7,6 +7,7 @@ import extraction.InfoExtractor;
 import model.DocumentData;
 import model.TableData;
 import utils.NameNormalizer;
+import utils.NumberParser;
 import utils.grammarUtils;
 
 import java.io.FileInputStream;
@@ -437,11 +438,11 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
 
     // Prepoznaje "izmedju X i Y" kao jedan uslov, ili "vise od X" i "manje od Y" kao DVA ODVOJENA uslova
     // koji se kombinuju u jedan opseg kad se oba pojave u istom upitu (npr. "vise od 100000 i manje od 300000")
-    // Ove kljucne reci (opseg/negacija/agregat) su pisane latinicom - cirilicni upit ("просечна", "није") se
-    // ovde prevodi na latinicu SAMO za prepoznavanje reci, da bi "koja je prosečna plata" i "која је просечна
-    // плата" radili identicno; ostatak upita (za pretragu vrednosti celija) i dalje koristi ORIGINALAN tekst
+    // Ove kljucne reci (opseg/negacija/agregat) su pisane latinicom bez dijakritika - upit se za prepoznavanje reci
+    // svodi na isti oblik (cirilica -> latinica, pa bez dijakritika), da bi "više od", "vise od" i "више од", kao i
+    // "između"/"izmedju"/"између", radili identicno
     private static String forKeywordMatch(String query) {
-        return grammarUtils.isCyrillic(query) ? grammarUtils.cyrToLat(query) : query;
+        return grammarUtils.normalizeForMatch(query);
     }
 
     private RangeCondition parseRange(String rawQuery) {
@@ -467,10 +468,14 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
 
     // Upit bez izraza opsega ("vece od 10000", "izmedju 3 i 5"): brojevi iz opsega nisu vrednosti celija za filtriranje
     // (inace bi "veca od 10000" trazila i red sa TACNO 10000, pa bi se uslovi medjusobno iskljucili)
+    // Izraz opsega se trazi u normalizovanom obliku ("više od", "између"); upit bez izraza opsega se vraca nepromenjen,
+    // a sa njim normalizovan (ostatak pretrage ionako poredi normalizovane reci)
     private String withoutRangePhrases(String query) {
-        String q = RANGE_BETWEEN.matcher(query).replaceAll(" ");
+        String normalized = forKeywordMatch(query);
+        String q = RANGE_BETWEEN.matcher(normalized).replaceAll(" ");
         q = RANGE_MORE_THAN.matcher(q).replaceAll(" ");
-        return RANGE_LESS_THAN.matcher(q).replaceAll(" ");
+        q = RANGE_LESS_THAN.matcher(q).replaceAll(" ");
+        return q.equals(normalized) ? query : q;
     }
 
     // "objekat visokogradnje visine preko 50 m" - "preko 50" je deo VREDNOSTI celije, a ne uslov opsega
@@ -995,7 +1000,7 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
                 String cell = row.get(col).trim();
                 Double cellNumber = wanted == null ? null : parseNumber(cell);
                 boolean same = cell.equalsIgnoreCase(value)
-                        || grammarUtils.foldDiacritics(cell).equalsIgnoreCase(grammarUtils.foldDiacritics(value))
+                        || grammarUtils.normalizeForMatch(cell).equalsIgnoreCase(grammarUtils.normalizeForMatch(value))
                         || (wanted != null && cellNumber != null && wanted.doubleValue() == cellNumber.doubleValue());
                 if (same) {
                     result.put(col, row.get(col));
@@ -1064,6 +1069,45 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
 
     public boolean hasAggregateWord(String query) {
         return parseAggregate(query) != null;
+    }
+
+    // Reci upita koje ne govore nista o sadrzaju dokumenta (upitne reci, glagoli komande, cesti veznici)
+    private static final Set<String> NON_CONTENT_WORDS = Set.of("koliko", "kolika", "koliki", "kolike", "kako", "kada",
+            "zasto", "molim", "hocu", "zelim", "trebam", "mozes", "mozete", "napisi", "napravi", "reci", "kazi", "daj",
+            "prikazi", "pokazi", "nadji", "pronadji", "izvuci", "ovde", "sada", "neki", "neku", "nesto", "ovaj", "ova",
+            "ovo", "taj", "tog", "toga", "meni", "tebi", "sebe", "jedan", "jednu", "sve", "svih", "svi");
+
+    // Da li upit pominje BILO STA iz ucitanog dokumenta: vrednost neke celije, naziv (ili delimican naziv) kolone,
+    // "Kolona = Vrednost", ili sadrzajnu rec (4+ slova) iz teksta dokumenta. Kad nista od toga nije slucaj, prazan
+    // rezultat ne znaci "nema takvih podataka" nego da upit uopste nije o dokumentu (npr. "napisi mi pesmu").
+    public boolean referencesData(DocumentData data, String query) {
+        if (data == null || query == null || query.isBlank()) {
+            return false;
+        }
+        for (TableData table : data.getTables()) {
+            List<String> headers = table.getHeaders();
+            List<List<String>> rows = table.getRows();
+            if (!buildValueFilters(query, rows).isEmpty() || !explicitColumnFilters(query, headers, rows).isEmpty()) {
+                return true;
+            }
+            for (String header : headers) {
+                if (queryMatchesValue(query, header)) {
+                    return true;
+                }
+            }
+            if (!HeaderResolver.resolve(query, headers, rows, c -> true).isEmpty()) {
+                return true;
+            }
+        }
+        if (data.getText() != null && !data.getText().isBlank()) {
+            Set<String> textWords = wordSet(data.getText());
+            for (String w : wordList(query)) {
+                if (w.length() >= 4 && !NON_CONTENT_WORDS.contains(w) && !QUESTION_WORDS.contains(w) && textWords.contains(w)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     // Svaki red (prve neprazne tabele) kao mapa header -> vrednost - za "sve uplate" bez ikakvog dodatnog uslova
@@ -2373,22 +2417,10 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
         return total > 0 && numeric == total;
     }
 
-    // Zarez moze biti hiljadarski separator (npr. "234,000" = 234000, cesto kad Excel formatira broj sa
-    // grupisanjem cifara) ILI decimalni separator (npr. "150,50" = 150.5, srpski format). Ako zarez deli
-    // grupe od TACNO 3 cifre (jednu ili vise), tumaci se kao hiljadarski i uklanja; inace kao decimalni.
-    private static final Pattern THOUSANDS_GROUPED = Pattern.compile("-?\\d{1,3}(,\\d{3})+(\\.\\d+)?");
-
+    // "234,000" i "5,000.00" (Excel/engleski) kao i "5.000,00" i "1.234.567" (srpski) su brojevi - vidi utils.NumberParser.
+    // Jedna tacka sa 3 cifre ("1.234") ostaje decimalni broj, jer ga Excel tako ispisuje za vrednost 1.234.
     private Double parseNumber(String value) {
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        String cleaned = value.trim();
-        try {
-            cleaned = THOUSANDS_GROUPED.matcher(cleaned).matches() ? cleaned.replace(",", "") : cleaned.replace(",", ".");
-            return Double.parseDouble(cleaned);
-        } catch (NumberFormatException e) {
-            return null;
-        }
+        return NumberParser.parse(value, false);
     }
 
     // Ako prompt sadrzi ime kolone (headera), vraca samo vrednosti iz te kolone umesto celih redova

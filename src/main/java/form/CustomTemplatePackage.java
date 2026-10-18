@@ -61,6 +61,12 @@ public final class CustomTemplatePackage {
                 props.load(r);
             }
             CustomTemplate template = CustomTemplateCodec.decode(props);
+            // Fajl moze biti poslat od nekog drugog: naziv izvornog dokumenta mora biti obican naziv fajla, inace bi
+            // "../../nesto" (ili apsolutna putanja) upisao fajl VAN foldera za raspakivanje
+            if (!isPlainFileName(template.sourceFileName())) {
+                throw new IOException("Nevažeći .papirco-template fajl (nedozvoljen naziv izvornog dokumenta \""
+                        + template.sourceFileName() + "\"): " + templateFile);
+            }
 
             ZipEntry sourceEntry = zip.getEntry(template.sourceFileName());
             if (sourceEntry == null) {
@@ -68,11 +74,21 @@ public final class CustomTemplatePackage {
                         + template.sourceFileName() + "): " + templateFile);
             }
             Files.createDirectories(extractToDir);
-            Path extracted = extractToDir.resolve(template.sourceFileName());
+            Path base = extractToDir.toAbsolutePath().normalize();
+            Path extracted = base.resolve(template.sourceFileName()).normalize();
+            if (!base.equals(extracted.getParent())) {
+                throw new IOException("Nevažeći .papirco-template fajl (izvorni dokument izlazi van foldera): " + templateFile);
+            }
             try (InputStream in = zip.getInputStream(sourceEntry)) {
                 Files.copy(in, extracted, StandardCopyOption.REPLACE_EXISTING);
             }
             return new Loaded(template, extracted);
         }
+    }
+
+    // "source.docx" da; "../x", "a/b.docx", "C:\x", "", "." i ".." ne
+    static boolean isPlainFileName(String name) {
+        return name != null && !name.isBlank() && !name.equals(".") && !name.equals("..")
+                && name.indexOf('/') < 0 && name.indexOf('\\') < 0 && name.indexOf(':') < 0 && name.indexOf('\0') < 0;
     }
 }

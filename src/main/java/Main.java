@@ -24,10 +24,11 @@ import java.util.Scanner;
 //made by: @seemovitch
 public class Main {
 
-    // Arhiva verzija modela (agent.ModelArchive) - CLI deli ISTU aktivnu verziju ("Zorka 1.0") sa GUI-jem (najnovija verzija)
-    // (ui.AppWindow), tako da naucen model ostaje isti bez obzira kroz koji je ulaz pokrenut
+    // Arhiva verzija modela (agent.ModelArchive) - CLI deli ISTU aktivnu (najnoviju) verziju sa GUI-jem (ui.AppWindow), tako
+    // da naucen model ostaje isti bez obzira kroz koji je ulaz pokrenut. Ucitava se lokalna kopija (models/local/) ako postoji,
+    // inace fabricka; cuva se uvek u lokalnu kopiju
     private static final ModelArchive MODEL_ARCHIVE = new ModelArchive();
-    private static final Path MODEL_FILE = MODEL_ARCHIVE.fileFor(MODEL_ARCHIVE.latest());
+    private static final ModelArchive.ModelEntry MODEL_ENTRY = MODEL_ARCHIVE.latest();
 
     public static void main(String[] args) {
         AIModel model = loadOrBootstrapModel();
@@ -83,7 +84,7 @@ public class Main {
             Intent label = confirmOrCorrect(scanner, predicted);
             model.train(List.of(new TrainingExample(input, label)));
             try {
-                model.save(MODEL_FILE.toString());
+                model.save(MODEL_ARCHIVE.saveTarget(MODEL_ENTRY).toString());
                 System.out.println("Prompt zapamcen, model istreniran i sacuvan.");
             } catch (IOException e) {
                 System.out.println("Prompt zapamcen i model istreniran, ali cuvanje na disk nije uspelo: " + e.getMessage());
@@ -160,11 +161,11 @@ public class Main {
                 }
 
                 model.addAlias(alias, value);
-                model.save(MODEL_FILE.toString());
+                model.save(MODEL_ARCHIVE.saveTarget(MODEL_ENTRY).toString());
                 System.out.println("Naučeno: \"" + alias + "\" sada znaci isto sto i \"" + value + "\".");
             } else {
                 model.teachEntity(input);
-                model.save(MODEL_FILE.toString());
+                model.save(MODEL_ARCHIVE.saveTarget(MODEL_ENTRY).toString());
                 System.out.println("Naučeno: \"" + input + "\" ce ubuduce biti prepoznato kao entitet.");
             }
         } catch (IOException e) {
@@ -262,10 +263,11 @@ public class Main {
     private static AIModel loadOrBootstrapModel() {
         AIModel model = null;
 
-        if (Files.exists(MODEL_FILE)) {
+        Path modelFile = MODEL_ARCHIVE.fileToLoad(MODEL_ENTRY);
+        if (Files.exists(modelFile)) {
             try {
-                model = AIModel.load(MODEL_FILE.toString());
-                System.out.println("Ucitano prethodno sacuvano stanje modela iz: " + MODEL_FILE.toAbsolutePath());
+                model = AIModel.load(modelFile.toString());
+                System.out.println("Ucitano prethodno sacuvano stanje modela iz: " + modelFile.toAbsolutePath());
             } catch (Exception e) {
                 System.out.println("Nije moguce ucitati sacuvan model (" + e.getMessage() + "), pravim novi.");
             }

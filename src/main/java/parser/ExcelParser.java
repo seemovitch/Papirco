@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public class ExcelParser {
 
@@ -79,7 +80,9 @@ public class ExcelParser {
             return null;
         }
 
-        DataFormatter formatter = new DataFormatter();
+        // Fiksan locale: bez njega se brojevi ispisuju po jeziku sistema ("5.000,00" na srpskom Windows-u, "5,000.00"
+        // na engleskom), pa bi ista tabela na drugom racunaru davala drugacije vrednosti celija
+        DataFormatter formatter = new DataFormatter(Locale.ROOT);
         List<String> headers = readRow(sheet.getRow(firstRowNum), formatter);
 
         List<List<String>> rows = new ArrayList<>();

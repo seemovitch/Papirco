@@ -377,8 +377,10 @@ public class Filler {
                 Row row = sheet.getRow(f.row()) != null ? sheet.getRow(f.row()) : sheet.createRow(f.row());
                 org.apache.poi.ss.usermodel.Cell cell = row.getCell(f.col()) != null ? row.getCell(f.col()) : row.createCell(f.col());
                 String v = value.strip();
-                if (v.matches("-?\\d+([.,]\\d+)?")) {
-                    cell.setCellValue(Double.parseDouble(v.replace(',', '.')));
+                // "12.500" (srpski) = 12500, "12.500,50" = 12500.5, "12,500.00" (iz baze) = 12500, "1,5" = 1.5
+                Double number = utils.NumberParser.parse(v, true);
+                if (number != null) {
+                    cell.setCellValue(number);
                 } else {
                     cell.setCellValue(v);
                 }

@@ -42,3 +42,6 @@ bin/
 # lokalna podesavanja i povratne informacije korisnika
 /settings.dat
 /feedback.tsv
+
+# lokalno naucene kopije modela (vidi agent.ModelArchive) - fabricki models/*.bin se ne menjaju tokom rada
+/models/local/

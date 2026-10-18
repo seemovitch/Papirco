@@ -27,8 +27,12 @@ public final class PromptRouter {
             "sprem", "sastav", "stamp", "odstamp", "isprint", "izdaj", "izdav"};
     private static final Set<String> FILL_EXACT = Set.of("pravi", "pravim", "pravis", "praviti", "pravimo", "pravite");
 
-    // Reci koje imenuju sam obrazac
-    private static final String[] OBJECT_STEMS = {"uplatnic", "nalog", "naloz", "obrasc", "formular", "sablon"};
+    // Obicne reci koje pocinju kao glagol popunjavanja ili mu se razlikuju za jedno slovo, a nisu naredba:
+    // "popust" (~popun), "sastanak" (~sastav), "izrazi" (~izrad), "izdanje" (~izdaj), "spreman" (pridev od "sprem")
+    private static final String[] NOT_FILL_PREFIXES = {"popust", "sastan", "izraz", "izdanj", "spreman", "spremn"};
+
+    // Reci koje imenuju sam obrazac ("obrazac" posebno - nominativ ne pocinje sa "obrasc")
+    private static final String[] OBJECT_STEMS = {"uplatnic", "nalog", "naloz", "obrasc", "obrazac", "formular", "sablon"};
 
     private static final Set<String> QUESTION_START = Set.of("ko", "koji", "koja", "koje", "koga", "kome", "kim", "koju",
             "kojoj", "kojih", "kojim", "kojeg", "kojem", "koliko", "kolika", "koliki", "kolike", "koliku", "sta", "gde",
@@ -144,16 +148,25 @@ public final class PromptRouter {
     }
 
     // ---- "Spoji ove dokumente u eksel" (Zorka 1.1: vise popunjenih obrazaca -> jedan Excel) ----------------------------
-    private static final String[] MERGE_STEMS = {"spoj", "spaj", "objedin", "ujedin", "sjedin", "zdruz", "kombinu", "sastav"};
+    // Glagoli koji SAMI znace spajanje; "sastavi"/"kombinuj" su dvosmisleni ("sastavi spisak...") pa traze i rec za vise dokumenata
+    private static final String[] MERGE_STEMS = {"spoj", "spaj", "objedin", "ujedin", "sjedin", "zdruz"};
+    private static final String[] WEAK_MERGE_STEMS = {"kombinu", "sastav"};
+    // "izvuci"/"izvadi" namerno nisu ovde - to su glagoli PRETRAGE ("izvuci podatke iz dokumenta u excel" je izvoz pretrage)
     private static final String[] CONVERT_STEMS = {"pretvor", "prebac", "izvez", "izvoz", "konvert", "sacuvaj", "ubaci",
-            "prebaci", "napravi", "kreiraj", "izradi", "generis", "izvuci", "izvadi", "prenesi", "unesi"};
+            "prebaci", "napravi", "kreiraj", "izradi", "generis", "prenesi", "unesi"};
     private static final String[] EXCEL_WORDS = {"excel", "eksel", "ekscel", "exel", "eksl", "excell", "xlsx", "xls"};
-    private static final String[] DOC_STEMS = {"dokument", "obrasc", "obraz", "formular", "fajl", "docx", "word", "vord", "prijav", "zahtev", "datotek"};
+    // Reci koje same znace popunjen obrazac
+    private static final String[] FORM_DOC_STEMS = {"obrasc", "obraz", "formular", "docx", "word", "vord", "prijav", "zahtev", "uplatnic"};
+    // Opste reci za fajl - znace "vise popunjenih obrazaca" samo uz rec za mnozinu/ove ("ove dokumente", "sve prikacene fajlove")
+    private static final String[] GENERIC_DOC_STEMS = {"dokument", "fajl", "datotek"};
+    private static final Set<String> GROUP_WORDS = Set.of("ove", "ovih", "ova", "ovo", "sve", "svih", "svi", "prikacene",
+            "prikacenih", "prikaceni", "popunjene", "popunjenih", "popunjeni", "dva", "dve", "tri", "oba", "obe", "vise");
 
     // Da li prompt trazi da se vise (vec popunjenih) dokumenata spoji u jedan Excel: glagol spajanja + Excel ("Spoji ove
-    // dokumente u eksel", "objedini obrasce u jedan excel", "prebaci sve ove fajlove u xlsx"), ili glagol pretvaranja/
-    // pravljenja + Excel + rec za dokument ("napravi excel od ovih obrazaca"). Tolerantno na pismo, padeze i jedno slovo
-    // greske u reci "excel". Pitanja ("Da li...?") ne spadaju ovamo.
+    // dokumente u eksel", "objedini obrasce u jedan excel"), ili glagol pretvaranja/pravljenja + Excel + popunjeni obrasci
+    // ("napravi excel od ovih obrazaca", "prebaci sve ove fajlove u xlsx"). Opsta rec "fajl"/"dokument" bez reci za vise
+    // dokumenata ("izvezi sve iz ovog fajla u excel") je izvoz pretrage, ne spajanje. Tolerantno na pismo, padeze i jedno
+    // slovo greske u reci "excel". Pitanja ("Da li...?") ne spadaju ovamo.
     public static boolean isMergeFormsRequest(String input) {
         List<String> tokens = tokens(input);
         if (tokens.size() < 2 || tokens.get(0).equals("dodaj")) {
@@ -163,10 +176,39 @@ public final class PromptRouter {
         if (!excel) {
             return false;
         }
+        boolean formDocs = tokens.stream().anyMatch(w -> matchesStem(w, FORM_DOC_STEMS));
+        boolean groupOfDocs = false;
+        for (int i = 0; i < tokens.size(); i++) {
+            if (matchesStem(tokens.get(i), GENERIC_DOC_STEMS)
+                    && ((i > 0 && GROUP_WORDS.contains(tokens.get(i - 1))) || (i > 1 && GROUP_WORDS.contains(tokens.get(i - 2))))) {
+                groupOfDocs = true;
+                break;
+            }
+        }
+        boolean docs = formDocs || groupOfDocs;
         boolean merge = tokens.stream().anyMatch(w -> matchesStem(w, MERGE_STEMS));
+        boolean weakMerge = tokens.stream().anyMatch(w -> matchesStem(w, WEAK_MERGE_STEMS));
         boolean convert = tokens.stream().anyMatch(w -> matchesStem(w, CONVERT_STEMS));
-        boolean docs = tokens.stream().anyMatch(w -> matchesStem(w, DOC_STEMS));
-        return merge || (convert && docs);
+        return merge || ((weakMerge || convert) && docs);
+    }
+
+    // Da li prompt uopste trazi nesto sto asistent ume: pitanje o podacima, popunjavanje obrasca, izmenu tabele,
+    // spajanje/izvoz, agregat, ili bar pominje ime/mesto (entitet). "Napisi mi pesmu" ili "Zdravo" nisu nista od toga.
+    public boolean looksActionable(String input) {
+        List<String> t = tokens(input);
+        if (t.isEmpty()) {
+            return false;
+        }
+        Set<String> none = Set.of();
+        if (EDIT_VERBS.contains(t.get(0)) || INFO_VERBS.contains(t.get(0)) || QUESTION_START.contains(t.get(0))
+                || (t.size() > 1 && t.get(1).equals("li"))) {
+            return true;
+        }
+        if (t.stream().anyMatch(w -> isFillVerb(w, none) || isFormObject(w, none))) {
+            return true;
+        }
+        return isMergeFormsRequest(input) || resultDestination(input) != ResultDestination.CHAT
+                || model.hasAggregateWord(input) || !model.extractEntities(input).isEmpty();
     }
 
     // ---- Gde da ide rezultat pretrage: "u cetu" (podrazumevano), "u Excel", "u Word" -----------------------------------
@@ -264,6 +306,11 @@ public final class PromptRouter {
         }
         if (FILL_EXACT.contains(token)) {
             return true;
+        }
+        for (String prefix : NOT_FILL_PREFIXES) {
+            if (token.startsWith(prefix)) {
+                return false;
+            }
         }
         return matchesStem(token, FILL_STEMS);
     }

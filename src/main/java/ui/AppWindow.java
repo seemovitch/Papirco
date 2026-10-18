@@ -116,6 +116,21 @@ public class AppWindow extends Application {
 
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
     private static final String ASSISTANT_NAME = "Asistent";
+    // Odgovor kad prompt ne trazi nista sto asistent ume (nije pitanje o podacima, obrazac, izmena tabele...)
+    static final String UNSURE_REPLY = "Nisam siguran da mogu to da uradim.";
+
+    // Sav tezak posao (citanje fajlova, pretraga, popunjavanje) ide na JEDNU pozadinsku nit, da prozor ne zamrzne.
+    // Dok ona radi (busy), sve sto menja stanje (novi prompt, ucitavanje fajla, promena modela...) se odbija porukom -
+    // tako pozadinska nit i UI nikad ne diraju isto stanje u isto vreme. busy se menja samo na JavaFX niti.
+    private final java.util.concurrent.ExecutorService worker = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "papirco-worker");
+        t.setDaemon(true);
+        return t;
+    });
+    private boolean busy;
+    // Postavlja runAction kad prompt nije bio nesto sto asistent ume - tada se ne pita "Da li je ovo bilo uspesno?"
+    private boolean lastActionUnsure;
+    private Button sendButton;
 
     private AIModel model;
     private AIInfoExtractor extractor;
@@ -183,7 +198,7 @@ public class AppWindow extends Application {
         primaryStage = stage;
         loadSettings();
         currentModelEntry = modelArchive.latest();
-        model = loadOrBootstrapModel(modelArchive.fileFor(currentModelEntry));
+        model = loadOrBootstrapModel(modelArchive.fileToLoad(currentModelEntry));
         extractor = new AIInfoExtractor(model);
         router = new PromptRouter(model);
 
@@ -544,6 +559,10 @@ public class AppWindow extends Application {
         if (card == null) {
             return;
         }
+        if (!Platform.isFxApplicationThread()) {
+            Platform.runLater(() -> pulseCard(card));
+            return;
+        }
         ScaleTransition pulse = new ScaleTransition(Duration.millis(160), card);
         pulse.setFromX(1.0);
         pulse.setFromY(1.0);
@@ -559,7 +578,11 @@ public class AppWindow extends Application {
     // posle toga ucita fajl drugog tipa, prvo izbledi trenutna boja pa se utopi nova. Koristi se za OBE
     // kartice (svaka sa svojim overlay slojem) - leva prima i Excel, desna samo Word/PDF.
     private void animateCardColor(Rectangle overlay, Document.DocumentType type) {
-        if (overlay == null) {
+        if (overlay == null || type == null) {
+            return;
+        }
+        if (!Platform.isFxApplicationThread()) {
+            Platform.runLater(() -> animateCardColor(overlay, type));
             return;
         }
         String colorHex = switch (type) {
@@ -606,7 +629,12 @@ public class AppWindow extends Application {
         }
     }
 
+    // Klik/prevlacenje na karticu, red istorije, meni desnog klika - citanje fajla ide na pozadinsku nit
     private void loadDocumentFile(File file) {
+        runInBackground(() -> doLoadDocumentFile(file));
+    }
+
+    private void doLoadDocumentFile(File file) {
         try {
             Document.DocumentType type = docUtils.determineType(file.getName());
             Document document = new Document(file.getName(), file.getAbsolutePath(), type);
@@ -618,7 +646,7 @@ public class AppWindow extends Application {
             // sve dosad prikaceno, ne dodaje se na njega (za to sluzi dugme "+")
             attachedDocuments.clear();
             attachedDocuments.add(file);
-            documentLabel.setText("Učitano: " + file.getName());
+            ui(() -> documentLabel.setText("Učitano: " + file.getName()));
             log("Dokument učitan: " + file.getName());
             pulseCard(extractCard);
             animateCardColor(extractColorOverlay, type);
@@ -668,6 +696,20 @@ public class AppWindow extends Application {
     }
 
     private void addDocumentFiles(List<File> requested) {
+        addDocumentFiles(requested, null);
+    }
+
+    // afterOnFx (moze null) se izvrsava na JavaFX niti kad su fajlovi procitani - npr. osvezavanje modala sa spiskom
+    private void addDocumentFiles(List<File> requested, Runnable afterOnFx) {
+        runInBackground(() -> {
+            doAddDocumentFiles(requested);
+            if (afterOnFx != null) {
+                ui(afterOnFx);
+            }
+        });
+    }
+
+    private void doAddDocumentFiles(List<File> requested) {
         List<File> files = new ArrayList<>();
         for (File f : requested) {
             if (!attachedDocuments.contains(f) && !files.contains(f)) {
@@ -734,7 +776,8 @@ public class AppWindow extends Application {
             currentDocumentType = lastType;
             currentDocumentFileName = attachedDocuments.stream().map(File::getName).collect(Collectors.joining(" + "));
             currentWorkingExcelFile = null;
-            documentLabel.setText(attachedDocuments.size() > 1 ? "Učitano: Više fajlova - klik za prikaz" : "Učitano: " + attachedDocuments.get(0).getName());
+            String label = attachedDocuments.size() > 1 ? "Učitano: Više fajlova - klik za prikaz" : "Učitano: " + attachedDocuments.get(0).getName();
+            ui(() -> documentLabel.setText(label));
         } catch (Exception e) {
             log("Greška pri učitavanju prikačenih dokumenata: " + e.getMessage());
         }
@@ -742,10 +785,16 @@ public class AppWindow extends Application {
 
     // Uklanja JEDAN fajl iz TRENUTNE upotrebe (istorija ostaje netaknuta - "x" u istoriji je odvojena radnja) i
     // ponovo sastavlja currentDocument od preostalih - poziva se iz modala (vidi showAttachedFilesModal).
+    // Poziva se sa JavaFX niti kad pozadinska nit NE radi (vidi modal): spisak se menja odmah (modal ga odmah prikazuje),
+    // a ponovno citanje preostalih fajlova ide na pozadinsku nit
     private void removeAttachedDocument(File file) {
         attachedDocuments.remove(file);
         log("Uklonjen iz upotrebe: " + file.getName());
-        rebuildCurrentDocumentFromAttached();
+        if (attachedDocuments.isEmpty()) {
+            clearAttachedDocuments();
+        } else {
+            runInBackground(this::rebuildCurrentDocumentFromAttached);
+        }
     }
 
     // Uklanja SVE prikacene fajlove odjednom ("Ukloni sve" u modalu) - vraca karticu "Izvuci informacije" u
@@ -756,7 +805,7 @@ public class AppWindow extends Application {
         currentDocumentType = null;
         currentDocumentFileName = null;
         currentWorkingExcelFile = null;
-        documentLabel.setText("");
+        ui(() -> documentLabel.setText(""));
         log("Svi prikačeni dokumenti su uklonjeni.");
     }
 
@@ -794,6 +843,9 @@ public class AppWindow extends Application {
                 removeButton.getStyleClass().add("history-delete-button");
                 removeButton.setOnMouseClicked(evt -> {
                     evt.consume();
+                    if (refuseWhileBusy()) {
+                        return;
+                    }
                     removeAttachedDocument(file);
                     if (attachedDocuments.isEmpty()) {
                         modal.close();
@@ -818,6 +870,9 @@ public class AppWindow extends Application {
         Button removeAllButton = new Button("Ukloni sve");
         removeAllButton.getStyleClass().add("danger-button");
         removeAllButton.setOnAction(e -> {
+            if (refuseWhileBusy()) {
+                return;
+            }
             clearAttachedDocuments();
             modal.close();
         });
@@ -829,9 +884,10 @@ public class AppWindow extends Application {
             chooser.setTitle(unlimitedDocuments() ? "Dodaj dokumente" : "Dodaj dokumente (do " + MAX_ATTACHED_DOCUMENTS + ")");
             List<File> chosen = chooser.showOpenMultipleDialog(modal);
             if (chosen != null && !chosen.isEmpty()) {
-                addDocumentFiles(chosen);
-                refreshRef[0].run();
-                listScroll.setPrefHeight(Math.min(260, 56.0 * attachedDocuments.size() + 20));
+                addDocumentFiles(chosen, () -> {
+                    refreshRef[0].run();
+                    listScroll.setPrefHeight(Math.min(260, 56.0 * attachedDocuments.size() + 20));
+                });
             }
         });
         Region rowSpacer = new Region();
@@ -899,7 +955,8 @@ public class AppWindow extends Application {
                     + "(izaberi ga u meniju modela dole levo) - učitan je samo prvi fajl.");
             return false;
         }
-        loadFilledFormsAndExport(docxFiles);
+        // true i kad je nit zauzeta (poruka je vec ispisana) - inace bi se umesto toga pokusalo ucitavanje prvog fajla
+        runInBackground(() -> loadFilledFormsAndExport(docxFiles));
         return true;
     }
 
@@ -979,9 +1036,14 @@ public class AppWindow extends Application {
         loadFormFile(file, true);
     }
 
+    // Sa JavaFX niti (kartica, istorija, red sopstvenog sablona) - citanje ide na pozadinsku nit
+    private void loadFormFile(File file, boolean recordInHistory) {
+        runInBackground(() -> doLoadFormFile(file, recordInHistory));
+    }
+
     // recordInHistory=false koristi ugradjeni sabloni iz desnog panela - oni imaju svoje mesto, pa se ne
     // upisuju u istoriju ucitanih fajlova (koja je samo za fajlove koje je korisnik sam uneo)
-    private void loadFormFile(File file, boolean recordInHistory) {
+    private void doLoadFormFile(File file, boolean recordInHistory) {
         try {
             Document.DocumentType type = docUtils.determineType(file.getName());
             Document document = new Document(file.getName(), file.getAbsolutePath(), type);
@@ -1048,7 +1110,7 @@ public class AppWindow extends Application {
                 }
             }
             currentFormPath = file.getAbsolutePath();
-            formLabel.setText("Učitano: " + file.getName());
+            ui(() -> formLabel.setText("Učitano: " + file.getName()));
             List<String> shownFields = currentFormTemplate.getFields();
             log("Šablon učitan: " + file.getName() + "\n\nPrazna polja (" + shownFields.size() + "):\n" + bulletList(shownFields, 30));
             if (!isFillableForm(file.getName())) {
@@ -1282,6 +1344,10 @@ public class AppWindow extends Application {
     // Loader radi sa fajlom na disku, pa se ugradjeni sablon (resurs) prvo izvuce u privremeni folder
     // (jednom po sesiji) - tek onda ide istim putem kao svaki drugi sablon (loadFormFile).
     private void loadBundledTemplate(String resourcePath) {
+        runInBackground(() -> doLoadBundledTemplate(resourcePath));
+    }
+
+    private void doLoadBundledTemplate(String resourcePath) {
         try {
             if (templatesTempDir == null) {
                 templatesTempDir = Files.createTempDirectory("papirco-sabloni");
@@ -1298,7 +1364,7 @@ public class AppWindow extends Application {
                 }
                 target.toFile().deleteOnExit();
             }
-            loadFormFile(target.toFile(), false);
+            doLoadFormFile(target.toFile(), false);
         } catch (IOException e) {
             log("Greška pri otvaranju šablona: " + e.getMessage());
         }
@@ -1465,6 +1531,10 @@ public class AppWindow extends Application {
     // RuntimeTemplateRegistry), i ucitava ga kao da je upravo prevucen. Jedinstven naziv fajla po registrovanom
     // sablonu (ne samo "source.docx") spречava da se razliciti custom sabloni pomesaju u registru/temp folderu.
     private void loadCustomTemplate(TemplateArchive.TemplateEntry entry) {
+        runInBackground(() -> doLoadCustomTemplate(entry));
+    }
+
+    private void doLoadCustomTemplate(TemplateArchive.TemplateEntry entry) {
         try {
             if (templatesTempDir == null) {
                 templatesTempDir = Files.createTempDirectory("papirco-sabloni");
@@ -1494,7 +1564,7 @@ public class AppWindow extends Application {
                 RuntimeTemplateRegistry.registerDocx(uniqueFileName, template.docxDefinition(), template.nicknames());
             }
 
-            loadFormFile(renamed.toFile(), false);
+            doLoadFormFile(renamed.toFile(), false);
             if (template.identityField() != null && currentFormTemplate != null && currentFormTemplate.getLookupLabels().isEmpty()) {
                 currentFormTemplate.setLookupLabels(java.util.Set.of(template.identityField()));
             }
@@ -1510,8 +1580,11 @@ public class AppWindow extends Application {
     // fajlovima, ne samo kao log. Fajl se prepoznaje po APSOLUTNOJ PUTANJI - ponovni pristup istom fajlu ne
     // pravi duplikat, nego samo POMERA postojeci red na vrh (najsvezije prvo), sa osvezenim vremenom.
     private void addHistoryEntry(File file, Document.DocumentType type, boolean isTemplate) {
-        insertHistoryRow(file, type, isTemplate, System.currentTimeMillis());
-        persistHistory();
+        long now = System.currentTimeMillis();
+        ui(() -> {
+            insertHistoryRow(file, type, isTemplate, now);
+            persistHistory();
+        });
     }
 
     // Gradi/pomera red u UI i beleži ga u historyEntries, BEZ upisa na disk - koristi se i pri obnavljanju
@@ -1854,12 +1927,20 @@ public class AppWindow extends Application {
     // zasto - "Pogresno popunjeno" uci suprotnu nameru za taj upit, ostali razlozi (i tekst kod "Drugo") se samo
     // beleze u feedback.tsv. Sve se belezi (vreme, model, namera, odgovor, razlog, upit) za kasniju analizu.
     private void askFeedback(String input, Intent intent) {
+        if (!Platform.isFxApplicationThread()) {
+            Platform.runLater(() -> askFeedback(input, intent));
+            return;
+        }
         Label question = assistantText("Da li je ovo bilo uspešno odrađeno?");
         Button yes = feedbackButton("Da");
         Button no = feedbackButton("Ne");
         VBox box = new VBox(10, question, new HBox(8, yes, no));
 
         yes.setOnAction(e -> {
+            // model se ne dotrenirava dok ga pozadinska nit koristi
+            if (refuseWhileBusy()) {
+                return;
+            }
             recordFeedback(input, intent, "DA", "");
             model.train(List.of(new TrainingExample(input, intent)));
             saveModelQuietly();
@@ -1929,6 +2010,9 @@ public class AppWindow extends Application {
     }
 
     private void finishFeedback(VBox box, String input, Intent intent, String reasonType, String detail, Intent correctIntent) {
+        if (correctIntent != null && refuseWhileBusy()) {
+            return;
+        }
         recordFeedback(input, intent, "NE", reasonType + (detail.isEmpty() ? "" : ": " + detail));
         String learned = "Razlog je zabeležen.";
         if (correctIntent != null) {
@@ -1966,6 +2050,10 @@ public class AppWindow extends Application {
 
     // Poruka asistenta koja umesto teksta sadrzi kontrole (dugmad, polje za unos)
     private void addAssistantCard(Node content) {
+        if (!Platform.isFxApplicationThread()) {
+            Platform.runLater(() -> addAssistantCard(content));
+            return;
+        }
         Label timeLabel = new Label(LocalTime.now().format(TIME_FORMAT));
         timeLabel.getStyleClass().add("chat-time");
         VBox bubble = new VBox(content);
@@ -2044,9 +2132,16 @@ public class AppWindow extends Application {
         }
         modelMenu.setValue(currentModelEntry.name());
         modelMenu.valueProperty().addListener((obs, oldName, newName) -> {
-            if (newName != null && !newName.equals(oldName)) {
-                switchModel(newName, availableModels);
+            if (newName == null || newName.equals(oldName)) {
+                return;
             }
+            // model se ne menja dok pozadinska nit radi sa njim - izbor se vraca na stari
+            if (busy && !newName.equals(currentModelEntry.name())) {
+                refuseWhileBusy();
+                Platform.runLater(() -> modelMenu.setValue(currentModelEntry.name()));
+                return;
+            }
+            switchModel(newName, availableModels);
         });
 
         HBox studioChip = new HBox(6, chipDot, modelMenu);
@@ -2056,7 +2151,7 @@ public class AppWindow extends Application {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        Button sendButton = new Button("Pošalji  ↑");
+        sendButton = new Button("Pošalji  ↑");
         sendButton.getStyleClass().add("send-button");
         sendButton.setDefaultButton(true);
         sendButton.setOnAction(e -> submitPrompt());
@@ -2185,39 +2280,53 @@ public class AppWindow extends Application {
         if (input.isEmpty()) {
             return;
         }
-        promptField.clear();
         hideSlashMenu();
 
         // "/ocisti" - brise ceo razgovor sa ekrana (i iz transkripta za "Izvezi razgovor")
         if (input.equalsIgnoreCase("/ocisti")) {
+            promptField.clear();
             chatBox.getChildren().clear();
             chatTranscript.clear();
             assistantTexts.clear();
             return;
         }
 
+        // dok prethodni prompt jos radi, novi ostaje u polju (ne gubi se) i ceka
+        if (refuseWhileBusy()) {
+            return;
+        }
+        promptField.clear();
         logUser(input);
+        runInBackground(() -> processPrompt(input));
+    }
 
+    // Obrada prompta - radi na pozadinskoj niti (vidi runInBackground); sve sto dira prozor ide preko log/ui/onFx
+    private void processPrompt(String input) {
         if (input.toLowerCase(Locale.ROOT).startsWith("/nauci ")) {
             teach(input.substring(7).trim());
             return;
         }
 
-        // "Spoji ove dokumente u eksel" - samo u modelu Zorka 1.1; spaja SVE prikacene .docx (popunjene obrasce) u jedan Excel
+        // "Spoji ove dokumente u eksel" - od modela Zorka 1.1; spaja prikacene POPUNJENE obrasce (.docx) u jedan Excel.
+        // Ako su prikaceni obicni dokumenti sa podacima (nijedan nije prepoznat popunjen obrazac), to nije spajanje nego
+        // izvoz pretrage ("izvezi sve iz ovih fajlova u excel") - nastavlja se obicnom obradom ispod
         if (PromptRouter.isMergeFormsRequest(input) || isLearnedMergePhrase(input)) {
-            if (!unlimitedDocuments()) {
-                log("Spajanje popunjenih obrazaca u Excel radi samo u modelu \"Zorka 1.1\" ili novijem - izaberi ga u meniju modela dole levo.");
-                return;
-            }
             List<File> docx = attachedDocuments.stream()
                     .filter(f -> f.getName().toLowerCase(Locale.ROOT).endsWith(".docx")).toList();
-            if (docx.isEmpty()) {
-                log("Nema prikačenih Word (.docx) obrazaca za spajanje - dodaj ih desnim klikom na fajl u istoriji (Dodaj u \"Izvuci informacije\" zajedno), prevlačenjem na karticu \"Izvuci informacije\" ili klikom na nju.");
+            boolean formsAttached = anyRecognizedFilledForm(docx);
+            if (formsAttached || attachedDocuments.isEmpty()) {
+                if (!unlimitedDocuments()) {
+                    log("Spajanje popunjenih obrazaca u Excel radi samo u modelu \"Zorka 1.1\" ili novijem - izaberi ga u meniju modela dole levo.");
+                    return;
+                }
+                if (!formsAttached) {
+                    log("Nema prikačenih Word (.docx) obrazaca za spajanje - dodaj ih desnim klikom na fajl u istoriji (Dodaj u \"Izvuci informacije\" zajedno), prevlačenjem na karticu \"Izvuci informacije\" ili klikom na nju.");
+                    return;
+                }
+                loadFilledFormsAndExport(docx);
+                askFeedback(input, Intent.MERGE_DOCUMENTS);
                 return;
             }
-            loadFilledFormsAndExport(docx);
-            askFeedback(input, Intent.MERGE_DOCUMENTS);
-            return;
         }
 
         // Zorka 1.2: "Popuni uplatnicu sa sledecim podacima: ..." - obrazac se popunjava SAMO iz ukucanih vrednosti
@@ -2255,15 +2364,50 @@ public class AppWindow extends Application {
         }
 
         List<String> entities = model.extractEntities(input);
-        log("Namera: " + predicted + "   Entiteti: " + entities);
 
         if (currentDocument == null) {
+            // bez dokumenta: prompt koji ne trazi nista sto asistent ume ("napisi mi pesmu") ne trazi ni dokument
+            if (!router.looksActionable(input)) {
+                log(UNSURE_REPLY);
+                return;
+            }
+            log("Namera: " + predicted + "   Entiteti: " + entities);
             log("(Nijedan dokument nije učitan - prevuci ili odaberi jedan gore.)");
             return;
         }
 
+        log("Namera: " + predicted + "   Entiteti: " + entities);
+        lastActionUnsure = false;
         runAction(input, predicted, route, formMode);
-        askFeedback(input, predicted);
+        if (!lastActionUnsure) {
+            askFeedback(input, predicted);
+        }
+    }
+
+    // Prompt ne pominje nista iz ucitanih podataka (ni vrednost, ni kolonu, ni rec iz teksta) niti ime/mesto - tada
+    // asistent ne ume da odgovori, umesto da vrati "nista nije pronadjeno" ili slucajan red teksta
+    private boolean unsureAbout(String query) {
+        return !model.referencesData(currentDocument, query) && model.extractEntities(query).isEmpty();
+    }
+
+    private void replyUnsure() {
+        lastActionUnsure = true;
+        log(UNSURE_REPLY);
+    }
+
+    // Da li je bar jedan od datih .docx fajlova prepoznat POPUNJEN primerak poznatog obrasca
+    private boolean anyRecognizedFilledForm(List<File> docx) {
+        for (File f : docx) {
+            try (InputStream in = Files.newInputStream(f.toPath());
+                 org.apache.poi.xwpf.usermodel.XWPFDocument doc = new org.apache.poi.xwpf.usermodel.XWPFDocument(in)) {
+                if (form.DocxFormReader.detectTemplate(doc) != null) {
+                    return true;
+                }
+            } catch (Exception ignored) {
+                // nije citljiv .docx - nije obrazac
+            }
+        }
+        return false;
     }
 
     private void runAction(String input, Intent predicted, PromptRouter.Route route, boolean formMode) {
@@ -2278,12 +2422,19 @@ public class AppWindow extends Application {
             }
         }
 
-        if (predicted == Intent.EXTRACT_INFORMATION || predicted == Intent.AGGREGATE_QUERY) {
+        // MERGE_DOCUMENTS stize ovde samo kad nema popunjenih obrazaca za spajanje (vidi processPrompt), a prompt sa
+        // izricitim odredistem ("... u excel") je izvoz pretrage - nijedno nije izjava koja dodaje red u tabelu
+        if (predicted == Intent.EXTRACT_INFORMATION || predicted == Intent.AGGREGATE_QUERY
+                || predicted == Intent.MERGE_DOCUMENTS || hasDestinationPhrase(input)) {
             handleExtraction(input);
             return;
         }
 
         if (attachedDocuments.size() <= 1 && isExcelType(currentDocumentType) && fillExcelData(input)) {
+            return;
+        }
+        if (unsureAbout(input)) {
+            replyUnsure();
             return;
         }
 
@@ -2368,6 +2519,10 @@ public class AppWindow extends Application {
         PromptRouter.ResultDestination destination = PromptRouter.resultDestination(input);
         String query = destination == PromptRouter.ResultDestination.CHAT && !hasDestinationPhrase(input)
                 ? input : PromptRouter.stripDestination(input);
+        if (unsureAbout(query)) {
+            replyUnsure();
+            return;
+        }
         switch (destination) {
             case EXCEL -> exportExtractionToExcel(query);
             case WORD -> exportExtractionToWord(query);
@@ -2484,11 +2639,11 @@ public class AppWindow extends Application {
         if (currentFormPath == null) {
             String mentioned = bundledFormMentioned(input);
             if (mentioned != null) {
-                loadBundledTemplate(mentioned);
+                doLoadBundledTemplate(mentioned);
             } else if (modelAtLeast(1, 5)) {
                 TemplateArchive.TemplateEntry customMentioned = customTemplateMentioned(input);
                 if (customMentioned != null) {
-                    loadCustomTemplate(customMentioned);
+                    doLoadCustomTemplate(customMentioned);
                 }
             }
         }
@@ -2620,12 +2775,16 @@ public class AppWindow extends Application {
             }
             // Veliki broj fajlova odjednom ("za sve") trazi potvrdu - inace jedan nespretan prompt zatrpa Desktop
             if (resolvedFieldsList.size() > MAX_FORMS_WITHOUT_CONFIRM) {
-                Alert confirm = new Alert(AlertType.CONFIRMATION);
-                confirm.setTitle("Potvrda");
-                confirm.setHeaderText(null);
-                confirm.setContentText("Biće napravljeno " + resolvedFieldsList.size() + " popunjenih fajlova. Nastaviti?");
-                Optional<ButtonType> answer = confirm.showAndWait();
-                if (answer.isEmpty() || answer.get() != ButtonType.OK) {
+                int count = resolvedFieldsList.size();
+                boolean proceed = onFx(() -> {
+                    Alert confirm = new Alert(AlertType.CONFIRMATION);
+                    confirm.setTitle("Potvrda");
+                    confirm.setHeaderText(null);
+                    confirm.setContentText("Biće napravljeno " + count + " popunjenih fajlova. Nastaviti?");
+                    Optional<ButtonType> answer = confirm.showAndWait();
+                    return answer.isPresent() && answer.get() == ButtonType.OK;
+                });
+                if (!proceed) {
                     log("Otkazano - nijedan fajl nije napravljen.");
                     return;
                 }
@@ -2706,13 +2865,15 @@ public class AppWindow extends Application {
     // Pita korisnika da potvrdi zamenu vec postojeceg aliasa novom vrednoscu - bez ovoga bi '/nauci' necujno
     // pregazio prethodno naucen alias, bez ikakvog traga da je staro znacenje izgubljeno
     private boolean confirmAliasOverwrite(String alias, String existing, String newValue) {
-        Alert alert = new Alert(AlertType.CONFIRMATION);
-        alert.setTitle("Zamena aliasa");
-        alert.setHeaderText(null);
-        alert.setContentText("\"" + alias + "\" već znači \"" + existing + "\".\nZameniti sa \"" + newValue + "\"?");
+        return onFx(() -> {
+            Alert alert = new Alert(AlertType.CONFIRMATION);
+            alert.setTitle("Zamena aliasa");
+            alert.setHeaderText(null);
+            alert.setContentText("\"" + alias + "\" već znači \"" + existing + "\".\nZameniti sa \"" + newValue + "\"?");
 
-        Optional<ButtonType> choice = alert.showAndWait();
-        return choice.isPresent() && choice.get() == ButtonType.OK;
+            Optional<ButtonType> choice = alert.showAndWait();
+            return choice.isPresent() && choice.get() == ButtonType.OK;
+        });
     }
 
     // Lista jedno polje ispod drugog ("  • polje"), najvise "limit" stavki pa "… i još N"
@@ -2749,7 +2910,7 @@ public class AppWindow extends Application {
 
     private void saveModelQuietly() {
         try {
-            model.save(modelArchive.fileFor(currentModelEntry).toString());
+            model.save(modelArchive.saveTarget(currentModelEntry).toString());
         } catch (IOException e) {
             log("Upozorenje: model nije sačuvan (" + e.getMessage() + ")");
         }
@@ -2764,7 +2925,7 @@ public class AppWindow extends Application {
             return;
         }
         try {
-            model = loadOrBootstrapModel(modelArchive.fileFor(entry));
+            model = loadOrBootstrapModel(modelArchive.fileToLoad(entry));
             extractor = new AIInfoExtractor(model);
             router = new PromptRouter(model);
             currentModelEntry = entry;
@@ -2774,7 +2935,74 @@ public class AppWindow extends Application {
     }
 
     private void log(String text) {
-        addBubble(text, false);
+        ui(() -> addBubble(text, false));
+    }
+
+    // ---- Pozadinska nit ------------------------------------------------------------------------------------------------
+
+    // Izvrsava na JavaFX niti: odmah ako smo vec na njoj, inace u redu (redosled poruka se cuva)
+    private void ui(Runnable action) {
+        if (Platform.isFxApplicationThread()) {
+            action.run();
+        } else {
+            Platform.runLater(action);
+        }
+    }
+
+    // Za dijaloge (potvrda) iz pozadinske niti: pokrene ga na JavaFX niti i saceka odgovor
+    private <T> T onFx(java.util.concurrent.Callable<T> action) {
+        if (Platform.isFxApplicationThread()) {
+            try {
+                return action.call();
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        }
+        java.util.concurrent.FutureTask<T> task = new java.util.concurrent.FutureTask<>(action);
+        Platform.runLater(task);
+        try {
+            return task.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException(e);
+        } catch (java.util.concurrent.ExecutionException e) {
+            throw new RuntimeException(e.getCause());
+        }
+    }
+
+    // Da li je pozadinska nit zauzeta - ako jeste, javlja korisniku i vraca true (pozivalac odustaje)
+    private boolean refuseWhileBusy() {
+        if (busy) {
+            log("Sačekaj - još radim na prethodnom zadatku.");
+            return true;
+        }
+        return false;
+    }
+
+    // Pokrece zadatak na pozadinskoj niti (poziva se sa JavaFX niti); vraca false ako je nit vec zauzeta
+    private boolean runInBackground(Runnable task) {
+        if (refuseWhileBusy()) {
+            return false;
+        }
+        setBusy(true);
+        worker.submit(() -> {
+            try {
+                task.run();
+            } catch (Throwable t) {
+                log("Greška: " + (t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName()));
+            } finally {
+                ui(() -> setBusy(false));
+            }
+        });
+        return true;
+    }
+
+    private void setBusy(boolean value) {
+        busy = value;
+        if (sendButton != null) {
+            sendButton.setDisable(value);
+            sendButton.setText(value ? "Radim…" : "Pošalji  ↑");
+        }
     }
 
     private void logUser(String text) {
@@ -2789,7 +3017,7 @@ public class AppWindow extends Application {
     // Podrazumevana (prva) verzija iz arhive - "Zorka 1.0"
     private static AIModel loadOrBootstrapModel() {
         ModelArchive archive = new ModelArchive();
-        return loadOrBootstrapModel(archive.fileFor(archive.latest()));
+        return loadOrBootstrapModel(archive.fileToLoad(archive.latest()));
     }
 
     private static AIModel loadOrBootstrapModel(Path modelFile) {

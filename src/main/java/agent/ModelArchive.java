@@ -26,6 +26,7 @@ public final class ModelArchive {
 
     private static final Path DIR = Path.of("models");
     private static final Path MANIFEST = DIR.resolve("models.txt");
+    private static final Path LOCAL_DIR = DIR.resolve("local");
     // Stanje modela od pre arhive - ako postoji a arhiva jos ne postoji, njega preuzima prva verzija ("Zorka 1.0")
     private static final Path LEGACY_MODEL_FILE = Path.of("ai-model.bin");
 
@@ -71,13 +72,31 @@ public final class ModelArchive {
         return best;
     }
 
-    // Puna putanja do .bin fajla te verzije (unutar models/)
-    public Path fileFor(ModelEntry entry) {
+    // Fabricka (u git-u) kopija te verzije - nikad se ne menja tokom rada aplikacije
+    public Path shippedFileFor(ModelEntry entry) {
         return DIR.resolve(entry.fileName());
     }
 
+    // Lokalna kopija te verzije sa svim sto je naucila na ovom racunaru (models/local/, nije u git-u) - ovde se cuva
+    // svako dotreniravanje, pa se fabricki .bin u git-u ne menja pri svakom promptu
+    public Path fileFor(ModelEntry entry) {
+        return LOCAL_DIR.resolve(entry.fileName());
+    }
+
+    // Odakle se verzija ucitava: lokalna kopija ako postoji, inace fabricka
+    public Path fileToLoad(ModelEntry entry) {
+        Path local = fileFor(entry);
+        return Files.exists(local) ? local : shippedFileFor(entry);
+    }
+
+    // Putanja za cuvanje (lokalna kopija), uz pravljenje models/local/ ako jos ne postoji
+    public Path saveTarget(ModelEntry entry) throws IOException {
+        Files.createDirectories(LOCAL_DIR);
+        return fileFor(entry);
+    }
+
     // Registruje NOVU verziju (npr. buduce "Zorka 1.1") - ako ime vec postoji, vraca POSTOJECI zapis nepromenjen.
-    // Sama ne pravi .bin fajl - to radi pozivalac (npr. model.save(archive.fileFor(entry).toString())), tipicno
+    // Sama ne pravi .bin fajl - to radi pozivalac (npr. model.save(archive.shippedFileFor(entry).toString())), tipicno
     // tako sto sacuva TRENUTNO stanje modela pod novim imenom pre nego sto nastavi da ga menja.
     public ModelEntry register(String name, String fileName) throws IOException {
         ensureBootstrapped();

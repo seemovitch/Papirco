@@ -15,8 +15,10 @@ JavaFX 21.0.8 (GUI).
 
 **Arhiva modela** (`agent.ModelArchive`) — naučeno stanje (intenti/entiteti/aliasi) čuva se kao verzija u `models/`,
 popisana u `models/models.txt` (naziv verzije → `.bin` fajl → vreme). Prva verzija se zove
-**"Zorka 1.0"** (`models/zorka-1.0.bin`). Svaki poslati prompt dodatno trenira aktivnu verziju, pa se njen `.bin`
-menja tokom rada. GUI ima **meni modela** (padajuća lista levo dole, pored dugmeta za slanje) koji prikazuje sve
+**"Zorka 1.0"** (`models/zorka-1.0.bin`). `.bin` fajlovi u `models/` su **fabričke** kopije (čiste - samo ugrađeni
+korpus, bez aliasa i naučenih reči) i ne menjaju se tokom rada: sve što aktivna verzija nauči (povratna informacija,
+`/nauci`, sopstveno učenje) čuva se u njenoj lokalnoj kopiji `models/local/<isti naziv>.bin` (nije u git-u), koja se
+pri sledećem pokretanju učitava umesto fabričke. GUI ima **meni modela** (padajuća lista levo dole, pored dugmeta za slanje) koji prikazuje sve
 verzije iz arhive; biranje druge stavke menja aktivan model za ostatak sesije. Pri pokretanju je aktivna
 **najnovija** verzija iz arhive (trenutno "Zorka 1.5"), a CLI (`Main`) koristi istu kao GUI. Ako je projekat pokrenut sa starijim `ai-model.bin`
 (iz vremena pre arhive), on se pri prvom pokretanju automatski premesti u `models/zorka-1.0.bin` — naučeno stanje
@@ -137,7 +139,8 @@ sam klasifikator (koji može da pogreši) nego pravila, a prikazana namera se us
    najveća/prosečna/zbir) → **odgovor u četu**;
 7. gola osoba ili uslov koji nađe redove ("Luka Jovanović", "za Luku Jovanovića", "svi iz Beograda") → **popuni šablon**.
 
-Reči koje su vrednosti u bazi (npr. prezime Popović ili Štampar) se ne mešaju sa glagolima. Ako korisnik u dijalogu
+Reči koje su vrednosti u bazi (npr. prezime Popović ili Štampar) se ne mešaju sa glagolima, a ni obične reči koje
+samo liče na glagol ("popust", "sastanak", "izrazi", "izdanje", "spreman"). Ako korisnik u dijalogu
 ispravi nameru, njegova ispravka ima prednost nad odlukom usmerivača.
 
 **Pitanja i naredbe ne menjaju podatke.** Upit sa upitnikom ili upitnom rečju na početku ("Ko…", "Koliko…",
@@ -166,7 +169,8 @@ ukucane vrednosti, baza + ukucano).
   "poziv na broj 731262-13": ako kolona postoji i neki red ima TAČNO tu vrednost, to je pretraga tog reda (radi i za
   vrednosti od jednog znaka, koje se inače ne prepoznaju). Više vrednosti iste kolone znači ILI: "ID = 4 i ID = 5"
   vraća oba reda. Radi i za pitanja ("Koliki je iznos za korisnika sa ID = 1?" → `5000`).
-- **Brojni opsezi** — "veća plata od X", "manje od X", "između X i Y", fleksibilan red reči, komparativni pridevi.
+- **Brojni opsezi** — "veća plata od X", "manje od X", "između X i Y", fleksibilan red reči, komparativni pridevi;
+  sa dijakriticima ili bez njih i na ćirilici ("više od", "vise od", "више од", "između", "izmedju", "између").
   "Veće/više od", "preko", "iznad", "manje od", "ispod" su **stroge** granice (X se ne računa), "između" je zatvoren
   interval. Broj iz izraza opsega nije ujedno i vrednost ćelije: "veće od 10000" ne traži i red sa TAČNO 10000.
 - **Reči višečlane ćelije stoje jedna uz drugu** — "Novi Sad" se prepoznaje samo kad su "novi" i "sad" susedne
@@ -197,6 +201,12 @@ ukucane vrednosti, baza + ukucano).
   ime na početku rečenice ("Marko Markovic je iz Beograda" — model inače uči da je prva reč glagol), i (od "Zorka
   1.4") mesto malim slovom odmah posle "iz"/"od"/"kod" ("izdvoj sve iz beograda u eksel" — vidi "Zorka 1.4" gore).
 - Ako ništa strukturirano ne poklopi upit, pada na pretragu teksta/reda sa najvećim preklapanjem reči.
+- **Brojevi u bilo kom formatu** — `5000`, `5,000.00`, `5.000,00`, `1.234.567`, `12 500` (`utils.NumberParser`); Excel
+  ćelije se čitaju nezavisno od jezika Windows-a (ista tabela daje iste vrednosti na srpskom i engleskom sistemu).
+- **"Nisam siguran da mogu to da uradim."** — odgovor kad prompt ne traži ništa što asistent ume: ne pominje nijednu
+  vrednost, kolonu ni reč iz učitanog dokumenta niti ime/mesto ("napiši mi pesmu", "Koliko je sati?"), a bez učitanog
+  dokumenta kad nije ni pitanje, ni obrazac, ni izmena tabele (`PromptRouter.looksActionable`). Posle takvog odgovora
+  se ne pita "Da li je ovo bilo uspešno odrađeno?".
 
 **Spajanje (JOIN) više tabela** (`agent.TableJoiner`) — kad se preko dugmeta "+" prikači drugi/treći dokument (do
 3, vidi odeljak 8), tabele koje dele **dovoljno istih punih imena** (ista osoba upisana u više fajlova) se
@@ -310,9 +320,11 @@ između nepromenjenog teksta šablona i upisane vrednosti ne može odrediti bez 
   tačno (40 redova × 6 obrazaca, uz normalizaciju pisma za poređenje i posebno pravilo za kućice).
 - **Spajanje promptom** — u modelu "Zorka 1.1" isto radi i tekstom u četu: "Spoji ove dokumente u eksel",
   "objedini obrasce u jedan excel", "prebaci sve ove fajlove u xlsx", "napravi excel od ovih obrazaca"
-  (`PromptRouter.isMergeFormsRequest` — glagol spajanja/pretvaranja + reč Excel, tolerantno na ćirilicu, padeže i
-  grešku u "excel/eksel/ekscel/exel"; ne aktivira se ni na jedan od ~6.700 primera korpusa namere). Spaja SVE
-  prikačene `.docx` fajlove. U "Zorka 1.1" broj prikačenih dokumenata (dugme "+") **nije ograničen** (u ostalim
+  (`PromptRouter.isMergeFormsRequest` — glagol spajanja, ili glagol pretvaranja + popunjeni obrasci/"ove dokumente",
+  + reč Excel, tolerantno na ćirilicu, padeže i grešku u "excel/eksel/ekscel/exel"; ne aktivira se ni na jedan od
+  ~6.700 primera korpusa namere, što proverava `PromptRouterTest`). Spaja SVE prikačene `.docx` fajlove. Kad prikačeni
+  fajlovi nisu prepoznati popunjeni obrasci (npr. obična Excel baza), ista rečenica je izvoz pretrage
+  ("izvezi sve iz Beograda iz ovog fajla u excel", "izvuci podatke iz dokumenta u excel"), ne spajanje. U "Zorka 1.1" broj prikačenih dokumenata (dugme "+") **nije ograničen** (u ostalim
   modelima ostaje 3); u "Zorka 1.0" prompt samo javlja da treba izabrati "Zorka 1.1". Sopstvene fraze se uče
   komandom `/nauci <fraza> = spoji u excel` (npr. `/nauci saberi mi to = spoji u excel`) — čuvaju se kao alias u
   aktivnom modelu, pa posle toga svaki prompt koji sadrži tu frazu spaja obrasce.
@@ -442,6 +454,9 @@ Sve posebne komande (ne obični prompt) počinju sa `/`, isto kao slash-komande 
   avatarima.
 - **Gotovi šabloni** (desno) — vidi odeljak 5.
 - Senke, hover/klik animacije i tamna tema (`ui/app.css`); početna veličina prozora 1260×640.
+- **Prozor ne zamrzava** — čitanje fajlova, pretraga i popunjavanje rade na jednoj pozadinskoj niti; dok ona radi,
+  dugme za slanje piše "Radim…", a novi prompt (ostaje u polju), učitavanje fajla ili promena modela dobijaju poruku
+  "Sačekaj - još radim na prethodnom zadatku.".
 
 ### 9. Uređivač šablona ("Zorka 1.5")
 Dok je aktivan model "Zorka 1.5" ili noviji, panel "Česti šabloni" dobija dugme **"+ Novi šablon (uredi)"** —
@@ -471,7 +486,8 @@ kućice, tekst koji se dodaje ispod naslova) — do sada jedini način da se tak
 - **Izvoz/uvoz** — dugme **↗** na sopstvenom šablonu ga kopira kao jedan `.papirco-template` fajl (podrazumevano na
   Desktop, isto imenovanje kao ostali izvozi), koji se može poslati drugoj osobi ili uvesti na drugu instalaciju
   preko **"Uvezi šablon..."**. Fajl nosi oznaku verzije formata — nekompatibilan (budući) format javlja jasnu
-  grešku umesto da nešto pogrešno učita.
+  grešku umesto da nešto pogrešno učita. Naziv izvornog dokumenta u uvezenom fajlu mora biti običan naziv fajla —
+  putanja koja bi izašla van privremenog foldera ("../...") se odbija.
 
 ## Struktura projekta
 
@@ -488,7 +504,10 @@ kućice, tekst koji se dodaje ispod naslova) — do sada jedini način da se tak
 ## Provera tačnosti
 
 Tokom razvoja model je proveren nad stvarnim podacima (pokretanjem `AppWindow` i simuliranjem korisnika:
-učitavanje fajlova, klik na šablon, unos prompta, potvrda dijaloga). Test-harness nije deo repozitorijuma.
+učitavanje fajlova, klik na šablon, unos prompta, potvrda dijaloga). Taj test-harness nije deo repozitorijuma; u
+repozitorijumu su JUnit testovi (`src/test/java`, pokretanje `mvn test`) za čitanje brojeva, opsege i agregate (i na
+srpskom/nemačkom jeziku sistema), prepoznavanje spajanja i glagola popunjavanja, prompt koji asistent ne ume da
+izvrši, Excel obrazac budžeta i bezbedan uvoz šablona.
 
 - **Nalog za uplatu** (`trening_uplatnica.xlsx`, 100 redova): 9 načina pisanja prompta × 100 redova (nominativ,
   padež, bez dijakritika, `Nalog_Za_Uplatu`, prezime pa ime, VELIKA SLOVA…) — namera, prepoznavanje šablona,
@@ -565,8 +584,8 @@ učitavanje fajlova, klik na šablon, unos prompta, potvrda dijaloga). Test-harn
 - Nema uslova po datumu ("uplate od 12. maja", "iz maja") — datum se zadaje preko `Kolona = Vrednost`
   ("Datum uplate = 2026-05-12"). Skraćenice imena ("lk jovanovic") se ne prepoznaju.
 - Ugrađeni nadimci šablona (npr. "uplatnica") su u kodu (`PdfTemplateFields.aliasesFor`) i isti su na svakom
-  računaru; sopstveni nadimci se uče preko `/nauci` i čuvaju se u aktivnoj verziji modela (`models/zorka-1.0.bin`),
-  pa važe samo tamo gde se taj fajl koristi.
+  računaru; sopstveni nadimci se uče preko `/nauci` i čuvaju se u lokalnoj kopiji aktivne verzije modela
+  (`models/local/zorka-1.5.bin`), pa važe samo na tom računaru.
 - `DocxFormReader` radi samo za jedan od 6 poznatih Word obrazaca (iste definicije kao punjenje) — nepoznat `.docx`
   se ne prepoznaje (`detectTemplate` vraća `null`). Kućica (`CHECK`) se čita samo kao označena/neoznačena, ne i
   tačan tekst koji ju je markirao (npr. "X" iz baze) — inherentno ograničenje, kućica ne pamti šta ju je zaokružilo.
