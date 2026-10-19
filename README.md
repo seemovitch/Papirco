@@ -482,6 +482,31 @@ Sve posebne komande (ne obični prompt) počinju sa `/`, isto kao slash-komande 
   trajni entitet tek posle 3 viđenja, ili odmah ako postoji u učitanim podacima; `/nauci` i dalje uči odmah. `/nauceno`
   prikazuje i reči na čekanju.
 
+### 7c. Brzina i struktura koda (Faza 3)
+- **Brzina pretrage**: merenje (JFR profajler) na tabeli od 2000 redova i 10 kolona pokazalo je da skoro svo vreme
+  odlazi na poređenje svake ćelije sa upitom — pri svakom poređenju se iznova normalizovala ista ćelija i iznova
+  kompajlirao isti regularni izraz. Sada (`agent.TextCache`, `ValueMatcher`):
+  - normalizovan oblik ćelije, njene reči, padežni oblici reči i kompajlirani izrazi računaju se **jednom** i pamte;
+  - pre regularnog izraza ide brza provera "da li se vrednost uopšte pojavljuje u upitu" (ogromna većina ćelija ne);
+  - vrednost koja se u tabeli ponavlja (grad, ime, Da/Ne) poredi se sa upitom jednom po pretrazi, ne hiljadama puta.
+
+  | 20 upita × (pretraga + izvoz + "da li upit pominje podatke" + izmena tabele), 2000 redova | Vreme |
+  |---|---|
+  | pre | 11,4 s (~570 ms po upitu) |
+  | posle | ~1,0–1,2 s (~50–60 ms po upitu) — **~10× brže** |
+
+  Rezultati su **identični** pre i posle (upoređeno na istih 20 upita nad 2000 redova i na 36 upita sa obe vrste
+  obeležja), jer se pamte samo čiste funkcije teksta.
+- **Podela `AIModel`** (2890 → 718 redova): `AIModel` sada čuva samo ono što se uči i snima (Naive Bayes brojači, aliasi,
+  naučene reči) i daje javni ulaz; ostalo je u klasama bez stanja: `ValueMatcher` (poređenje reči/vrednosti uz padeže
+  i pisma), `TableQuery` (tumačenje i izvršavanje upita nad tabelom), `TableEditor` (izmena Excel tabele iz rečenice),
+  `FormFieldMatcher` (polja obrasca → kolone baze). One nisu deo snimljenog modela (`transient`, prave se pri učitavanju),
+  pa su **postojeći `.bin` modeli i lokalne kopije i dalje upotrebljivi** bez ikakve konverzije (provereno: učitavanje,
+  kopija i snimi-učitaj daju iste rezultate).
+- **Podela `AppWindow`** (3287 → 2929 redova): učenje iz povratne informacije i komande `/provera`, `/nauceno`, `/zaboravi`
+  su u `ui.LearningController` (sa prozorom komunicira samo preko malog `Host` interfejsa), a meni komandi u
+  `ui.SlashCommandMenu`. Ostatak prozora (obrada prompta, fajlovi, šabloni) je i dalje u `AppWindow`.
+
 ### 8. GUI (JavaFX)
 - **Gornja traka** (fiksna dok se čet skroluje): logo, **Izvezi razgovor** (čet u `.txt`) i **Podešavanja**
   (modal).
@@ -558,8 +583,8 @@ kućice, tekst koji se dodaje ispod naslova) — do sada jedini način da se tak
 
 | Paket | Sadržaj |
 |---|---|
-| `ui` | `AppWindow` (ceo JavaFX prozor), `Launcher`, `TemplateEditorWindow` (Uređivač šablona, "Zorka 1.5") |
-| `agent` | `AIModel` (klasifikator namere, entiteti, filtriranje, agregati, popunjavanje polja), `AIInfoExtractor` (rešavanje polja obrazaca, šabloni vrednosti, format novca, red(ovi) iz baze + ukucane vrednosti), `PromptRouter` (šta prompt znači uz učitan šablon), `FieldOverrides` (vrednosti polja ukucane u prompt), `TableJoiner` (spajanje tabela više dokumenata po identitetu osobe), `HeaderResolver` (delimično/sinonimsko poklapanje naziva kolone), `ModelArchive` (arhiva verzija modela — "Zorka 1.0"...), `ParsedQuery` (strukturirano tumačenje upita), `LearningLog` (dnevnik učenja), `Learner` (ponovno pravljenje modela iz dnevnika, zlatni skupovi namere i entiteta, regresioni test, prag za pitanje "Da li je uspešno?"), `IntentCorpus` (ugrađeni korpus za trening namere), `EntityCorpus` (ugrađeni korpus za trening entiteta, "Zorka 1.4"), `IntentClassifier`, `EntityExtractor`, `Tokenizer` |
+| `ui` | `AppWindow` (JavaFX prozor i obrada prompta), `LearningController` (povratna informacija, dnevnik učenja, /provera, /nauceno, /zaboravi), `SlashCommandMenu` (meni komandi), `Launcher`, `TemplateEditorWindow` (Uređivač šablona, "Zorka 1.5") |
+| `agent` | `AIModel` (naučeno stanje: klasifikator namere i entiteta, aliasi; javni ulaz), `ValueMatcher` (poređenje reči i vrednosti uz padeže i pisma), `TableQuery` (tumačenje i izvršavanje upita nad tabelom: filteri, opsezi, agregati), `TableEditor` (izmena Excel tabele iz rečenice), `FormFieldMatcher` (polja obrasca → kolone baze), `TextCache` (keš normalizovanih ćelija i izraza), `AIInfoExtractor` (rešavanje polja obrazaca, šabloni vrednosti, format novca, red(ovi) iz baze + ukucane vrednosti), `PromptRouter` (šta prompt znači uz učitan šablon), `FieldOverrides` (vrednosti polja ukucane u prompt), `TableJoiner` (spajanje tabela više dokumenata po identitetu osobe), `HeaderResolver` (delimično/sinonimsko poklapanje naziva kolone), `ModelArchive` (arhiva verzija modela — "Zorka 1.0"...), `ParsedQuery` (strukturirano tumačenje upita), `LearningLog` (dnevnik učenja), `Learner` (ponovno pravljenje modela iz dnevnika, zlatni skupovi namere i entiteta, regresioni test, prag za pitanje "Da li je uspešno?"), `IntentCorpus` (ugrađeni korpus za trening namere), `EntityCorpus` (ugrađeni korpus za trening entiteta, "Zorka 1.4"), `IntentClassifier`, `EntityExtractor`, `Tokenizer` |
 | `form` | `Filler` (popunjavanje `.docx`/`.pdf`/budžet `.xlsx`, izvoz Excela, izlazni folderi), `PdfTemplateFields` (mapa polja, šabloni vrednosti, nazivi polja i nadimci za ugrađene PDF šablone), `DocxFormTemplates` (položaj polja u Word/Excel obrascima), `DocxFormFiller` (upis u Word obrasce), `DocxFormReader` (obrnuto — čitanje vrednosti nazad iz već popunjenog Word obrasca, "Zorka 1.1"), `DocumentStructureScanner` (spisak blokova praznog dokumenta sa predlogom vrste polja, za Uređivač šablona), `TemplateArchive`/`CustomTemplateCodec`/`CustomTemplatePackage` (registar, (de)serijalizacija i `.papirco-template` pakovanje sopstvenih šablona), `RuntimeTemplateRegistry` (sopstveni šablon prepoznat u tekućoj sesiji) |
 | `parser`, `service` | Čitanje Excel/Word/PDF u `DocumentData` (tabele + tekst) |
 | `model` | `Document`, `DocumentData`, `TableData`, `TextData`, `FormTemplate` (polja, šabloni vrednosti, nazivi polja) |
@@ -574,7 +599,7 @@ repozitorijumu su JUnit testovi (`src/test/java`, pokretanje `mvn test`) za čit
 srpskom/nemačkom jeziku sistema), prepoznavanje spajanja i glagola popunjavanja, prompt koji asistent ne ume da
 izvrši, Excel obrazac budžeta i bezbedan uvoz šablona, tumačenje upita (`ParsedQuery`), dnevnik učenja
 (uvoz starog `feedback.tsv`, zaboravljanje), regresioni test i prag tačnosti na zlatnom skupu, obeležja Zorke 1.7 i
-karantin (33 testa).
+karantin, keš i brza provera poređenja (36 testova).
 
 - **Nalog za uplatu** (`trening_uplatnica.xlsx`, 100 redova): 9 načina pisanja prompta × 100 redova (nominativ,
   padež, bez dijakritika, `Nalog_Za_Uplatu`, prezime pa ime, VELIKA SLOVA…) — namera, prepoznavanje šablona,
