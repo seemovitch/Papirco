@@ -296,7 +296,8 @@ public class AppWindow extends Application {
                 + "  • (Zorka 1.4) Bolje razumem zahteve za spajanje dokumenata i agregatna pitanja (\"Prosek plata iz Beograda\", \"Koja je najveća uplata?\"), i prepoznajem mesto i kad je napisano malim slovom (\"sve iz beograda\")\n"
                 + "  • (Zorka 1.5) Uređivač šablona: \"+ Novi šablon (uredi)\" u panelu Česti šabloni - napravi svoj šablon klikom, bez programiranja, i izvezi/uvezi ga kao .papirco-template fajl\n"
                 + "  • (Zorka 1.6) Kažem kako sam razumeo pitanje (\"Shvatio sam: prosek kolone „Plata“ · uslovi: Grad = Beograd\"), a novu lekciju iz tvog odgovora učim samo ako ne pokvari ono što sam već tačno naučio (/provera, /nauceno, /zaboravi)\n"
-                + "  • (Zorka 1.7) Gledam i parove reči, korene i završetke reči (padeže), pa bolje razumem nove formulacije i prepoznajem imena i mesta koja nikad nisam video; \"Da li je ovo bilo uspešno?\" pitam samo kad nisam siguran, a nove reči iz popunjenih polja pamtim tek kad ih vidim 3 puta\n\n"
+                + "  • (Zorka 1.7) Gledam i parove reči, korene i završetke reči (padeže), pa bolje razumem nove formulacije i prepoznajem imena i mesta koja nikad nisam video; \"Da li je ovo bilo uspešno?\" pitam samo kad nisam siguran, a nove reči iz popunjenih polja pamtim tek kad ih vidim 3 puta\n"
+                + "  • (Zorka 1.8) Imam sopstvene vektore reči, naučene samo iz teksta ovog projekta: znam da je \"zarada\" isto što i \"plata\", pa \"prosečna zarada\" računam nad kolonom Plata, a kad nisam siguran šta tražiš, pomažu mi rečenice sličnog značenja\n\n"
                 + "Kako se koristi: prevuci fajl na karticu (ili klikni na nju), pa piši prompt ispod.\n"
                 + "Komande: kucaj / da vidiš listu (/nauci, /ocisti, /provera, /nauceno, /zaboravi).");
     }

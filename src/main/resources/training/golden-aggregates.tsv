@@ -1,0 +1,20 @@
+# ZLATNI (test) skup: nad kojom BROJNOM kolonom se racuna agregat ili opseg - tabela<TAB>upit<TAB>ocekivana kolona.
+# Napisan pre merenja, posle odluke da se znacenje reci koristi samo za izbor medju brojnim kolonama (Zorka 1.8).
+# Tabele (Phase4Test): R = Ime, Grad, Godine, Staž, Plata, Bonus; U = Uplatilac, Broj računa, Iznos, Provizija.
+R	prosečna zarada u Beogradu	Plata
+R	ko ima najveća primanja	Plata
+R	najmanji lični dohodak	Plata
+R	ko zarađuje više od 100000	Plata
+R	najveća mesečna primanja	Plata
+R	ko ima zaradu veću od 90000	Plata
+R	prosečna plata u Nišu	Plata
+R	prosek godina radnika	Godine
+R	ko ima više od 40 godina	Godine
+R	najveći radni staž	Staž
+R	zbir svih bonusa	Bonus
+R	prosečna nagrada	Bonus
+U	najveća svota	Iznos
+U	prosečna suma uplate	Iznos
+U	zbir svih uplaćenih para	Iznos
+U	najveća provizija	Provizija
+U	najmanja uplata	Iznos

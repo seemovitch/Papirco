@@ -140,6 +140,9 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
     public static final int ENTITY_SUFFIX = 8;      // zavrsetak reci (2 i 3 slova) - padez: "Beogradu", "Petrovića"
     public static final int ENTITY_SHAPE = 16;      // oblik reci: cifre, duzina - izmereno, uz zavrsetke reci ne dodaje nista, nije u Zorki 1.7
     public static final int FEATURES_ZORKA_1_7 = INTENT_BIGRAMS | INTENT_STEMS | ENTITY_SUFFIX;
+    // vektori reci trenirani nad tekstom projekta (vidi WordVectors, VectorTrainer): kolona po znacenju ("zarada" -> Plata)
+    public static final int SEMANTIC_VECTORS = 32;
+    public static final int FEATURES_ZORKA_1_8 = FEATURES_ZORKA_1_7 | SEMANTIC_VECTORS;
 
     private int featureSet = 0;
 
@@ -156,6 +159,11 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
 
     private boolean has(int feature) {
         return (featureSet & feature) != 0;
+    }
+
+    // Vektori reci ako ih model koristi (Zorka 1.8), inace null - tada se kolone traze samo po recima, padezima i sinonimima
+    WordVectors semanticVectors() {
+        return has(SEMANTIC_VECTORS) ? WordVectors.bundled() : null;
     }
 
     // Tokeni za klasifikaciju namere: cirilica->latinica, bez dijakritika, mala slova - "Napravi uplatnicu",
@@ -399,7 +407,32 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
 
     @Override
     public Intent classify(String userRequest) {
-        return scoreIntents(userRequest).best();
+        IntentScores scores = scoreIntents(userRequest);
+        // Zorka 1.8: kad je Naive Bayes nesiguran, odlucuje znacenje - vecina najslicnijih recenica korpusa
+        if (has(SEMANTIC_VECTORS) && scores.confidence() < Learner.CONFIDENCE_THRESHOLD) {
+            SemanticIntent semantic = semanticIntent();
+            Intent voted = semantic == null ? null : semantic.vote(userRequest);
+            if (voted != null) {
+                return voted;
+            }
+        }
+        return scores.best();
+    }
+
+    // Indeks recenica korpusa po znacenju - pravi se pri prvoj upotrebi (~0,1 s), ne cuva se uz model
+    private transient volatile SemanticIntent semanticIntent;
+
+    private SemanticIntent semanticIntent() {
+        SemanticIntent s = semanticIntent;
+        if (s == null) {
+            WordVectors vectors = WordVectors.bundled();
+            if (vectors == null) {
+                return null;
+            }
+            s = new SemanticIntent(vectors, IntentCorpus.examples());
+            semanticIntent = s;
+        }
+        return s;
     }
 
     // Verovatnoca svake namere (normalizovani Naive Bayes skorovi), od najverovatnije; known = koliko reci/obelezja upita
@@ -638,7 +671,7 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
                     return true;
                 }
             }
-            if (!HeaderResolver.resolve(query, headers, rows, c -> true).isEmpty()) {
+            if (!HeaderResolver.resolve(query, headers, rows, c -> true, semanticVectors()).isEmpty()) {
                 return true;
             }
         }

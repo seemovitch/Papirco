@@ -20,7 +20,7 @@ korpus, bez aliasa i naučenih reči) i ne menjaju se tokom rada: sve što aktiv
 `/nauci`, sopstveno učenje) čuva se u njenoj lokalnoj kopiji `models/local/<isti naziv>.bin` (nije u git-u), koja se
 pri sledećem pokretanju učitava umesto fabričke. GUI ima **meni modela** (padajuća lista levo dole, pored dugmeta za slanje) koji prikazuje sve
 verzije iz arhive; biranje druge stavke menja aktivan model za ostatak sesije. Pri pokretanju je aktivna
-**najnovija** verzija iz arhive (trenutno "Zorka 1.7"), a CLI (`Main`) koristi istu kao GUI. Ako je projekat pokrenut sa starijim `ai-model.bin`
+**najnovija** verzija iz arhive (trenutno "Zorka 1.8"), a CLI (`Main`) koristi istu kao GUI. Ako je projekat pokrenut sa starijim `ai-model.bin`
 (iz vremena pre arhive), on se pri prvom pokretanju automatski premesti u `models/zorka-1.0.bin` — naučeno stanje
 se ne gubi.
 
@@ -107,9 +107,10 @@ je kapija za novu UI mogućnost, ne izmena modela) koja otključava **Uređivač
 otključava **kontrolisano učenje**: prikaz tumačenja upita ("Shvatio sam: ..."), regresioni test pre svake nove
 lekcije i komande `/provera`, `/nauceno`, `/zaboravi` — vidi odeljak 7a.
 
-**"Zorka 1.7"** (`models/zorka-1.7.bin`, **podrazumevana**) — prvi **zaista novi model** (ne samo kapija): isti korpus,
+**"Zorka 1.7"** (`models/zorka-1.7.bin`) — prvi **zaista novi model** (ne samo kapija): isti korpus,
 ali bogatija obeležja (parovi reči, koreni reči, završeci reči), pa ima izmereno bolju tačnost; pita za povratnu
 informaciju samo kad je nesiguran i čuva samostalno naučene reči u karantinu — vidi odeljak 7b.
+**"Zorka 1.8"** (`models/zorka-1.8.bin`, **podrazumevana**) — isti model kao 1.7 uz **sopstvene vektore reči** (naučene samoiz teksta ovog projekta): kolona po značenju za agregate ("prosečna zarada" → Plata) i glasanje rečenica sličnog značenjakad je klasifikator nesiguran — vidi odeljak 7d.
 
 ## Funkcionalnosti
 
@@ -507,6 +508,42 @@ Sve posebne komande (ne obični prompt) počinju sa `/`, isto kao slash-komande 
   su u `ui.LearningController` (sa prozorom komunicira samo preko malog `Host` interfejsa), a meni komandi u
   `ui.SlashCommandMenu`. Ostatak prozora (obrada prompta, fajlovi, šabloni) je i dalje u `AppWindow`.
 
+### 7d. Sopstveni vektori reči ("Zorka 1.8")
+- **Šta je to**: svaka reč je tačka u prostoru od 48 dimenzija, a reči sličnog značenja su blizu: "zarada" ~ "plata"
+  (0,84), "razlog" ~ "svrha" (0,85), "đaka" ~ "učenika" (0,87), "mejl" ~ "imejl"/"elektronska". Oblik koji nije bio u
+  treningu ("zaradama", "prebivalištu") dobija vektor iz svojih delova (n-grama slova).
+- **Sopstveni, bez tuđih podataka i licence**: metoda je objavljena i ovde je sopstvenom implementacijom u Javi
+  (`agent.VectorTrainer`): skip-gram sa negativnim uzorkovanjem (Mikolov i dr., 2013) i delovi reči (Bojanowski i dr.,
+  2017) — u radu se citiraju kao metode, kao i svaki algoritam. Tekst za trening je **samo iz ovog projekta**: ugrađeni
+  korpus upita i domenski tekst `resources/training/domain-text.txt` (~180 rečenica o platama, adresama, kontaktima,
+  poslovima, uplatama i školama, napisanih za projekat; reči istog značenja stoje u istim kontekstima, a različiti pojmovi
+  namerno ne dele iste okvire rečenica). Nema preuzimanja, nema spoljnog skupa podataka.
+- **Ponovljivo**: trening je determinističan (fiksno seme) — `java agent.VectorTrainer src/main/resources/vectors/papirco-vectors.bin`
+  pravi bajt-identičan fajl (≈1,6 MB, 1161 reč, ~6 s); JUnit test to proverava.
+- **Podešavanje bez gledanja u test**: parametri (udeo cele reči 0,3, domenski tekst ×10, 12 epoha, centriranje
+  vektora po Mu i Viswanath, 2018) i prag sličnosti 0,50 izabrani su na **razvojnom** skupu parova srodnih/nesrodnih reči
+  (AUC 0,88 → 0,985); izbor kolone razvijan je na razvojnom skupu `dev-columns.tsv`, a konačne mere su na skupovima
+  napisanim **posle** toga.
+- **Gde se koristi i izmereno** (Zorka 1.7 → 1.8):
+
+  | Upotreba | Test skup | Zorka 1.7 | Zorka 1.8 |
+  |---|---|---|---|
+  | Brojna kolona za agregat/opseg ("prosečna zarada" → Plata, "najveća svota" → Iznos) | `golden-aggregates.tsv`, 17 upita | 10/17 | **12/17** |
+  | Namera: kad je Naive Bayes nesiguran (< 0,99), glasa 5 rečenica najsličnijeg značenja | zlatni skup namere, 50 upita | 47/50 | **48/50** |
+  | Namera, petostruka unakrsna provera nad korpusom | korpus | 91,2% | **92,4%** |
+  | "Da li upit pominje podatke" (da ne kaže "Nisam siguran" za "kolika je zarada Ane") | — | — | uključeno |
+
+- **Izmeren i NEuključen**: biranje kolone za prikaz po značenju. Na test skupu `golden-columns.tsv` (42 upita, napisan
+  posle razvoja) davalo je 18/42 → 20/42 tačnih, ali i **16 umesto 10 pogrešno izabranih kolona** — pogrešna kolona sakriva
+  prave podatke (bez izbora se prikazuju sve kolone), pa se za prikaz kolone i dalje koriste samo reči, padeži i sinonimi.
+  Razlog: vektori su učeni nad ~67.000 reči uskog domena, pa i opšte reči ("radnika", "novca") budu blizu nekom nazivu
+  kolone. Više domenskog teksta bi ovo popravilo.
+- **Usput ispravljena greška** (važi za sve modele): kolona "Broj računa" se tretirala kao iznos, pa je "najmanja uplata"
+  računata nad brojem računa; sada je to oznaka kao ID ili JMBG ("Iznos računa" ostaje iznos).
+- **Nije urađeno iz prvobitnog plana faze 4**: sekvencijalni označivač entiteta (CRF) — prepoznavanje imena i mesta je već
+  F1 99,1% na zlatnom skupu, pa nema merljivog prostora za poboljšanje; svođenje na osnovni oblik reči (rečnik) — zahteva
+  spoljni rečnik (srLex), a padeže već pokrivaju pravila i delovi reči u vektorima.
+
 ### 8. GUI (JavaFX)
 - **Gornja traka** (fiksna dok se čet skroluje): logo, **Izvezi razgovor** (čet u `.txt`) i **Podešavanja**
   (modal).
@@ -584,12 +621,12 @@ kućice, tekst koji se dodaje ispod naslova) — do sada jedini način da se tak
 | Paket | Sadržaj |
 |---|---|
 | `ui` | `AppWindow` (JavaFX prozor i obrada prompta), `LearningController` (povratna informacija, dnevnik učenja, /provera, /nauceno, /zaboravi), `SlashCommandMenu` (meni komandi), `Launcher`, `TemplateEditorWindow` (Uređivač šablona, "Zorka 1.5") |
-| `agent` | `AIModel` (naučeno stanje: klasifikator namere i entiteta, aliasi; javni ulaz), `ValueMatcher` (poređenje reči i vrednosti uz padeže i pisma), `TableQuery` (tumačenje i izvršavanje upita nad tabelom: filteri, opsezi, agregati), `TableEditor` (izmena Excel tabele iz rečenice), `FormFieldMatcher` (polja obrasca → kolone baze), `TextCache` (keš normalizovanih ćelija i izraza), `AIInfoExtractor` (rešavanje polja obrazaca, šabloni vrednosti, format novca, red(ovi) iz baze + ukucane vrednosti), `PromptRouter` (šta prompt znači uz učitan šablon), `FieldOverrides` (vrednosti polja ukucane u prompt), `TableJoiner` (spajanje tabela više dokumenata po identitetu osobe), `HeaderResolver` (delimično/sinonimsko poklapanje naziva kolone), `ModelArchive` (arhiva verzija modela — "Zorka 1.0"...), `ParsedQuery` (strukturirano tumačenje upita), `LearningLog` (dnevnik učenja), `Learner` (ponovno pravljenje modela iz dnevnika, zlatni skupovi namere i entiteta, regresioni test, prag za pitanje "Da li je uspešno?"), `IntentCorpus` (ugrađeni korpus za trening namere), `EntityCorpus` (ugrađeni korpus za trening entiteta, "Zorka 1.4"), `IntentClassifier`, `EntityExtractor`, `Tokenizer` |
+| `agent` | `AIModel` (naučeno stanje: klasifikator namere i entiteta, aliasi; javni ulaz), `ValueMatcher` (poređenje reči i vrednosti uz padeže i pisma), `TableQuery` (tumačenje i izvršavanje upita nad tabelom: filteri, opsezi, agregati), `TableEditor` (izmena Excel tabele iz rečenice), `FormFieldMatcher` (polja obrasca → kolone baze), `TextCache` (keš normalizovanih ćelija i izraza), `WordVectors` i `VectorTrainer` (sopstveni vektori reči i njihov trening, "Zorka 1.8"), `SemanticIntent` (namera po rečenicama sličnog značenja), `AIInfoExtractor` (rešavanje polja obrazaca, šabloni vrednosti, format novca, red(ovi) iz baze + ukucane vrednosti), `PromptRouter` (šta prompt znači uz učitan šablon), `FieldOverrides` (vrednosti polja ukucane u prompt), `TableJoiner` (spajanje tabela više dokumenata po identitetu osobe), `HeaderResolver` (delimično/sinonimsko poklapanje naziva kolone), `ModelArchive` (arhiva verzija modela — "Zorka 1.0"...), `ParsedQuery` (strukturirano tumačenje upita), `LearningLog` (dnevnik učenja), `Learner` (ponovno pravljenje modela iz dnevnika, zlatni skupovi namere i entiteta, regresioni test, prag za pitanje "Da li je uspešno?"), `IntentCorpus` (ugrađeni korpus za trening namere), `EntityCorpus` (ugrađeni korpus za trening entiteta, "Zorka 1.4"), `IntentClassifier`, `EntityExtractor`, `Tokenizer` |
 | `form` | `Filler` (popunjavanje `.docx`/`.pdf`/budžet `.xlsx`, izvoz Excela, izlazni folderi), `PdfTemplateFields` (mapa polja, šabloni vrednosti, nazivi polja i nadimci za ugrađene PDF šablone), `DocxFormTemplates` (položaj polja u Word/Excel obrascima), `DocxFormFiller` (upis u Word obrasce), `DocxFormReader` (obrnuto — čitanje vrednosti nazad iz već popunjenog Word obrasca, "Zorka 1.1"), `DocumentStructureScanner` (spisak blokova praznog dokumenta sa predlogom vrste polja, za Uređivač šablona), `TemplateArchive`/`CustomTemplateCodec`/`CustomTemplatePackage` (registar, (de)serijalizacija i `.papirco-template` pakovanje sopstvenih šablona), `RuntimeTemplateRegistry` (sopstveni šablon prepoznat u tekućoj sesiji) |
 | `parser`, `service` | Čitanje Excel/Word/PDF u `DocumentData` (tabele + tekst) |
 | `model` | `Document`, `DocumentData`, `TableData`, `TextData`, `FormTemplate` (polja, šabloni vrednosti, nazivi polja) |
 | `utils` | `grammarUtils` (ćirilica↔latinica, dijakritici, padeži), `NameNormalizer` (ime/prezime u nominativ), `docUtils` |
-| `resources` | `templates/` (ugrađeni PDF šabloni), `fonts/` (Liberation Sans), `ui/` (CSS, logo, ikonice) |
+| `resources` | `vectors/` (sopstveni vektori reči), `training/` (korpus, domenski tekst, razvojni i zlatni skupovi), `templates/` (ugrađeni PDF šabloni), `fonts/` (Liberation Sans), `ui/` (CSS, logo, ikonice) |
 
 ## Provera tačnosti
 
@@ -599,7 +636,7 @@ repozitorijumu su JUnit testovi (`src/test/java`, pokretanje `mvn test`) za čit
 srpskom/nemačkom jeziku sistema), prepoznavanje spajanja i glagola popunjavanja, prompt koji asistent ne ume da
 izvrši, Excel obrazac budžeta i bezbedan uvoz šablona, tumačenje upita (`ParsedQuery`), dnevnik učenja
 (uvoz starog `feedback.tsv`, zaboravljanje), regresioni test i prag tačnosti na zlatnom skupu, obeležja Zorke 1.7 i
-karantin, keš i brza provera poređenja (36 testova).
+karantin, keš i brza provera poređenja, sopstveni vektori reči (43 testa).
 
 - **Nalog za uplatu** (`trening_uplatnica.xlsx`, 100 redova): 9 načina pisanja prompta × 100 redova (nominativ,
   padež, bez dijakritika, `Nalog_Za_Uplatu`, prezime pa ime, VELIKA SLOVA…) — namera, prepoznavanje šablona,

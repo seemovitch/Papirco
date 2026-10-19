@@ -1158,7 +1158,7 @@ final class TableQuery {
         }
 
         // Nepotpun naziv ("budzet", "ukupno") - delimicno poklapanje i sinonimi, samo medju brojnim kolonama
-        List<Integer> resolved = HeaderResolver.resolve(query, headers, rows, c -> !excludeCols.contains(c) && isNumericColumn(rows, c));
+        List<Integer> resolved = HeaderResolver.resolve(query, headers, rows, c -> !excludeCols.contains(c) && isNumericColumn(rows, c), model.semanticVectors());
         if (!resolved.isEmpty()) {
             return resolved.get(0);
         }
@@ -1182,13 +1182,18 @@ final class TableQuery {
 
     // Header kolone koja nosi oznaku/sifru (ne kolicinu): "ID", "Postanski broj", "Sifra placanja", "Model"...
     private boolean isIdentifierHeader(String header) {
-        for (String w : valueMatcher.wordList(header)) {
+        List<String> words = valueMatcher.wordList(header);
+        for (String w : words) {
             if (IDENTIFIER_HEADER_WORDS.contains(w)) {
                 return true;
             }
         }
-        return false;
+        // "Broj racuna", "Tekuci racun", "Ziro racun" su oznake (broj racuna nije kolicina novca) - ali "Iznos racuna" nije
+        return (words.contains("racun") || words.contains("racuna")) && words.stream().noneMatch(AMOUNT_HEADER_WORDS::contains);
     }
+
+    private static final Set<String> AMOUNT_HEADER_WORDS = Set.of("iznos", "suma", "svota", "vrednost", "ukupno", "ukupan",
+            "cena", "saldo", "stanje");
 
     // Kolona je "brojna" ako su SVI njeni popunjeni podaci parsivi kao broj (prazne celije se ne racunaju)
     boolean isNumericColumn(List<List<String>> rows, int col) {

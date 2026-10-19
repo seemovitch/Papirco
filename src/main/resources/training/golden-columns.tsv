@@ -1,0 +1,45 @@
+# ZLATNI (test) skup za prepoznavanje kolone iz upita - tabela<TAB>upit<TAB>ocekivana kolona (prazno = nijedna).
+# Napisan POSLE razvoja biranja kolone po znacenju (Zorka 1.8), na njemu nista nije podesavano. Tabele (Learner.COLUMN_TABLES):
+# R = radnici, U = uplate, S = skole, K = kupci (nazivi kolona K se ne pojavljuju u tekstu za trening vektora).
+R	kolika je mesečna zarada Vesne Ilić	Plata
+R	koliko para dobija Milan mesečno	Plata
+R	prosečna primanja radnika iz Niša	Plata
+R	gde živi Aleksa Popović	Adresa
+R	u kojoj ulici stanuje Sara	Adresa
+R	broj mobilnog Teodore	Telefon
+R	na koji broj da pozovem Vuka	Telefon
+R	mejl adresa Nemanje	Email
+R	pošalji mi imejl Katarine	Email
+R	kog datuma je rođena Milena	Datum rođenja
+R	koliko godina ima Uroš	Datum rođenja
+R	šta po zanimanju radi Goran	Pozicija
+R	na kojoj poziciji radi Tamara	Pozicija
+R	iz kog grada je Vladimir	Grad
+R	koje je mesto stanovanja Jovana	Grad
+R	da li je Bojan zaposlen	Zaposlen
+R	pokaži mi Vesnu Ilić
+R	ko su ljudi iz Kragujevca
+U	koliki je iznos koji je uplatio Petar	Iznos
+U	koliko je novca prebačeno Mileni	Iznos
+U	za šta je uplatio Stefan	Svrha uplate
+U	koja je svrha te uplate	Svrha uplate
+U	ko je primio novac od Ane	Primalac
+U	ko je uplatilac članarine	Uplatilac
+U	datum kad je plaćeno	Datum uplate
+U	gde je izvršena uplata	Mesto uplate
+U	sve uplate za članarinu
+S	ime direktora škole Desanka Maksimović	Direktor
+S	broj učenika u školi Kralj Petar	Broj učenika
+S	koliko ima đaka u toj školi	Broj učenika
+S	koliki je budžet škole	Budžet
+S	u kojoj opštini se nalazi škola	Opština
+S	sve škole iz Novog Sada
+K	adresa za isporuku Marka	Adresa isporuke
+K	gde stanuje kupac Ana	Adresa isporuke
+K	telefon kupca Jovana	Kontakt telefon
+K	email kupca Nikole	Mejl
+K	kolika je zarada od porudžbine	Ukupna cena
+K	koliko košta porudžbina	Ukupna cena
+K	kad je naručeno	Datum porudžbine
+K	ko je kupio laptop	Kupac
+K	sve porudžbine iz Beograda

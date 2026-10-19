@@ -1,0 +1,44 @@
+# RAZVOJNI skup za prepoznavanje kolone iz upita - tabela<TAB>upit<TAB>ocekivana kolona (prazno = nijedna kolona).
+# Na ovom skupu je razvijano i podesavano biranje kolone po znacenju (Zorka 1.8), pa NIJE posten test - konacna mera
+# je na golden-columns.tsv, napisanom posle (Learner.goldenColumnSet). Tabele: R = radnici, U = uplate, S = skole.
+R	kolika je zarada Ane Anić	Plata
+R	koliko zarađuje Bora Borić	Plata
+R	koja su primanja Cece Cvetković	Plata
+R	lični dohodak Dragana Dragića	Plata
+R	koliku platu prima Ema	Plata
+R	gde stanuje Filip Filipović	Adresa
+R	prebivalište Gorana Gajića	Adresa
+R	na kojoj adresi živi Petar	Adresa
+R	mobilni Milice Jovanović	Telefon
+R	kontakt telefon Jelene	Telefon
+R	elektronska pošta Nenada Ilića	Email
+R	imejl Marka Nikolića	Email
+R	kada je rođen Stefan	Datum rođenja
+R	godište Ivane Lukić	Datum rođenja
+R	radno mesto Luke Jovanovića	Pozicija
+R	zanimanje Dejana Pavlovića	Pozicija
+R	koju funkciju ima Jovana	Pozicija
+R	na kom poslu radi Nikola	Pozicija
+R	u kom gradu živi Marija	Grad
+R	iz koje opštine je Uroš	Grad
+R	ko je iz Beograda
+R	prikaži sve podatke o Ani
+R	ko nije zaposlen	Zaposlen
+U	koja je suma uplate Marka	Iznos
+U	koliko novca je uplatila Ana	Iznos
+U	svota koju je platio Bora	Iznos
+U	zašto je Ceca platila	Svrha uplate
+U	razlog plaćanja za Dragana	Svrha uplate
+U	kome je Ema uplatila novac	Primalac
+U	ko je platio članarinu	Uplatilac
+U	kog dana je izvršena uplata	Datum uplate
+U	u kom gradu je uplaćeno	Mesto uplate
+U	sve uplate iz Niša
+S	ko je direktor škole Vuk Karadžić	Direktor
+S	ko upravlja školom Sveti Sava	Direktor
+S	koliko đaka ima škola Njegoš	Broj učenika
+S	koliko novca dobija škola	Budžet
+S	koja sredstva ima škola	Budžet
+S	u kojoj opštini je škola	Opština
+S	kako se zove škola u Čačku	Naziv škole
+S	škole iz Čačka

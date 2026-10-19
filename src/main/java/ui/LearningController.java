@@ -6,6 +6,7 @@ import agent.IntentClassifier.Intent;
 import agent.Learner;
 import agent.LearningLog;
 import agent.ParsedQuery;
+import agent.WordVectors;
 import javafx.application.Platform;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
@@ -294,6 +295,11 @@ final class LearningController {
         sb.append("  • prepoznavanje imena i mesta (zlatni skup): ").append(entities.summary());
         if (host.model().getFeatureSet() != 0) {
             sb.append("\n  • obeležja: parovi reči, koreni reči, završeci reči (Zorka 1.7)");
+        }
+        WordVectors vectors = WordVectors.bundled();
+        if ((host.model().getFeatureSet() & AIModel.SEMANTIC_VECTORS) != 0 && vectors != null) {
+            sb.append("\n  • vektori reči (Zorka 1.8): ").append(vectors.vocabularySize()).append(" reči, ")
+                    .append(vectors.dimension()).append(" dimenzija, naučeni samo iz teksta projekta");
         }
         List<Learner.Miss> misses = new ArrayList<>(golden.misses());
         misses.addAll(learned.misses());

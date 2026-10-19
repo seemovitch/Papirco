@@ -102,11 +102,69 @@ public final class HeaderResolver {
         return common >= 4 && common >= shorter - 1 && longer - common <= 2;
     }
 
+    // Najmanja kosinusna slicnost vektora reci da bi rec upita oznacila kolonu (Zorka 1.8). Izabrana na razvojnom skupu
+    // parova reci kao najniza vrednost bez ijednog laznog poklapanja nesrodnih reci - pogresna kolona je gora od nijedne
+    // (tada se prikazuju sve kolone), pa je prag podesen na preciznost, ne na odziv.
+    static final double SEMANTIC_THRESHOLD = 0.50;
+    // Za koliko najslicnija kolona mora da bude ispred druge - inace je znacenje dvosmisleno i ne bira se nista
+    static final double SEMANTIC_MARGIN = 0.05;
+
     // 0 = ne poklapa se, 1 = slabo (samo preko "weak" grupe), 2 = preko sinonima ili reci iz vrednosti kolone, 3 = ista rec
-    private static int match(String q, String h) {
+    private static int match(String q, String h, WordVectors vectors) {
         if (sameWord(q, h)) {
             return 3;
         }
+        return groupMatch(q, h);
+    }
+
+    // Zorka 1.8: kad reci, padezi i sinonimske grupe ne nadju nijednu kolonu, kolona se bira po ZNACENJU - ona ciji je
+    // naziv najslicniji nekoj reci upita ("zarada" -> Plata, "prebivaliste" -> Adresa), ako je slicnost bar
+    // SEMANTIC_THRESHOLD i jasno ispred druge kolone. Samo kao rezerva: odgovor koji vec radi preko reci se ne menja.
+    private static int semanticFallback(List<String> q, List<List<String>> hw, List<String> headers, IntPredicate allowed,
+                                        List<List<String>> rows, WordVectors vectors) {
+        int bestCol = -1;
+        double best = -1;
+        double second = -1;
+        for (int c = 0; c < headers.size(); c++) {
+            if (!allowed.test(c) || hw.get(c).isEmpty() || (rows != null && isEmpty(rows, c))) {
+                continue;
+            }
+            double score = -1;
+            for (String w : q) {
+                // rec koja se vec poklapa sa nekim nazivom kolone ("uplate" u "Svrha uplate" i "Datum uplate") je bas ono
+                // sto je reci ucinilo dvosmislenim - po znacenju se odlucuje samo o recima koje reci nisu smestile
+                if (w.length() < 4 || w.chars().anyMatch(Character::isDigit) || matchesAnyHeader(w, hw)) {
+                    continue;
+                }
+                for (String h : hw.get(c)) {
+                    if (h.length() >= 3 && !h.chars().allMatch(Character::isDigit)) {
+                        score = Math.max(score, vectors.similarity(w, h));
+                    }
+                }
+            }
+            if (score > best) {
+                second = best;
+                best = score;
+                bestCol = c;
+            } else if (score > second) {
+                second = score;
+            }
+        }
+        return best >= SEMANTIC_THRESHOLD && best - second >= SEMANTIC_MARGIN ? bestCol : -1;
+    }
+
+    private static boolean matchesAnyHeader(String w, List<List<String>> hw) {
+        for (List<String> header : hw) {
+            for (String h : header) {
+                if (match(w, h, null) > 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static int groupMatch(String q, String h) {
         int best = 0;
         for (Group g : GROUPS) {
             boolean qIn = false;
@@ -176,6 +234,12 @@ public final class HeaderResolver {
     // Indeksi kolona koje upit pominje; prazna lista ako nijedna. allowed = koje kolone uopste dolaze u obzir.
     // Kolone bez ijednog podatka se preskacu (ako su rows zadati).
     public static List<Integer> resolve(String query, List<String> headers, List<List<String>> rows, IntPredicate allowed) {
+        return resolve(query, headers, rows, allowed, null);
+    }
+
+    // Isto, uz vektore reci (Zorka 1.8) - null = samo reci, padezi i sinonimske grupe (kao ranije)
+    public static List<Integer> resolve(String query, List<String> headers, List<List<String>> rows, IntPredicate allowed,
+                                        WordVectors vectors) {
         List<String> q = words(query);
         List<List<String>> hw = new ArrayList<>();
         for (String h : headers) {
@@ -202,7 +266,7 @@ public final class HeaderResolver {
                 for (String h : hw.get(c)) {
                     boolean hit = false;
                     for (int i = 0; i < q.size(); i++) {
-                        int m = match(q.get(i), h);
+                        int m = match(q.get(i), h, vectors);
                         if (m > 0) {
                             hit = true;
                             level.merge(i, m, Math::max);
@@ -241,7 +305,7 @@ public final class HeaderResolver {
                 score += 100 * covered;   // vise pokrivenih reci upita je vaznije od jacine pojedinacnog poklapanja
                 double coverage = hw.get(c).isEmpty() ? 1 : matchedH / (double) hw.get(c).size();
                 // pokrivena bar polovina reci zaglavlja, ili bar jedna rec koja retko stoji u zaglavljima
-                boolean rare = vocabHits > 0 || hasRareWord(c, hw, q);
+                boolean rare = vocabHits > 0 || hasRareWord(c, hw, q, vectors);
                 if (covered == 0 || (coverage < 0.5 && !rare)) {
                     continue;
                 }
@@ -270,7 +334,7 @@ public final class HeaderResolver {
             chosen.add(bestCol);
             for (String h : hw.get(bestCol)) {
                 for (int i = 0; i < q.size(); i++) {
-                    if (match(q.get(i), h) > 0) {
+                    if (match(q.get(i), h, vectors) > 0) {
                         consumed.add(i);
                     }
                 }
@@ -281,6 +345,12 @@ public final class HeaderResolver {
                         consumed.add(i);
                     }
                 }
+            }
+        }
+        if (chosen.isEmpty() && vectors != null) {
+            int semantic = semanticFallback(q, hw, headers, allowed, rows, vectors);
+            if (semantic >= 0) {
+                chosen.add(semantic);
             }
         }
         return chosen;
@@ -295,7 +365,7 @@ public final class HeaderResolver {
     }
 
     // Rec zaglavlja koja se pojavljuje u najvise 2 zaglavlja i poklapa se sa recju upita ("budzet", "sluzbeno")
-    private static boolean hasRareWord(int col, List<List<String>> hw, List<String> q) {
+    private static boolean hasRareWord(int col, List<List<String>> hw, List<String> q, WordVectors vectors) {
         for (String h : hw.get(col)) {
             int df = 0;
             for (List<String> other : hw) {
@@ -303,7 +373,7 @@ public final class HeaderResolver {
                     df++;
                 }
             }
-            if (df <= 2 && q.stream().anyMatch(w -> match(w, h) >= 2)) {
+            if (df <= 2 && q.stream().anyMatch(w -> match(w, h, vectors) >= 2)) {
                 return true;
             }
         }

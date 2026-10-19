@@ -1,0 +1,183 @@
+# Domenski tekst za trening vektora reci (agent.VectorTrainer). Pisan za ovaj projekat - recenice o zaposlenima,
+# primanjima, adresama, kontaktima, poslovima, uplatama i skolama. Reci istog znacenja namerno stoje u slicnim
+# kontekstima, jer vektori uce znacenje iz okoline reci (distribuciona hipoteza); RAZLICITI pojmovi namerno NE dele iste okvire
+# recenica (npr. nabrajanje svih kolona), jer bi ih to ucinilo slicnim. Jedna recenica po redu.
+Plata zaposlenog se isplaćuje svakog meseca na tekući račun.
+Zarada zaposlenog se isplaćuje svakog meseca na tekući račun.
+Primanja zaposlenog se isplaćuju svakog meseca na tekući račun.
+Lični dohodak radnika isplaćuje se jednom mesečno.
+Mesečna plata radnika zavisi od radnog staža i učinka.
+Mesečna zarada radnika zavisi od radnog staža i učinka.
+Neto plata je iznos koji radnik dobije posle poreza i doprinosa.
+Neto zarada je iznos koji radnik dobije posle poreza i doprinosa.
+Bruto plata uključuje porez i doprinose za penziono osiguranje.
+Bruto zarada uključuje porez i doprinose za penziono osiguranje.
+Firma je povećala plate svim radnicima za deset odsto.
+Firma je povećala zarade svim radnicima za deset odsto.
+Poslodavac je dužan da isplati platu do petnaestog u mesecu.
+Poslodavac je dužan da isplati zaradu do petnaestog u mesecu.
+Radnik je dobio povišicu pa su mu primanja veća nego prošle godine.
+Radnik je dobio povišicu pa mu je plata veća nego prošle godine.
+Koliko zarađuje radnik zavisi od toga koliko mu je plata.
+On zarađuje dovoljno, njegova plata je iznad proseka.
+Ona zarađuje više od proseka, njena zarada je visoka.
+Prosečna plata u Srbiji raste svake godine.
+Prosečna zarada u Srbiji raste svake godine.
+Prosečna primanja građana rastu svake godine.
+Minimalna zarada je propisana zakonom.
+Minimalna plata je propisana zakonom.
+Dohodak domaćinstva čine plate i druga primanja svih članova.
+Isplata zarade kasni zbog praznika.
+Isplata plate kasni zbog praznika.
+Visina plate navodi se u ugovoru o radu.
+Visina zarade navodi se u ugovoru o radu.
+Platni listić prikazuje platu, porez i doprinose.
+Platni listić prikazuje zaradu, porez i doprinose.
+Svako ima pravo da zna koliko iznosi njegova plata.
+Svako ima pravo da zna koliko iznosi njegova zarada.
+Kolika su mesečna primanja, toliki je i dohodak.
+Honorar je zarada za povremeni posao.
+Penzija je mesečno primanje posle odlaska u penziju.
+Adresa stanovanja upisuje se u ličnu kartu.
+Prebivalište se upisuje u ličnu kartu.
+Mesto stanovanja upisuje se u ličnu kartu.
+Ana stanuje u Ulici kralja Petra broj pet, to je njena adresa.
+Ana živi u Ulici kralja Petra broj pet, to je njeno prebivalište.
+Gde stanuje radnik, tu mu je i adresa za poštu.
+Gde živi radnik, tu mu je i prebivalište.
+Promena adrese prijavljuje se policiji u roku od osam dana.
+Promena prebivališta prijavljuje se policiji u roku od osam dana.
+Stan se nalazi u ulici pored parka, na adresi koju je naveo.
+Kuća se nalazi u ulici pored škole, na adresi koju je naveo.
+Pošta stiže na kućnu adresu primaoca.
+Pošta stiže na adresu stanovanja primaoca.
+Boravište je mesto gde osoba privremeno živi.
+Prebivalište je mesto gde osoba stalno živi.
+Ulica i kućni broj su delovi adrese.
+On je preselio stan pa je promenio adresu stanovanja.
+Ona se preselila pa je promenila prebivalište.
+Navedite tačnu adresu na kojoj stanujete.
+Navedite tačno prebivalište u kojem živite.
+Telefon radnika upisuje se u kartoteku.
+Broj telefona radnika upisuje se u kartoteku.
+Mobilni telefon radnika upisuje se u kartoteku.
+Kontakt telefon je broj na koji se osoba može pozvati.
+Pozovite ga na mobilni ili na fiksni telefon.
+Pozovite je na broj telefona iz evidencije.
+Ostavite kontakt telefon da bismo vas pozvali.
+Ostavite broj mobilnog da bismo vas pozvali.
+Email radnika služi za slanje poruka preko interneta.
+Imejl adresa radnika služi za slanje poruka preko interneta.
+Elektronska pošta radnika služi za slanje poruka preko interneta.
+Pošaljite poruku na mejl ili na elektronsku poštu.
+Pošaljite poruku na email adresu iz evidencije.
+Mejl je stigao u sanduče elektronske pošte.
+Email je stigao u sanduče elektronske pošte.
+Mejl adresa se piše sa znakom et.
+Imejl se šalje preko interneta.
+Elektronska pošta se šalje preko interneta.
+Pozicija radnika određena je ugovorom o radu.
+Radno mesto radnika određeno je ugovorom o radu.
+Funkcija radnika određena je ugovorom o radu.
+Zanimanje radnika upisuje se u radnu knjižicu.
+Posao radnika opisan je u sistematizaciji radnih mesta.
+On radi na poziciji vođe tima.
+On radi na radnom mestu vođe tima.
+Ona obavlja funkciju direktorke prodaje.
+Ona radi posao direktorke prodaje.
+Po zanimanju je inženjer, a radi na poziciji menadžera.
+Po zanimanju je ekonomista, a radi na radnom mestu knjigovođe.
+Njegov posao je da vodi evidenciju zaposlenih.
+Njegova pozicija je šef računovodstva.
+Njena funkcija u firmi je zamenica direktora.
+Opis radnog mesta navodi obaveze na poslu.
+Opis pozicije navodi obaveze na poslu.
+Zvanje i zanimanje stiču se školovanjem.
+Kakav posao radi, takvo mu je radno mesto.
+Datum rođenja upisuje se u izvod iz matične knjige rođenih.
+Godište osobe je godina u kojoj je rođena.
+Rođen je petog jula hiljadu devetsto osamdesete godine.
+Rođena je u Nišu, datum rođenja je upisan u ličnu kartu.
+Starost osobe računa se od datuma rođenja.
+Koliko godina ima osoba vidi se iz godišta.
+Godine starosti računaju se od rođenja.
+On je godište osamdeset peto, rođen je pre četrdeset godina.
+Ona ima trideset godina, rođena je u proleće.
+Uz datum rođenja upisuje se i mesto rođenja.
+Rođendan je dan kada je osoba rođena.
+Matični broj sadrži datum rođenja osobe.
+Grad u kojem živi ima svoj poštanski broj.
+Mesto u kojem živi ima svoj poštanski broj.
+Opština u kojoj živi ima svoj poštanski broj.
+Iz kog je grada, iz tog mesta je i njegova porodica.
+Iz koje je opštine, iz tog mesta je i njegova porodica.
+Beograd je glavni grad, a Niš je veliki grad na jugu.
+Selo je manje mesto od grada.
+Varoš je staro ime za mesto ili grad.
+Svako mesto pripada nekoj opštini.
+Grad Novi Sad je sedište opštine i okruga.
+Iznos uplate upisuje se na uplatnicu.
+Suma uplate upisuje se na uplatnicu.
+Svota novca upisuje se na uplatnicu.
+Koliko novca je uplaćeno vidi se iz iznosa na nalogu.
+Uplaćena suma novca vidi se na nalogu za uplatu.
+Ukupan iznos je zbir svih pojedinačnih uplata.
+Uplatio je veliku svotu novca na račun firme.
+Uplatila je mali iznos za članarinu.
+Cena usluge je iznos koji se plaća.
+Vrednost računa je iznos koji treba platiti.
+Svrha uplate objašnjava zašto se plaća.
+Razlog uplate upisuje se kao svrha uplate.
+Svrha plaćanja može biti članarina, porez ili kazna.
+Razlog plaćanja može biti članarina, porez ili kazna.
+Uplatilac je osoba koja plaća, a primalac je onaj kome se plaća.
+Onaj ko plaća upisuje se kao uplatilac na nalogu.
+Onaj kome se plaća upisuje se kao primalac na nalogu.
+Primalac uplate dobija novac na svoj račun.
+Platio je račun, pa je on uplatilac.
+Novac je primio primalac uplate.
+Datum uplate je dan kada je uplata izvršena.
+Uplata je izvršena juče, to je datum uplate.
+Kada je platio, tog dana je datum uplate.
+Mesto uplate je grad u kojem je uplata izvršena.
+Uplatnica se popunjava podacima o uplatiocu i primaocu.
+Nalog za uplatu sadrži iznos, svrhu i račun primaoca.
+Priznanica potvrđuje da je novac primljen.
+Škola ima direktora, nastavnike i učenike.
+Direktor škole upravlja školom i odgovara za njen rad.
+Direktorka upravlja ustanovom i potpisuje dokumente.
+Ko upravlja školom, taj je njen direktor.
+Broj učenika u školi menja se svake godine.
+Broj đaka u školi menja se svake godine.
+Učenici i đaci pohađaju nastavu svakog dana.
+Škola ima petsto đaka, odnosno petsto učenika.
+Koliko učenika ima škola vidi se iz evidencije.
+Budžet škole su sredstva koja dobija za rad.
+Novac koji škola dobija za rad je njen budžet.
+Finansiranje škole obezbeđuje opština i država.
+Sredstva za projekat odobrava ministarstvo.
+Naziv škole se piše u zaglavlju svakog dokumenta.
+Ime škole se piše u zaglavlju svakog dokumenta.
+Ustanova je škola, vrtić ili bolnica.
+Svaka ustanova ima svoj naziv i adresu.
+Ime i prezime osobe pišu se na početku obrasca.
+Ime je lično, a prezime je porodično.
+Puno ime čine ime i prezime.
+Radnik je zaposlen ako ima ugovor o radu.
+Ko nije zaposlen, nema ugovor o radu.
+Zaposleni radnici dobijaju platu, a nezaposleni ne.
+Radni odnos počinje danom zaposlenja.
+Zaposlenje se dokazuje ugovorom o radu.
+Плата запосленог исплаћује се сваког месеца на текући рачун.
+Зарада запосленог исплаћује се сваког месеца на текући рачун.
+Адреса становања уписује се у личну карту.
+Пребивалиште се уписује у личну карту.
+Телефон радника уписује се у картотеку.
+Мејл радника служи за слање порука преко интернета.
+Радно место радника одређено је уговором о раду.
+Позиција радника одређена је уговором о раду.
+Датум рођења уписује се у извод из матичне књиге рођених.
+Износ уплате уписује се на уплатницу.
+Сума уплате уписује се на уплатницу.
+Број ученика у школи мења се сваке године.
+Број ђака у школи мења се сваке године.

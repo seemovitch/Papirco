@@ -63,13 +63,14 @@ public final class Learner {
     }
 
     // Uci lekciju jednom (kao ranije "Da"), pa je ponavlja dok klasifikator ne odgovori tom namerom na taj upit, najvise
-    // MAX_REPEATS puta ukupno. Deterministicko - isti model i ista lekcija daju isti broj ponavljanja (vidi rebuildIntent).
+    // MAX_REPEATS puta ukupno. Proverava se sam Naive Bayes (bez glasanja po znacenju iz Zorke 1.8) - njega lekcija uci.
+    // Deterministicko - isti model i ista lekcija daju isti broj ponavljanja (vidi rebuildIntent).
     public static int teach(AIModel model, TrainingExample lesson) {
         int repeats = 0;
         do {
             model.train(List.of(lesson));
             repeats++;
-        } while (repeats < MAX_REPEATS && model.classify(lesson.text()) != lesson.intent());
+        } while (repeats < MAX_REPEATS && model.scoreIntents(lesson.text()).best() != lesson.intent());
         return repeats;
     }
 
@@ -148,6 +149,66 @@ public final class Learner {
     public static boolean needsConfirmation(AIModel model, String prompt, Intent shownIntent) {
         AIModel.IntentScores scores = model.scoreIntents(prompt);
         return scores.known() == 0 || scores.best() != shownIntent || scores.confidence() < CONFIDENCE_THRESHOLD;
+    }
+
+    // ---- Prepoznavanje kolone iz upita (Zorka 1.8) ---------------------------------------------------------------------
+
+    // Tabele skupova kolona (dev-columns.tsv, golden-columns.tsv): R = radnici, U = uplate, S = skole, K = kupci
+    static final Map<String, List<String>> COLUMN_TABLES = Map.of(
+            "R", List.of("Ime", "Prezime", "Grad", "Adresa", "Plata", "Telefon", "Email", "Datum rođenja", "Pozicija", "Zaposlen"),
+            "U", List.of("Uplatilac", "Primalac", "Iznos", "Svrha uplate", "Datum uplate", "Mesto uplate"),
+            "S", List.of("Naziv škole", "Direktor", "Opština", "Broj učenika", "Budžet"),
+            "K", List.of("Kupac", "Adresa isporuke", "Kontakt telefon", "Mejl", "Ukupna cena", "Datum porudžbine"));
+
+    public record ColumnExample(String table, String query, String expected) {
+    }
+
+    public record ColumnReport(int correct, int total, List<String> mistakes) {
+        public String percent() {
+            return String.format(java.util.Locale.ROOT, "%.1f%%", total == 0 ? 100.0 : correct * 100.0 / total);
+        }
+    }
+
+    // Da li je za svaki upit izabrana tacno ocekivana kolona (prvi izbor HeaderResolver-a; prazno = nijedna)
+    public static ColumnReport evaluateColumns(AIModel model, List<ColumnExample> set) {
+        int correct = 0;
+        List<String> mistakes = new ArrayList<>();
+        for (ColumnExample e : set) {
+            List<String> headers = COLUMN_TABLES.get(e.table());
+            List<Integer> chosen = HeaderResolver.resolve(e.query(), headers, null, c -> true, model.semanticVectors());
+            String got = chosen.isEmpty() ? "" : headers.get(chosen.get(0));
+            if (got.equals(e.expected())) {
+                correct++;
+            } else {
+                mistakes.add("\"" + e.query() + "\" → " + (got.isEmpty() ? "nijedna" : got) + " (treba "
+                        + (e.expected().isEmpty() ? "nijedna" : e.expected()) + ")");
+            }
+        }
+        return new ColumnReport(correct, set.size(), mistakes);
+    }
+
+    // Zlatni (test) skup kolona - napisan POSLE razvoja, na njemu se nista ne podesava
+    public static List<ColumnExample> goldenColumnSet() {
+        return columnSet("/training/golden-columns.tsv");
+    }
+
+    // Razvojni skup kolona - na njemu je razvijano biranje kolone po znacenju
+    public static List<ColumnExample> devColumnSet() {
+        return columnSet("/training/dev-columns.tsv");
+    }
+
+    private static List<ColumnExample> columnSet(String resource) {
+        List<ColumnExample> list = new ArrayList<>();
+        for (String line : resourceLines(resource)) {
+            if (line.startsWith("#") || line.isBlank()) {
+                continue;
+            }
+            String[] f = line.split("\t", -1);
+            if (f.length >= 2 && COLUMN_TABLES.containsKey(f[0].trim())) {
+                list.add(new ColumnExample(f[0].trim(), f[1].trim(), f.length > 2 ? f[2].trim() : ""));
+            }
+        }
+        return list;
     }
 
     // ---- Entiteti ----------------------------------------------------------------------------------------------------
