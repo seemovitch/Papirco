@@ -37,6 +37,7 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
     private transient TableQuery tableQuery;
     private transient FormFieldMatcher formFields;
     private transient TableEditor tableEditor;
+    private transient Analytics analytics;
 
     public AIModel() {
         initParts();
@@ -47,6 +48,7 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
         tableQuery = new TableQuery(this, valueMatcher);
         formFields = new FormFieldMatcher(this, valueMatcher, tableQuery);
         tableEditor = new TableEditor(this, valueMatcher, tableQuery, formFields);
+        analytics = new Analytics(this, tableQuery);
     }
 
     private void readObject(ObjectInputStream in) throws IOException, ClassNotFoundException {
@@ -143,6 +145,9 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
     // vektori reci trenirani nad tekstom projekta (vidi WordVectors, VectorTrainer): kolona po znacenju ("zarada" -> Plata)
     public static final int SEMANTIC_VECTORS = 32;
     public static final int FEATURES_ZORKA_1_8 = FEATURES_ZORKA_1_7 | SEMANTIC_VECTORS;
+    // analiticka pitanja uz kontekst podataka (vidi Analytics, DataContext): brojanje, procenti, izracunate mere, grupe, rang liste
+    public static final int ANALYTICS = 64;
+    public static final int FEATURES_ZORKA_1_9 = FEATURES_ZORKA_1_8 | ANALYTICS;
 
     private int featureSet = 0;
 
@@ -164,6 +169,116 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
     // Vektori reci ako ih model koristi (Zorka 1.8), inace null - tada se kolone traze samo po recima, padezima i sinonimima
     WordVectors semanticVectors() {
         return has(SEMANTIC_VECTORS) ? WordVectors.bundled() : null;
+    }
+
+    // ---- Analiticka pitanja i kontekst podataka (Zorka 1.9) ---------------------------------------------------------
+
+    boolean analyticsEnabled() {
+        return has(ANALYTICS);
+    }
+
+    Analytics analytics() {
+        return analytics;
+    }
+
+    // Da li bi pitanje bilo odgovoreno kao analiticko (brojanje, procenat, grupe, sortiranje...) - prozor ga tada
+    // vodi kao AGGREGATE_QUERY, a ne kao izjavu koja dodaje red u tabelu
+    public boolean isAnalyticQuery(DocumentData data, String query) {
+        return analyticsEnabled() && analytics.isAnalytic(data, query);
+    }
+
+    public DataContext dataContext() {
+        return analytics.context();
+    }
+
+    // Drugi izvor naucenog konteksta (testovi koriste privremeni fajl umesto kontekst.tsv)
+    public void setDataContext(DataContext context) {
+        analytics.setContext(context);
+    }
+
+    // Kolona o kojoj je bilo reci u prethodnom analitickom pitanju (kontekst razgovora), ili null
+    public String conversationSubject() {
+        return analytics.lastSubject();
+    }
+
+    public void forgetConversation() {
+        analytics.forgetConversation();
+    }
+
+    private static final java.util.regex.Pattern CONTEXT_STATEMENT = java.util.regex.Pattern.compile(
+            "^\\s*(.+?)\\s+(?:je|su|znači|znaci|označava|oznacava|predstavlja)\\s+(.+?)\\s*[.!]?\\s*$",
+            java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE);
+
+    // Izjava koja uci kontekst ("lista_3 je Dragan Djilas", "izlaznost je glasali_biraci / upisani_biraci"): jedna strana
+    // je brojna kolona ucitane tabele (ili kolicnik dve), druga ime/pojam. Vraca poruku za korisnika, ili null kad
+    // recenica nije takva izjava (tada se obradjuje kao i do sada). Uci se samo u Zorki 1.9 i novijim.
+    public String learnContextStatement(DocumentData data, String input) {
+        if (!analyticsEnabled() || data == null || input == null || input.contains("?")) {
+            return null;
+        }
+        java.util.regex.Matcher m = CONTEXT_STATEMENT.matcher(input);
+        if (!m.matches()) {
+            return null;
+        }
+        for (String[] sides : List.of(new String[]{m.group(1), m.group(2)}, new String[]{m.group(2), m.group(1)})) {
+            String columnSide = sides[0].trim();
+            String nameSide = sides[1].trim().replaceAll("^[\"„“”']+|[\"„“”']+$", "");
+            if (nameSide.isEmpty() || !nameSide.matches(".*\\p{L}.*") || nameSide.split("\\s+").length > 6
+                    || nameSide.contains("/")) {
+                continue;
+            }
+            for (TableData table : data.getTables()) {
+                List<String> headers = table.getHeaders();
+                if (headers == null || numericHeader(table, nameSide) != null) {
+                    continue;
+                }
+                String[] ratio = columnSide.split("\\s*/\\s*");
+                try {
+                    if (ratio.length == 2) {
+                        String num = numericHeader(table, ratio[0]);
+                        String den = numericHeader(table, ratio[1]);
+                        if (num != null && den != null) {
+                            dataContext().learn(DataContext.Kind.MERA, nameSide, num + " / " + den);
+                            return "Zapamtio sam: „" + nameSide + "” = " + num + " / " + den + " (u procentima).";
+                        }
+                    } else {
+                        String col = numericHeader(table, columnSide);
+                        if (col != null) {
+                            dataContext().learn(DataContext.Kind.NAZIV, nameSide, col);
+                            return "Zapamtio sam: „" + nameSide + "” je kolona " + col + ".";
+                        }
+                    }
+                } catch (IOException e) {
+                    return "Nisam uspeo da zapamtim (" + e.getMessage() + ").";
+                }
+            }
+        }
+        return null;
+    }
+
+    // Naziv brojne kolone tabele koji je TACNO ovaj tekst ("lista_1", "lista 1", "Upisani biraci"), ili null
+    private static String numericHeader(TableData table, String text) {
+        String key = DataContext.headerKey(text);
+        if (key.isEmpty()) {
+            return null;
+        }
+        for (int c = 0; c < table.getHeaders().size(); c++) {
+            if (DataContext.headerKey(table.getHeaders().get(c)).equals(key)) {
+                int filled = 0;
+                int numeric = 0;
+                for (List<String> row : table.getRows()) {
+                    String v = c < row.size() ? row.get(c) : "";
+                    if (v != null && !v.isBlank()) {
+                        filled++;
+                        if (utils.NumberParser.parse(v, false) != null) {
+                            numeric++;
+                        }
+                    }
+                }
+                return filled > 0 && numeric >= filled * 0.95 ? table.getHeaders().get(c) : null;
+            }
+        }
+        return null;
     }
 
     // Tokeni za klasifikaciju namere: cirilica->latinica, bez dijakritika, mala slova - "Napravi uplatnicu",

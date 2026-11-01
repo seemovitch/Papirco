@@ -1,0 +1,23 @@
+# Kontekst: rezultati izbora po birackim mestima (format RIK - Republicka izborna komisija).
+# Aktivira se samo kad tabela ima SVE kolone iz reda "kolone". Format reda: vrsta<TAB>fraze odvojene sa |<TAB>kolona
+# [<TAB>mnozina za brojanje]; prva fraza je naziv koji se prikazuje u odgovorima. Za MERA kolona moze biti i
+# "kolona / kolona" = kolicnik u procentima. Reci se porede po korenu, pa padezi ne moraju da se nabrajaju.
+# Napisano rucno za ovaj projekat (vidi agent.DataContext); nista nije preuzeto iz tudjih izvora.
+kolone	upisani_biraci	glasali_biraci	vazeci_glasovi
+
+RED	biračko mesto|biracka mesta|birackih mesta|mesto|mesta|lokacija|lokacijama|stanica|stanice	bm_naziv	biračkih mesta
+GRUPA	opština|opstinama|grad|gradovima|gradska opstina	opstina	opština
+GRUPA	okrug|okruzima|region|regionima|upravni okrug	okrug_region	okruga
+
+MERA	procenat izlaznosti|izlaznost|odziv|odziva|procenat glasaca|procenat izaslih|procenat biraca koji su glasali|procenat ljudi koji su glasali|izaslo procenat|izasao procenat	glasali_biraci / upisani_biraci
+MERA	procenat nevažećih|procenat nevazecih listica|nevazecih u procentima	nevazeci_listici / glasali_biraci
+MERA	nevažeći listići|nevazecih listica|nevazeci listici|nevazecih glasova|nevazecih|nevazeci|neispravnih listica	nevazeci_listici
+MERA	važeći glasovi|vazecih glasova|vazeci glasovi|vazecih listica|ispravnih glasova	vazeci_glasovi
+MERA	upisani birači|upisanih biraca|upisani biraci|broj biraca|biraca u spisku|biracki spisak|registrovanih biraca|registrovanih	upisani_biraci
+MERA	broj glasalih|glasao|glasala|glasalo|glasalo ljudi|ljudi je glasalo|ljudi glasalo|broj glasaca|izaslih biraca|izaslo|izaslih|glasalih|glasali biraci	glasali_biraci
+MERA	listići u kutiji|listica u kutiji|listici u kutiji|listica u glasackoj kutiji	listici_u_kutiji
+
+VELICINA	veličina|velicina|veliko|malo	upisani_biraci
+
+# Imena lista (potvrdio korisnik); ostala imena se uce u razgovoru: "lista_3 je <ime>"
+NAZIV	Aleksandar Vučić|Aleksandar Vucic|Vucic|Vuciceva lista	lista_1

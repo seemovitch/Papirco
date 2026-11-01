@@ -374,6 +374,9 @@ final class TableQuery {
         if (extraction == null) {
             return null;
         }
+        if (extraction.analysis() != null) {
+            return extraction.analysis().chatText();
+        }
 
         if (extraction.aggregateLabel() != null) {
             return extraction.aggregateLabel() + " (" + extraction.headers().get(0) + "): " + extraction.rows().get(0).get(0);
@@ -391,7 +394,8 @@ final class TableQuery {
     }
 
     // aggregateLabel je "Prosek"/"Zbir" kad je rezultat jedan izracunat broj (agregat preko svih redova), inace null
-    record TableExtraction(List<String> headers, List<List<String>> rows, String aggregateLabel) {}
+    // analysis: odgovor na analiticko pitanje (Zorka 1.9, vidi Analytics) - tada se u cetu prikazuje njegov tekst
+    record TableExtraction(List<String> headers, List<List<String>> rows, String aggregateLabel, Analytics.Result analysis) {}
 
     // Plan upita nad JEDNOM tabelom: sve sto je razumljeno iz prompta (filteri, opseg, agregat, kolone za prikaz), pre
     // citanja ijednog reda. computeExtraction = planTable (tumacenje) pa executePlan (izvrsavanje) - tumacenje se tako
@@ -424,6 +428,16 @@ final class TableQuery {
     }
 
     TableExtraction computeExtraction(DocumentData data, String query) {
+        // Zorka 1.9: brojanje, procenti, grupe, sortiranje i rang liste (vidi Analytics); ostalo ide obicnom pretragom
+        if (model.analyticsEnabled()) {
+            Analytics.Result analysis = model.analytics().run(data, query);
+            if (analysis != null) {
+                if (lastInterpretation == null) {
+                    lastInterpretation = ParsedQuery.analysis(analysis.description());
+                }
+                return analysis.toExtraction();
+            }
+        }
         boolean rangeInValue = rangeIsPartOfValue(data, query);
         RangeCondition range = rangeInValue ? null : parseRange(query);
         boolean negated = isNegated(query);
@@ -574,13 +588,13 @@ final class TableQuery {
         if (aggregate == Aggregate.AVERAGE) {
             Double avg = averageOf(candidateRows, aggregateCol);
             return avg == null ? null
-                    : new TableExtraction(List.of(headers.get(aggregateCol)), List.of(List.of(formatNumber(avg))), "Prosek");
+                    : new TableExtraction(List.of(headers.get(aggregateCol)), List.of(List.of(formatNumber(avg))), "Prosek", null);
         }
 
         if (aggregate == Aggregate.SUM) {
             Double total = sumOf(candidateRows, aggregateCol);
             return total == null ? null
-                    : new TableExtraction(List.of(headers.get(aggregateCol)), List.of(List.of(formatNumber(total))), "Zbir");
+                    : new TableExtraction(List.of(headers.get(aggregateCol)), List.of(List.of(formatNumber(total))), "Zbir", null);
         }
 
         // Najveca/najmanja vrednost - suzava kandidate na red(ove) sa tom ekstremnom vrednoscu
@@ -605,7 +619,7 @@ final class TableQuery {
             outRows.add(values);
         }
 
-        return outRows.isEmpty() ? null : new TableExtraction(outHeaders, outRows, null);
+        return outRows.isEmpty() ? null : new TableExtraction(outHeaders, outRows, null, null);
     }
 
     // Plan -> tumacenje sa nazivima kolona umesto indeksa (za prikaz i dnevnik ucenja)
@@ -627,7 +641,7 @@ final class TableQuery {
         ParsedQuery.Aggregate aggregate = plan.aggregate() == null ? null : ParsedQuery.Aggregate.valueOf(plan.aggregate().name());
         String aggregateColumn = plan.aggregateCol() < 0 ? null : header(headers, plan.aggregateCol());
         List<String> columns = plan.outputCols().stream().map(c -> header(headers, c)).toList();
-        return new ParsedQuery(null, aggregate, aggregateColumn, conditions, range, columns, null);
+        return new ParsedQuery(null, aggregate, aggregateColumn, conditions, range, columns, null, null);
     }
 
     private static String header(List<String> headers, int col) {

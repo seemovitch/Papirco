@@ -297,7 +297,8 @@ public class AppWindow extends Application {
                 + "  • (Zorka 1.5) Uređivač šablona: \"+ Novi šablon (uredi)\" u panelu Česti šabloni - napravi svoj šablon klikom, bez programiranja, i izvezi/uvezi ga kao .papirco-template fajl\n"
                 + "  • (Zorka 1.6) Kažem kako sam razumeo pitanje (\"Shvatio sam: prosek kolone „Plata“ · uslovi: Grad = Beograd\"), a novu lekciju iz tvog odgovora učim samo ako ne pokvari ono što sam već tačno naučio (/provera, /nauceno, /zaboravi)\n"
                 + "  • (Zorka 1.7) Gledam i parove reči, korene i završetke reči (padeže), pa bolje razumem nove formulacije i prepoznajem imena i mesta koja nikad nisam video; \"Da li je ovo bilo uspešno?\" pitam samo kad nisam siguran, a nove reči iz popunjenih polja pamtim tek kad ih vidim 3 puta\n"
-                + "  • (Zorka 1.8) Imam sopstvene vektore reči, naučene samo iz teksta ovog projekta: znam da je \"zarada\" isto što i \"plata\", pa \"prosečna zarada\" računam nad kolonom Plata, a kad nisam siguran šta tražiš, pomažu mi rečenice sličnog značenja\n\n"
+                + "  • (Zorka 1.8) Imam sopstvene vektore reči, naučene samo iz teksta ovog projekta: znam da je \"zarada\" isto što i \"plata\", pa \"prosečna zarada\" računam nad kolonom Plata, a kad nisam siguran šta tražiš, pomažu mi rečenice sličnog značenja\n"
+                + "  • (Zorka 1.9) Odgovaram na analitička pitanja: brojim (\"Na koliko mesta je lista_1 dobila između 100 i 300 glasova?\"), računam procente i izlaznost, grupišem po opštinama i okruzima, sortiram, pravim rang liste i znam ko je gde pobedio. Znam šta kolone znače (paket konteksta za izborne rezultate), pamtim o kome je bilo reči u prethodnom pitanju, a novo ime naučim kad mi kažeš: \"lista_3 je Dragan Đilas\"\n\n"
                 + "Kako se koristi: prevuci fajl na karticu (ili klikni na nju), pa piši prompt ispod.\n"
                 + "Komande: kucaj / da vidiš listu (/nauci, /ocisti, /provera, /nauceno, /zaboravi).");
     }
@@ -2152,6 +2153,16 @@ public class AppWindow extends Application {
         }
         lastInterpretation = null;
 
+        // Zorka 1.9: "lista_3 je Dragan Djilas", "izlaznost je glasali_biraci / upisani_biraci" - kontekst ucitane tabele
+        // (pamti se u kontekst.tsv, vidi agent.DataContext); takva recenica nije izjava koja dodaje red u tabelu
+        if (modelAtLeast(1, 9) && currentDocument != null) {
+            String learned = model.learnContextStatement(currentDocument, input);
+            if (learned != null) {
+                log(learned);
+                return;
+            }
+        }
+
         // "Spoji ove dokumente u eksel" - od modela Zorka 1.1; spaja prikacene POPUNJENE obrasce (.docx) u jedan Excel.
         // Ako su prikaceni obicni dokumenti sa podacima (nijedan nije prepoznat popunjen obrazac), to nije spajanje nego
         // izvoz pretrage ("izvezi sve iz ovih fajlova u excel") - nastavlja se obicnom obradom ispod
@@ -2205,6 +2216,12 @@ public class AppWindow extends Application {
         // prethodnu odluku - koristi se i za "Namera:" prikaz i kao trening primer kad korisnik potvrdi odgovor
         // (dispatch u runAction ostaje isti kao za EXTRACT_INFORMATION, samo je oznaka namere preciznija)
         if (model.hasAggregateWord(input)) {
+            predicted = Intent.AGGREGATE_QUERY;
+        }
+        // Zorka 1.9: pitanje na koje odgovara analitika (brojanje, procenat, grupe, sortiranje, pobede...) je pitanje o
+        // podacima - nikad popunjavanje obrasca ni dodavanje reda
+        if (modelAtLeast(1, 9) && currentDocument != null && route != PromptRouter.Route.FILL_TEMPLATE
+                && route != PromptRouter.Route.EDIT_TABLE && model.isAnalyticQuery(currentDocument, input)) {
             predicted = Intent.AGGREGATE_QUERY;
         }
 
@@ -2355,7 +2372,8 @@ public class AppWindow extends Application {
         // Agregatna rec ("prosek", "zbir", "najveca"...) je isto tako nedvosmislen znak PITANJA o postojecim
         // podacima - "Prosek plata iz Beograda" NE sme da se protumaci kao nova izjava (dodavanje reda), isto
         // kao ni recenica sa izricitim odredistem
-        boolean unambiguousQuery = hasDestinationPhrase(input) || model.hasAggregateWord(input);
+        boolean analytic = modelAtLeast(1, 9) && model.isAnalyticQuery(currentDocument, input);
+        boolean unambiguousQuery = hasDestinationPhrase(input) || model.hasAggregateWord(input) || analytic;
         if (!unambiguousQuery && attachedDocuments.size() <= 1 && isExcelType(currentDocumentType) && fillExcelData(input)) {
             return;
         }
@@ -2364,7 +2382,8 @@ public class AppWindow extends Application {
         PromptRouter.ResultDestination destination = PromptRouter.resultDestination(input);
         String query = destination == PromptRouter.ResultDestination.CHAT && !hasDestinationPhrase(input)
                 ? input : PromptRouter.stripDestination(input);
-        if (unsureAbout(query)) {
+        // "Ko je pobedio na izborima?" ne pominje nijednu vrednost ni kolonu, ali analitika zna odgovor
+        if (!analytic && unsureAbout(query)) {
             replyUnsure();
             return;
         }

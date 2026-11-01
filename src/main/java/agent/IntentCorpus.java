@@ -123,6 +123,52 @@ public final class IntentCorpus {
             "najveća plata u tabeli", "zbir svih plata", "sabirak svih uplata", "ukupna suma plata"
     };
 
+    // ---- Analiticka pitanja (Zorka 1.9): brojanje, procenti, grupe, sortiranje, pobede, rang liste, razlike ----------
+    // Uce ih samo modeli sa obelezjem AIModel.ANALYTICS (vidi examplesFor), pa stariji modeli ostaju isti. Namerno nisu
+    // ista pitanja kao u test skupovima (training/heldout-analytics.tsv, heldout2-analytics.tsv) - inace bi test merio
+    // pamcenje, a ne razumevanje.
+    private static final String[] ANALYTICS_LEAD = {"", "reci mi"};
+    private static final String[] ANALYTICS_TOPICS = {
+            "na koliko mesta je lista_2 imala više od 50 glasova", "u koliko okruga je izlaznost veća od 70%",
+            "koliko biračkih mesta ima više od 1000 birača", "koliki je procenat glasova liste lista_5",
+            "koliki udeo ima lista_4 u ukupnim glasovima", "kakva je izlaznost po regionima",
+            "izlaznost u procentima za svaku opštinu", "koji region ima najmanju izlaznost", "u kom okrugu je najveći odziv",
+            "koje mesto ima najviše upisanih birača", "sortiraj opštine po broju birača",
+            "poređaj okruge od najveće izlaznosti", "rangiraj sve liste po glasovima", "napravi rang listu lista",
+            "ko je pobedio u opštini Vračar", "koja stranka je pobedila u regionu", "na koliko biračkih mesta je pobedila lista_4",
+            "u koliko okruga je lista_2 bila prva", "kolika je razlika u glasovima između lista_2 i lista_4",
+            "uporedi izlaznost Novog Sada sa celom tabelom", "koliko ima mesta gde niko nije glasao",
+            "koja biračka mesta imaju manje od 10% nevažećih", "prikaži procenat nevažećih listića po okruzima",
+            "koliko je birača izašlo na izbore", "koliki je odziv u Zemunu", "koje je najmanje biračko mesto",
+            "gde je bilo najviše nevažećih glasova", "koliko opština ima izlaznost manju od 50%",
+            "zbir glasova liste lista_2 po opštinama", "broj birača po okrugu", "koja lista je druga po glasovima",
+            "koji kandidat je dobio najviše glasova u Nišu"
+    };
+
+    static List<TrainingExample> analyticsExamples() {
+        List<TrainingExample> list = new ArrayList<>();
+        int k = 0;
+        for (String lead : ANALYTICS_LEAD) {
+            for (String topic : ANALYTICS_TOPICS) {
+                String text = (lead + " " + topic).trim();
+                list.add(aggregate(Character.toUpperCase(text.charAt(0)) + text.substring(1) + "?"));
+                if (k++ % 2 == 0) {
+                    list.add(aggregate(text.toLowerCase()));
+                }
+            }
+        }
+        return list;
+    }
+
+    // Korpus za dati model: ugradjeni primeri, a za modele sa analitikom (Zorka 1.9+) i analiticka pitanja
+    public static List<TrainingExample> examplesFor(AIModel model) {
+        List<TrainingExample> list = examples();
+        if (model != null && (model.getFeatureSet() & AIModel.ANALYTICS) != 0) {
+            list.addAll(analyticsExamples());
+        }
+        return list;
+    }
+
     public static List<TrainingExample> examples() {
         List<TrainingExample> list = new ArrayList<>();
 

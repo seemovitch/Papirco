@@ -1,0 +1,33 @@
+# Neprimecena analiticka pitanja (Zorka 1.9) - napisana PRE podesavanja, drugim recima od pitanja iz treninga
+# (training/analytics-questions.tsv), da bi se izmerilo koliko agent razume pitanja koja nije video.
+# Format: pitanje<TAB>ocekivani delovi tumacenja/odgovora odvojeni sa " && " (poredi se bez dijakritika i velikih slova)
+Koliko birackih mesta ima izlaznost vecu od 80%?	brojanje: birackih mesta && procenat izlaznosti && vece od 80
+U koliko opstina je Vucic pobedio?	pobedila: lista_1 && opstina
+Kolika je ukupna izlaznost?	procenat izlaznosti && %
+Prikazi izlaznost po okruzima	procenat izlaznosti && po: okrug_region
+Koja opstina ima najvise upisanih biraca?	najvece: upisani_biraci && po: opstina
+Gde je bilo najmanje glasalih?	najmanje: && glasali_biraci && po: biracko mesto
+Ko je pobedio na izborima?	pobednik && lista_3
+Ko je pobedio u svakom okrugu?	pobednik && okrug_region
+Koliko glasova je ukupno dobio Aleksandar Vucic?	ukupno: lista_1 && 1726654
+Koliki je udeo liste lista_3?	udeo && lista_3 && 53,72%
+Poredaj opstine po procentu nevazecih listica	sortiranje && procenat nevazecih && opstina
+Na koliko birackih mesta je Vucic dobio vise od 200 glasova?	brojanje && lista_1 && vece od 200
+Koje biracko mesto ima najmanju izlaznost?	najmanje: procenat izlaznosti && po: biracko mesto
+Koliki je odziv biraca u Beogradu?	procenat izlaznosti && okrug_region =
+Rangiraj liste po broju glasova u Nisavskom okrugu	rang lista && okrug_region =
+Sortiraj opstine po broju nevazecih listica od najmanjeg	sortiranje && nevazeci listici && rastuce && opstina
+Koliko je ljudi glasalo ukupno?	ukupno: broj glasalih
+U kojoj opstini je najveca izlaznost?	najvece: procenat izlaznosti && po: opstina
+Koji okrug ima najmanji broj upisanih biraca?	najmanje: upisani && po: okrug_region
+Na koliko mesta je izlaznost bila ispod 30 procenata?	brojanje && procenat izlaznosti && manje od 30
+Koliko ima birackih mesta u Barajevu?	brojanje && barajevo
+Gde je lista_3 imala najvise glasova?	najvece: lista_3 && po: biracko mesto
+Koliko je procenata osvojila lista_2 u Novom Sadu?	udeo && lista_2 && opstina =
+Kolika je izlaznost po opstinama?	procenat izlaznosti && po: opstina
+Na koliko mesta je pobedila lista_3?	pobedila: lista_3
+Daj mi rang listu svih lista	rang lista && lista_3
+Koja lista je bila prva u opstini Zvezdara?	pobednik && zvezdara
+Koliki procenat glasova je dobio Vucic po okruzima?	udeo && lista_1 && okrug_region
+Prikazi najvece biracko mesto u Nisu	najvece: upisani_biraci
+Koliko okruga ima izlaznost vecu od 60%?	brojanje: okruga && procenat izlaznosti && vece od 60

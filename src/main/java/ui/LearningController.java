@@ -2,6 +2,7 @@ package ui;
 
 import agent.AIModel;
 import agent.AIModel.TrainingExample;
+import agent.DataContext;
 import agent.IntentClassifier.Intent;
 import agent.Learner;
 import agent.LearningLog;
@@ -300,6 +301,10 @@ final class LearningController {
         if ((host.model().getFeatureSet() & AIModel.SEMANTIC_VECTORS) != 0 && vectors != null) {
             sb.append("\n  • vektori reči (Zorka 1.8): ").append(vectors.vocabularySize()).append(" reči, ")
                     .append(vectors.dimension()).append(" dimenzija, naučeni samo iz teksta projekta");
+        }
+        if ((host.model().getFeatureSet() & AIModel.ANALYTICS) != 0) {
+            sb.append("\n  • analitika i kontekst (Zorka 1.9): ugrađeni paketi konteksta ").append(DataContext.BUNDLED_PACKS)
+                    .append(", naučeno u razgovoru: ").append(host.model().dataContext().learned().size()).append(" (kontekst.tsv)");
         }
         List<Learner.Miss> misses = new ArrayList<>(golden.misses());
         misses.addAll(learned.misses());

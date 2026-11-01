@@ -1,0 +1,25 @@
+# Drugi skup neprimecenih pitanja (Zorka 1.9) - napisan POSLE podesavanja na heldout-analytics.tsv i pokrenut jednom,
+# bez ikakvih izmena koda posle toga: to je posten broj za pitanja koja agent nije video. Neka pitanja namerno traze
+# nesto sto agent jos ne ume (razlika, "drugi po redu", region koji je deo naziva vise okruga).
+# Format kao heldout-analytics.tsv. Ispravka posle prvog pokretanja: "niko nije glasao" - ocekivano 53 (provereno brojanjem
+# redova sa glasali_biraci = 0), a ne 10 kako je pogresno upisano.
+Koliko je biraca bilo upisano u Zemunu?	ukupno: upisani && zemun
+Koja je najveca opstina po broju biraca?	najvece: upisani && po: opstina
+Na koliko birackih mesta niko nije glasao?	brojanje && glasali && 53
+Prosecna izlaznost po okruzima	procenat izlaznosti && po: okrug_region
+Koja lista je osvojila najvise glasova u Nisu?	pobednik && nis
+Kolika je izlaznost u inostranstvu?	procenat izlaznosti && inostranstvo
+Sortiraj okruge po izlaznosti	sortiranje && procenat izlaznosti && okrug_region
+Koliko je glasova dobila lista_17?	ukupno: lista_17 && 27681
+U kojem okrugu je lista_3 imala najveci procenat?	najvece && lista_3 && okrug_region && %
+Koliko opstina ima vise od 50000 upisanih biraca?	brojanje: opstina && upisani && vece od 50000
+Kolika je razlika izmedju lista_1 i lista_3?	razlika && lista_1 && lista_3
+Gde je odziv bio najslabiji?	najmanje && procenat izlaznosti && biracko mesto
+Prikazi top listu stranaka	rang lista
+Koliko ima opstina?	brojanje: opstina && 191
+Ko je drugi po broju glasova?	lista_1
+U koliko okruga je pobedila lista_3?	pobedila: lista_3 && okruga
+Koliko nevazecih listica ima ukupno?	ukupno && nevazeci && 56472
+Koja su biracka mesta sa izlaznoscu manjom od 20%?	procenat izlaznosti && manje od 20
+Kolika je izlaznost bila u Beogradu u odnosu na celu Srbiju?	70,32% && 68,98%
+Poredjaj liste po broju glasova u Vojvodini	rang lista && vojvodin

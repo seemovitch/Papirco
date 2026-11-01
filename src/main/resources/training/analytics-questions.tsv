@@ -1,0 +1,15 @@
+# Pitanja korisnika za trening analitike (Zorka 1.9), nad RIK.xlsx - rezultati izbora po birackim mestima.
+# Format: pitanje<TAB>ocekivani delovi tumacenja/odgovora odvojeni sa " && " (vidi heldout-analytics.tsv). Redosled je bitan:
+# 5. pitanje nema subjekat ("dobio") - odnosi se na Aleksandra Vucica iz 3. pitanja (kontekst razgovora).
+Na koliko mesta je glasalo izmedju 100 i 300 ljudi za listu Aleksandar Vucic?	brojanje: birackih mesta && lista_1 && izmedju 100 i 300 && 3983
+Na koliko mesta je lista Aleksandar Vucic pobedila (Imala najvise glasova)?	pobedila: lista_1 && 3866
+Koliki procenat glasova je osvojio Aleksandar Vucic?	udeo && lista_1 && 39,47%
+Koje je najvece biracko mesto?	najvece: upisani_biraci && po: biracko mesto
+U kom okrugu/opstini dobio najveci broj glasova?	najvece: lista_1 && okrug_region && opstina
+Gde ima najvise nevazecih listica?	najvece: nevazeci listici && po: biracko mesto
+Na kojoj opstini je izasao najmanji procenat glasaca?	najmanje: procenat izlaznosti && po: opstina
+Na kom birackom mestu je izasao najveci procenat glasaca?	najvece: procenat izlaznosti && po: biracko mesto && 100,00%
+Sortiraj rang listu po broju osvojenih glasova/po opstinama/za svako biracko mesto?	rang lista && ukupno && opstina && biracko mesto
+Sortiraj po procentu izlaznosti za svako biracko mesto?	sortiranje && procenat izlaznosti && biracko mesto
+Koje biracko mesto ima najvecu izlaznost u procentima?	najvece: procenat izlaznosti && po: biracko mesto && 100,00%
+Na koliko mesta mesta je lista_1 dobila izmedju 100 i 300 glasova?	brojanje && lista_1 && izmedju 100 i 300 && 3983

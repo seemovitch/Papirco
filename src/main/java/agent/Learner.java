@@ -101,7 +101,7 @@ public final class Learner {
     // Model namere od nule: ugradjeni korpus, pa aktivne lekcije redom, svaka naucena isto kao kad je data (teach) -
     // entiteti, aliasi i naucene reci se ne diraju
     public static void rebuildIntent(AIModel model, List<TrainingExample> lessons) {
-        model.retrainIntent(IntentCorpus.examples(), IntentCorpus.VERSION);
+        model.retrainIntent(IntentCorpus.examplesFor(model), IntentCorpus.VERSION);
         for (TrainingExample lesson : lessons) {
             teach(model, lesson);
         }

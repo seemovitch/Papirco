@@ -4,6 +4,31 @@ Diplomski projekat: desktop aplikacija koja čita Excel/Word/PDF dokumente i odg
 upite, popunjava Word i PDF obrasce i uređuje Excel podatke — sve preko ručno napisanog Naive Bayes modela i
 regex/deklinacione gramatike, **bez** eksternog LLM-a ili API poziva.
 
+## Pregled verzija modela
+
+| Verzija | Šta donosi | Odeljak |
+|---|---|---|
+| Zorka 1.0 | pitanja o podacima, popunjavanje Word/PDF obrazaca, izmena Excel tabele | 1–6 |
+| Zorka 1.1 | spajanje više popunjenih obrazaca u jedan Excel, neograničen broj prikačenih fajlova | 4a |
+| Zorka 1.2 | popunjavanje obrasca iz podataka ukucanih u prompt | Pokretanje |
+| Zorka 1.3 | isto i za nepoznate obrasce; samostalno učenje novih imena/mesta | Pokretanje |
+| Zorka 1.4 | namere za spajanje i agregate; mesto napisano malim slovom | 1 |
+| Zorka 1.5 | Uređivač šablona (novi šablon klikom, `.papirco-template`) | 9 |
+| Zorka 1.6 | "Shvatio sam: …", dnevnik učenja, regresioni test, `/provera`, `/nauceno`, `/zaboravi` | 7a |
+| Zorka 1.7 | parovi reči, koreni, završeci reči; pita samo kad je nesiguran; karantin novih reči | 7b |
+| Zorka 1.8 | sopstveni vektori reči (kolona po značenju za agregate, glasanje po sličnim rečenicama) | 7d |
+| **Zorka 1.9** (podrazumevana) | analitička pitanja uz kontekst podataka: brojanje, procenti, izlaznost, grupe, sortiranje, pobede, rang liste; pamti o kome je reč i uči nova imena iz razgovora | 7e |
+
+Svaka verzija nasleđuje sve iz prethodnih. Pored toga, za sve verzije važe ubrzanje pretrage (~10×) i podela koda
+na manje klase (odeljak 7c). Tačnost na zlatnim skupovima (upiti koje model nije video u treningu):
+
+| | Namera (50 upita) | Imena i mesta (F1) | Brojna kolona za agregat (17 upita) | Analitička pitanja nad RIK.xlsx (62) |
+|---|---|---|---|---|
+| Zorka 1.0–1.6 | 44/50 | 95,2% | 10/17 | — |
+| Zorka 1.7 | 47/50 | 99,1% | 10/17 | — |
+| Zorka 1.8 | **48/50** | **99,1%** | **12/17** | 1/12 (korisnikova pitanja) |
+| Zorka 1.9 | **48/50** | **99,1%** | **12/17** | **62/62** (prvo pokretanje na neviđenim: 24/30 i 11/20 — odeljak 7e) |
+
 ## Pokretanje
 
 Zahteva Java 21 i Maven. Biblioteke: Apache POI 5.3.0 (Excel/Word), Apache PDFBox 2.0.24 + Tabula 1.0.5 (PDF),
@@ -12,6 +37,12 @@ JavaFX 21.0.8 (GUI).
 - **GUI (JavaFX):** pokreni `ui.Launcher` (posebna start-klasa koja zaobilazi "JavaFX runtime components are
   missing" grešku kad se pokreće direktno iz IDE-a bez modularnog classpath-a).
 - **CLI:** pokreni `Main` za interaktivni rad u konzoli (`/file <putanja>`, `/form <putanja>`, `/nauci ...`, `/exit`, prompt).
+- **Testovi:** `mvn test` (58 JUnit testova, vidi "Provera tačnosti").
+- **Ponovno pravljenje vektora reči** (posle izmene `resources/training/domain-text.txt` ili korpusa):
+  `java agent.VectorTrainer src/main/resources/vectors/papirco-vectors.bin` (~6 s, uvek isti rezultat za isti tekst).
+- **Lokalni fajlovi** (nastaju pri radu, nisu u git-u): `models/local/` (naučeno stanje modela), `learning-log.tsv`
+  (dnevnik učenja), `kontekst.tsv` (imena i definicije naučene u razgovoru, Zorka 1.9), `file-history.dat`,
+  `user-templates.dat`, `settings.dat`, `custom-templates/`.
 
 **Arhiva modela** (`agent.ModelArchive`) — naučeno stanje (intenti/entiteti/aliasi) čuva se kao verzija u `models/`,
 popisana u `models/models.txt` (naziv verzije → `.bin` fajl → vreme). Prva verzija se zove
@@ -20,7 +51,7 @@ korpus, bez aliasa i naučenih reči) i ne menjaju se tokom rada: sve što aktiv
 `/nauci`, sopstveno učenje) čuva se u njenoj lokalnoj kopiji `models/local/<isti naziv>.bin` (nije u git-u), koja se
 pri sledećem pokretanju učitava umesto fabričke. GUI ima **meni modela** (padajuća lista levo dole, pored dugmeta za slanje) koji prikazuje sve
 verzije iz arhive; biranje druge stavke menja aktivan model za ostatak sesije. Pri pokretanju je aktivna
-**najnovija** verzija iz arhive (trenutno "Zorka 1.8"), a CLI (`Main`) koristi istu kao GUI. Ako je projekat pokrenut sa starijim `ai-model.bin`
+**najnovija** verzija iz arhive (trenutno "Zorka 1.9"), a CLI (`Main`) koristi istu kao GUI. Ako je projekat pokrenut sa starijim `ai-model.bin`
 (iz vremena pre arhive), on se pri prvom pokretanju automatski premesti u `models/zorka-1.0.bin` — naučeno stanje
 se ne gubi.
 
@@ -29,13 +60,13 @@ kreiranja 1.1 (bez ikakvih kasnijih dodataka); u meniju je samo za poređenje/vr
 
 **"Zorka 1.1"** (`models/zorka-1.1.bin`) — registrovana kao tačna kopija naučenog stanja "Zorka 1.0" u trenutku
 kreiranja (nasleđuje sve dotad naučeno, pa se dalje samostalno dotrenirava nezavisno od "Zorka 1.0"). Aktivira se
-u istom meniju modela. Dok je aktivna, kartica **"Popuni formular"** dobija dodatnu sposobnost: prevlačenje (ili
+u istom meniju modela. Dok je aktivna (ona ili bilo koja novija verzija), kartica **"Popuni formular"** dobija dodatnu sposobnost: prevlačenje (ili
 klik pa izbor preko birača fajlova) **više VEĆ POPUNJENIH primeraka istog Word obrasca odjednom** ne učitava samo
 jedan kao prazan šablon, nego ih **čita unazad** (`form.DocxFormReader`) i spaja u **jedan Excel** — zaglavlja su
-nazivi polja obrasca, svaki red je jedan fajl. Van "Zorka 1.1" kartica se ponaša kao pre (učitava se samo prvi
+nazivi polja obrasca, svaki red je jedan fajl. U "Zorka 1.0" i "Zorka snapshot 1.1" kartica se ponaša kao pre (učitava se samo prvi
 prevučeni/izabrani fajl). Vidi "Čitanje unazad iz popunjenog Word obrasca" u odeljku 2.
 
-**"Zorka 1.2"** (`models/zorka-1.2.bin`, **podrazumevana**) — kopija stanja "Zorka 1.1" (nasleđuje sve njene
+**"Zorka 1.2"** (`models/zorka-1.2.bin`) — kopija stanja "Zorka 1.1" (nasleđuje sve njene
 mogućnosti) uz **popunjavanje obrasca iz podataka ukucanih u prompt** (`agent.PromptFormData`), bez ijedne učitane baze:
 
     Popuni uplatnicu sa sledećim podacima: Milica Vučićević, Šarenik BB, Ivanjica; svrha uplate = Za karijer centar;
@@ -52,7 +83,7 @@ mogućnosti) uz **popunjavanje obrasca iz podataka ukucanih u prompt** (`agent.P
 - posle popunjavanja asistent pita "Da li je ovo bilo uspešno odrađeno?" (uči iz odgovora). Stariji modeli (1.0,
   snapshot 1.1) se ponašaju kao pre; 1.1 nema ovo popunjavanje.
 
-**"Zorka 1.3"** (`models/zorka-1.3.bin`, **podrazumevana**) — kopija stanja "Zorka 1.2" uz dve dodatne mogućnosti,
+**"Zorka 1.3"** (`models/zorka-1.3.bin`) — kopija stanja "Zorka 1.2" uz dve dodatne mogućnosti,
 obe dostupne samo u ovoj i budućim verzijama (proverava se preko `AppWindow.modelAtLeast`, koje čita "Zorka
 &lt;glavna&gt;.&lt;sporedna&gt;" iz naziva aktivnog modela):
 
@@ -110,7 +141,15 @@ lekcije i komande `/provera`, `/nauceno`, `/zaboravi` — vidi odeljak 7a.
 **"Zorka 1.7"** (`models/zorka-1.7.bin`) — prvi **zaista novi model** (ne samo kapija): isti korpus,
 ali bogatija obeležja (parovi reči, koreni reči, završeci reči), pa ima izmereno bolju tačnost; pita za povratnu
 informaciju samo kad je nesiguran i čuva samostalno naučene reči u karantinu — vidi odeljak 7b.
-**"Zorka 1.8"** (`models/zorka-1.8.bin`, **podrazumevana**) — isti model kao 1.7 uz **sopstvene vektore reči** (naučene samoiz teksta ovog projekta): kolona po značenju za agregate ("prosečna zarada" → Plata) i glasanje rečenica sličnog značenjakad je klasifikator nesiguran — vidi odeljak 7d.
+
+**"Zorka 1.8"** (`models/zorka-1.8.bin`) — isti model kao 1.7 uz **sopstvene vektore reči**
+(naučene samo iz teksta ovog projekta): kolona po značenju za agregate ("prosečna zarada" → Plata) i glasanje
+rečenica sličnog značenja kad je klasifikator nesiguran — vidi odeljak 7d.
+
+**"Zorka 1.9"** (`models/zorka-1.9.bin`, **podrazumevana**) — 1.8 uz **analitička pitanja i kontekst podataka**:
+brojanje, procenti, izračunate mere (izlaznost), grupisanje po opštinama/okruzima, sortiranje, pobede i rang liste,
+pamćenje o kome je bilo reči i učenje novih imena iz razgovora ("lista_3 je …"); klasifikator namere je dotreniran
+analitičkim pitanjima — vidi odeljak 7e.
 
 ## Funkcionalnosti
 
@@ -121,7 +160,12 @@ Svaki upit se klasifikuje preko ručno treniranog Naive Bayes klasifikatora kao 
 najveća/najmanja). Za poslednje dve, stvarnu odluku i dalje donosi pravilo/regex (`PromptRouter`,
 `AIModel.hasAggregateWord`), ne klasifikator — on je drugi, probabilistički signal i osnova za učenje iz dijaloga
 potvrde. Dijalog za potvrdu omogućava ispravku pogrešne klasifikacije u trenutku (sa 4 moguće namere, "Ne" →
-"Pogrešno popunjeno" nudi izbor preostale 3, ne automatsko "suprotno"), a ispravka odmah dodatno trenira model.
+"Pogrešno popunjeno" nudi izbor preostale 3, ne automatsko "suprotno"), a ispravka se uči preko dnevnika učenja i
+regresionog testa (odeljak 7a).
+
+Klasifikator se menjao kroz verzije: do Zorke 1.6 gleda pojedinačne reči; Zorka 1.7 dodaje parove susednih reči i
+korene reči (odeljak 7b); Zorka 1.8, kad je Naive Bayes nesiguran (verovatnoća < 0,99), pušta da odluči većina od 5
+rečenica korpusa najsličnijeg značenja (odeljak 7d).
 
 **Ugrađeni korpus za trening** (`agent.IntentCorpus`, verzija 4, ~3.050 primera: 1.385 popunjavanje / 1.133
 pitanja / 140 spajanje dokumenata / 390 agregatni upit): stotine načina da se traži popunjavanje
@@ -129,8 +173,9 @@ obrasca (glagoli, nazivi obrasca, "možeš li da…", "trebam…", "hajde…", s
 vrednostima), pitanja o podacima, izjave koje dodaju podatke, zahtevi za spajanje dokumenata i agregatna pitanja.
 Generiše se deterministički iz kombinacija, pa je uvek isti. Klasifikator gleda reči bez dijakritika i pisma
 ("Napravi", "napravi", "НАПРАВИ" su isto). Kad se korpus promeni, poveća se `IntentCorpus.VERSION` i svaka
-sačuvana verzija modela (vidi "Arhiva modela" gore) se pri sledećem pokretanju **jednom ponovo istrenira** —
-naučeni entiteti i aliasi se ne diraju. Entiteti imaju sopstveni, odvojeno verzionisan korpus (`agent.EntityCorpus`,
+sačuvana verzija modela (vidi "Arhiva modela" gore) se pri sledećem pokretanju **jednom ponovo istrenira** — uz
+ponovno učenje svih aktivnih lekcija iz dnevnika učenja (odeljak 7a), pa se naučeno ne gubi; naučeni entiteti i
+aliasi se ne diraju. Entiteti imaju sopstveni, odvojeno verzionisan korpus (`agent.EntityCorpus`,
 vidi "Zorka 1.4" gore) sa istim mehanizmom ponovnog treniranja.
 
 **Usmerivač promptova** (`agent.PromptRouter`): uz učitan šablon i dokument, odluku šta prompt znači ne donosi
@@ -169,6 +214,7 @@ verzija 4): **7.199 primera**. Klasifikator ignoriše reči koje nikad nije vide
 vrednosti kolone); Excel listovi sa opisom kolona/napomenama i latinična kopija ćiriličnog lista se ne pretražuju.
 Provera nad bazama 01–08: izvlačenje 2.697/2.700, popunjavanje obrazaca 727/727 (jedan red, "za sve iz X", više osoba,
 ukucane vrednosti, baza + ukucano).
+
 ### 2. Pretraga / izvlačenje informacija
 - **Vrednosni filteri** — bilo koja pomenuta vrednost ćelije, kombinovano sa AND (npr. "ljudi iz Beograda koji su zaposleni").
 - **Više vrednosti u istoj koloni = ILI** — "iz Beograda i Novog Sada", "Luka Jovanović i Milan Stojanović": ako delovi
@@ -235,6 +281,7 @@ Excel na Desktopu, **"... u word"** (`docx`, "u Word dokument") pravi Word sa na
 ikakvog odredišta rezultat ostaje u četu (`PromptRouter.resultDestination`; deo prompta o odredištu se izbacuje pre
 pretrage). Izvezeni fajl sadrži samo kolone stvarno relevantne za taj upit. Ime firme koje sadrži "Excel" ("radi u
 firmi Excel") ne aktivira izvoz, jer mora da stoji iza predloga ("u", "kao", "na"...) ili glagola izvoza.
+
 ### 4. Popunjavanje obrazaca (Word i PDF)
 Učitava `.docx` ili `.pdf` šablon (ili ugrađeni Excel budžet), poklapa labelu svakog praznog polja sa odgovarajućom kolonom podataka
 (deklinaciono/pismo-tolerantno) i popunjava ga — za **jednu** osobu ili za **sve** osobe koje odgovaraju upitu
@@ -331,13 +378,13 @@ između nepromenjenog teksta šablona i upisane vrednosti ne može odrediti bez 
   "objedini obrasce u jedan excel", "prebaci sve ove fajlove u xlsx", "napravi excel od ovih obrazaca"
   (`PromptRouter.isMergeFormsRequest` — glagol spajanja, ili glagol pretvaranja + popunjeni obrasci/"ove dokumente",
   + reč Excel, tolerantno na ćirilicu, padeže i grešku u "excel/eksel/ekscel/exel"; ne aktivira se ni na jedan od
-  ~6.700 primera korpusa namere, što proverava `PromptRouterTest`). Spaja SVE prikačene `.docx` fajlove. Kad prikačeni
+  7.199 primera korpusa namere, što proverava `PromptRouterTest`). Spaja SVE prikačene `.docx` fajlove. Kad prikačeni
   fajlovi nisu prepoznati popunjeni obrasci (npr. obična Excel baza), ista rečenica je izvoz pretrage
-  ("izvezi sve iz Beograda iz ovog fajla u excel", "izvuci podatke iz dokumenta u excel"), ne spajanje. U "Zorka 1.1" broj prikačenih dokumenata (dugme "+") **nije ograničen** (u ostalim
-  modelima ostaje 3); u "Zorka 1.0" prompt samo javlja da treba izabrati "Zorka 1.1". Sopstvene fraze se uče
+  ("izvezi sve iz Beograda iz ovog fajla u excel", "izvuci podatke iz dokumenta u excel"), ne spajanje. Od "Zorka 1.1" (i u svim novijim) broj prikačenih dokumenata (dugme "+") **nije ograničen** (u
+  starijim modelima ostaje 3); u "Zorka 1.0" prompt samo javlja da treba izabrati "Zorka 1.1". Sopstvene fraze se uče
   komandom `/nauci <fraza> = spoji u excel` (npr. `/nauci saberi mi to = spoji u excel`) — čuvaju se kao alias u
   aktivnom modelu, pa posle toga svaki prompt koji sadrži tu frazu spaja obrasce.
-- **Spajanje više popunjenih primeraka u Excel** — dok je aktivan model "Zorka 1.1" (vidi "Pokretanje" gore),
+- **Spajanje više popunjenih primeraka u Excel** — dok je aktivan model "Zorka 1.1" ili noviji (vidi "Pokretanje" gore),
   kartica "Popuni formular" prevlačenjem ili izborom **više fajlova istog obrasca odjednom** umesto učitavanja
   jednog praznog šablona pokreće `AppWindow.loadFilledFormsAndExport`: svaki fajl se prepozna (`detectTemplate`),
   pročita nazad (`DocxFormReader.read`) i spoji u jedan `.xlsx` (`Filler.exportExcel`) — zaglavlja su nazivi polja
@@ -429,8 +476,8 @@ Sve posebne komande (ne obični prompt) počinju sa `/`, isto kao slash-komande 
 
 ### 7a. Dnevnik učenja i regresioni test ("Zorka 1.6")
 - **Strukturirano tumačenje upita** (`agent.ParsedQuery`): pretraga je podeljena na dva koraka — *tumačenje*
-  (`AIModel.planTable`: uslovi kolona = vrednost, negacija, brojni opseg, agregat, kolone za prikaz, pre čitanja ijednog
-  reda) i *izvršavanje* (`AIModel.executePlan`). Tumačenje cele rečenice se prikazuje ispod odgovora, npr.
+  (`TableQuery.planTable`: uslovi kolona = vrednost, negacija, brojni opseg, agregat, kolone za prikaz, pre čitanja ijednog
+  reda) i *izvršavanje* (`TableQuery.executePlan`). Tumačenje cele rečenice se prikazuje ispod odgovora, npr.
   `Shvatio sam: prosek kolone „Plata“ · uslovi: Grad = Beograd · rezultat: u Excel`, i upisuje u dnevnik.
 - **Dnevnik učenja** (`learning-log.tsv`, lokalno, otvara se u Excelu; `agent.LearningLog`): svaki odgovor na "Da li je
   ovo bilo uspešno odrađeno?" je jedan red — vreme, model, upit, prikazana namera, Da/Ne, ispravna namera, razlog,
@@ -544,6 +591,61 @@ Sve posebne komande (ne obični prompt) počinju sa `/`, isto kao slash-komande 
   F1 99,1% na zlatnom skupu, pa nema merljivog prostora za poboljšanje; svođenje na osnovni oblik reči (rečnik) — zahteva
   spoljni rečnik (srLex), a padeže već pokrivaju pravila i delovi reči u vektorima.
 
+### 7e. Analitička pitanja i kontekst podataka ("Zorka 1.9")
+Pretraga redova (odeljak 2) odgovara na "prikaži / ko / koliki je prosek", ali ne i na pitanja koja traže **računanje
+preko redova i kolona**. Trening su bila korisnikova pitanja nad rezultatima izbora (RIK, 8.393 biračka mesta,
+kolone `upisani_biraci`, `glasali_biraci`, `lista_1` … `lista_30`, nazivi ćirilicom); Zorka 1.8 je na njih tačno
+odgovarala na 1 od 12. Zorka 1.9 dodaje (`agent.Analytics`):
+
+| Pitanje | Šta radi |
+|---|---|
+| "Na koliko mesta je lista_1 dobila između 100 i 300 glasova?" | **brojanje** redova (ili grupa) sa uslovom |
+| "Na koliko mesta je lista Aleksandar Vučić pobedila?" | **pobede**: kolona je najveća među srodnim kolonama (`lista_1`…`lista_30`) |
+| "Koliki procenat glasova je osvojio Aleksandar Vučić?" | **udeo** kolone u zbiru srodnih kolona |
+| "Na kojoj opštini je izašao najmanji procenat glasača?" | **izračunata mera** (izlaznost = `glasali_biraci / upisani_biraci`), po grupi kao količnik zbirova |
+| "U kom okrugu/opštini je dobio najveći broj glasova?" | **grupisanje** (više grupa odjednom preko "/") i **kontekst razgovora** ("dobio" = lista iz prethodnog pitanja) |
+| "Sortiraj rang listu po broju glasova/po opštinama/za svako biračko mesto" | **rang lista** srodnih kolona, ukupno i po grupi/redu |
+| "Ko je pobedio u svakom okrugu?", "Ko je drugi po broju glasova?" | **pobednik** i n-to mesto |
+| "Kolika je razlika između lista_1 i lista_3?" | **razlika** (glasovi i procentni poeni) |
+| "Kolika je izlaznost u Beogradu u odnosu na celu Srbiju?" | uslov po grupi ("u Beogradu", "u Vojvodini") i **poređenje sa celom tabelom** |
+| "Na koliko mesta niko nije glasao?", "Koja biračka mesta imaju izlaznost manju od 20%?" | nula i brojni uslov nad merom, i kod prikaza |
+
+- **Kontekst** (`agent.DataContext`): značenje kolona nije upisano u kod. **Paket konteksta**
+  `resources/context/izbori.tsv` (napisan za projekat) kaže šta je red ("biračko mesto" → `bm_naziv`), po čemu se grupiše
+  (opština, okrug), koje se mere računaju ("izlaznost", "odziv", "procenat glasača" → količnik) i kako se zove kolona
+  ("Aleksandar Vučić" → `lista_1`, potvrdio korisnik). Paket se uključuje **samo** kad tabela ima njegove kolone.
+  Reči se porede po korenu (padeži: "opštini/opštinama", "okrugu/okruzima"), pa jedan red pokriva sve oblike.
+- **Učenje iz razgovora**: ime koje agent ne zna ("Koliki procenat je osvojio Dragan Đilas?") → "Ne znam koja kolona je
+  „Dragan Đilas”. Ako je to npr. lista_2, napiši: „lista_2 je Dragan Đilas” i zapamtiću." Izjava `lista_3 je <ime>`
+  ili nova mera `aktivnost je glasali_biraci / upisani_biraci` upisuje se u `kontekst.tsv` (lokalno) i važi odmah.
+- **Kontekst razgovora**: pitanje bez subjekta ("U kom okrugu je dobio najviše glasova?") odnosi se na listu iz
+  prethodnog pitanja — ali ne kad pitanje pominje novo, nepoznato ime, ni kad baš pita "ko/koja lista".
+- **Podaci kakvi jesu**: odgovor je na pismu pitanja (latinično pitanje nad ćiriličnim podacima → latinica); red sa više
+  glasalih nego upisanih (300%, bez naziva — greška u izvornim podacima) se ne uzima za "najveću izlaznost" nego se
+  navodi ("Izostavljeno 1 … verovatno greška u podacima"); red bez opštine nije "opština bez imena". U čet ide do 15 redova,
+  ceo spisak sa "… u excel".
+- **Obične tabele** (bez paketa konteksta) ostaju kakve su bile, osim brojanja ("Koliko zaposlenih ima platu veću od
+  100000?" → broj), proseka/zbira po grupi ("Prosek plata po gradovima") i sortiranja. Provereno nad 314 upita iz
+  postojećih skupova na tabelama zaposlenih i uplata: različito je samo ta 3 odgovora (namerno).
+- **Namera**: Zorka 1.8 je 4 od 62 analitička pitanja svrstavala u "popuni obrazac" (u prozoru bi to moglo da doda red u
+  tabelu). Zorka 1.9 je dotrenirana sa 96 analitičkih primera (32 pitanja, sa i bez uvodnih reči;
+  `IntentCorpus.analyticsExamples`, samo za modele sa analitikom, različiti od test pitanja) i analitičko pitanje se u
+  prozoru uvek vodi kao pitanje: 0/62 "popuni obrazac",
+  a zlatni skup namere ostaje 48/50.
+- **Izmereno** (`resources/training/*-analytics.tsv`, nad RIK.xlsx; poredi se tumačenje i odgovor):
+
+  | Skup | Šta je | Prvo pokretanje | Posle ispravki |
+  |---|---|---|---|
+  | `analytics-questions.tsv` | 12 korisnikovih pitanja (trening) | — (Zorka 1.8: 1/12) | **12/12** |
+  | `heldout-analytics.tsv` | 30 novih pitanja, napisana pre podešavanja | **24/30** | 30/30 |
+  | `heldout2-analytics.tsv` | 20 novih pitanja, napisana posle podešavanja na prvom skupu | **11/20** | 20/20 |
+
+  Pošten broj za pitanja koja agent nije video je **prvo pokretanje** (24/30 i 11/20): posle ispravki ti skupovi više nisu
+  neviđeni. Promašaji drugog skupa su bili opšte mogućnosti koje su zatim dodate (razlika, n-to mesto, "niko nije", uslov
+  pri prikazu, poređenje sa celinom, region iz više okruga) i jedan pad programa (prikaz po redovima kod procenta), ne
+  posebni slučajevi za ta pitanja. U drugom skupu je jedno očekivanje bilo pogrešno ("niko nije glasao" — 53, ne 10;
+  provereno brojanjem) i ispravljeno je uz napomenu u fajlu.
+
 ### 8. GUI (JavaFX)
 - **Gornja traka** (fiksna dok se čet skroluje): logo, **Izvezi razgovor** (čet u `.txt`) i **Podešavanja**
   (modal).
@@ -558,8 +660,8 @@ Sve posebne komande (ne obični prompt) počinju sa `/`, isto kao slash-komande 
 - **Više dokumenata ("Izvuci informacije")** — kartica prima fajl(ove) prevlačenjem ili klikom (moze više odjednom);
   jedan prevučen fajl **zamenjuje** sve prikačeno, više prevučenih fajlova se **dodaje**. Dok je prikačeno bar 2 fajla,
   kartica piše "Učitano: Više fajlova - klik za prikaz", a klik otvara **modal** sa spiskom: "X" gore desno zatvara,
-  "x" pored fajla ga uklanja iz upotrebe, "Dodaj fajlove" dodaje još, "Ukloni sve" prazni sve. Do 3 fajla (bez
-  ograničenja u modelu Zorka 1.1).
+  "x" pored fajla ga uklanja iz upotrebe, "Dodaj fajlove" dodaje još, "Ukloni sve" prazni sve. Do 3 fajla u "Zorka 1.0" (bez
+  ograničenja od "Zorka 1.1" nadalje).
 - **Desni klik na fajl** (istorija fajlova ili sopstveni šablon): **Otvori** (u podrazumevanoj aplikaciji) |
   **Dodaj u "Izvuci informacije" pojedinačno** (zamenjuje prikačeno) / **zajedno** (dodaje uz prikačeno) | **Izbaci**
   (iz liste; fajl na disku ostaje).
@@ -567,13 +669,15 @@ Sve posebne komande (ne obični prompt) počinju sa `/`, isto kao slash-komande 
   pamte se u `user-templates.dat`, mogu se ukloniti).
 - **Komande u četu:** kucanjem `/` iznad prompta iskoči meni komandi koje počinju tako (strelice, Tab/Enter, klik):
   `/nauci ...`, `/ocisti` (briše razgovor sa ekrana) i (Zorka 1.6) `/provera`, `/nauceno`, `/zaboravi ...`.
-- **Povratna informacija** — posle svake obrade prompta asistent pita "Da li je ovo bilo uspešno odrađeno?". "Da"
-  uči taj primer; "Ne" pita zašto ("Podaci nisu ispravno uneseni", "Pogrešno popunjeno", "Drugo" + slobodan tekst).
-  "Pogrešno popunjeno" uči nameru koju korisnik izabere; svi odgovori se beleže u dnevnik učenja `learning-log.tsv`
-  (lokalno, vidi odeljak 7a).
+- **Povratna informacija** — posle obrade prompta asistent pita "Da li je ovo bilo uspešno odrađeno?" (od Zorke 1.7
+  samo kad je nesiguran; inače prikazuje samo dugme "Nije dobro?", vidi odeljak 7b). "Da" uči taj primer; "Ne" pita
+  zašto ("Podaci nisu ispravno uneseni", "Pogrešno popunjeno", "Drugo" + slobodan tekst). "Pogrešno popunjeno" uči
+  nameru koju korisnik izabere; svi odgovori se beleže u dnevnik učenja `learning-log.tsv` (lokalno, vidi odeljak 7a).
+- **"Shvatio sam: …"** (od Zorke 1.6) — ispod odgovora na pitanje o podacima asistent ispiše kako je razumeo upit
+  (uslovi, opseg, agregat, kolone, odredište).
 - **Podešavanja:** slajder veličine teksta poruka asistenta (14–17 px; menja samo slova u porukama, ne veličinu polja);
   pamti se u `settings.dat`. Prazna polja učitanog šablona se ispisuju kao lista, jedno ispod drugog.
-- **Kartica "Popuni formular"** — dok je aktivan model "Zorka 1.1" (meni modela dole levo), prevlačenje ili izbor
+- **Kartica "Popuni formular"** — dok je aktivan model "Zorka 1.1" ili noviji (meni modela dole levo), prevlačenje ili izbor
   **više fajlova odjednom** (umesto jednog) na tu karticu ne učitava prvi kao prazan šablon nego spaja sve
   prepoznate popunjene primerke istog obrasca u jedan Excel — vidi "Čitanje unazad iz popunjenog Word obrasca" u
   odeljku 4a.
@@ -621,7 +725,7 @@ kućice, tekst koji se dodaje ispod naslova) — do sada jedini način da se tak
 | Paket | Sadržaj |
 |---|---|
 | `ui` | `AppWindow` (JavaFX prozor i obrada prompta), `LearningController` (povratna informacija, dnevnik učenja, /provera, /nauceno, /zaboravi), `SlashCommandMenu` (meni komandi), `Launcher`, `TemplateEditorWindow` (Uređivač šablona, "Zorka 1.5") |
-| `agent` | `AIModel` (naučeno stanje: klasifikator namere i entiteta, aliasi; javni ulaz), `ValueMatcher` (poređenje reči i vrednosti uz padeže i pisma), `TableQuery` (tumačenje i izvršavanje upita nad tabelom: filteri, opsezi, agregati), `TableEditor` (izmena Excel tabele iz rečenice), `FormFieldMatcher` (polja obrasca → kolone baze), `TextCache` (keš normalizovanih ćelija i izraza), `WordVectors` i `VectorTrainer` (sopstveni vektori reči i njihov trening, "Zorka 1.8"), `SemanticIntent` (namera po rečenicama sličnog značenja), `AIInfoExtractor` (rešavanje polja obrazaca, šabloni vrednosti, format novca, red(ovi) iz baze + ukucane vrednosti), `PromptRouter` (šta prompt znači uz učitan šablon), `FieldOverrides` (vrednosti polja ukucane u prompt), `TableJoiner` (spajanje tabela više dokumenata po identitetu osobe), `HeaderResolver` (delimično/sinonimsko poklapanje naziva kolone), `ModelArchive` (arhiva verzija modela — "Zorka 1.0"...), `ParsedQuery` (strukturirano tumačenje upita), `LearningLog` (dnevnik učenja), `Learner` (ponovno pravljenje modela iz dnevnika, zlatni skupovi namere i entiteta, regresioni test, prag za pitanje "Da li je uspešno?"), `IntentCorpus` (ugrađeni korpus za trening namere), `EntityCorpus` (ugrađeni korpus za trening entiteta, "Zorka 1.4"), `IntentClassifier`, `EntityExtractor`, `Tokenizer` |
+| `agent` | `AIModel` (naučeno stanje: klasifikator namere i entiteta, aliasi; javni ulaz), `ValueMatcher` (poređenje reči i vrednosti uz padeže i pisma), `TableQuery` (tumačenje i izvršavanje upita nad tabelom: filteri, opsezi, agregati), `TableEditor` (izmena Excel tabele iz rečenice), `FormFieldMatcher` (polja obrasca → kolone baze), `TextCache` (keš normalizovanih ćelija i izraza), `WordVectors` i `VectorTrainer` (sopstveni vektori reči i njihov trening, "Zorka 1.8"), `Analytics` (analitička pitanja: brojanje, procenti, grupe, sortiranje, pobede, rang liste, "Zorka 1.9"), `DataContext` (paketi konteksta i kontekst naučen u razgovoru), `SemanticIntent` (namera po rečenicama sličnog značenja), `AIInfoExtractor` (rešavanje polja obrazaca, šabloni vrednosti, format novca, red(ovi) iz baze + ukucane vrednosti), `PromptRouter` (šta prompt znači uz učitan šablon), `FieldOverrides` (vrednosti polja ukucane u prompt), `TableJoiner` (spajanje tabela više dokumenata po identitetu osobe), `HeaderResolver` (delimično/sinonimsko poklapanje naziva kolone), `ModelArchive` (arhiva verzija modela — "Zorka 1.0"...), `ParsedQuery` (strukturirano tumačenje upita), `LearningLog` (dnevnik učenja), `Learner` (ponovno pravljenje modela iz dnevnika, zlatni skupovi namere i entiteta, regresioni test, prag za pitanje "Da li je uspešno?"), `IntentCorpus` (ugrađeni korpus za trening namere), `EntityCorpus` (ugrađeni korpus za trening entiteta, "Zorka 1.4"), `IntentClassifier`, `EntityExtractor`, `Tokenizer` |
 | `form` | `Filler` (popunjavanje `.docx`/`.pdf`/budžet `.xlsx`, izvoz Excela, izlazni folderi), `PdfTemplateFields` (mapa polja, šabloni vrednosti, nazivi polja i nadimci za ugrađene PDF šablone), `DocxFormTemplates` (položaj polja u Word/Excel obrascima), `DocxFormFiller` (upis u Word obrasce), `DocxFormReader` (obrnuto — čitanje vrednosti nazad iz već popunjenog Word obrasca, "Zorka 1.1"), `DocumentStructureScanner` (spisak blokova praznog dokumenta sa predlogom vrste polja, za Uređivač šablona), `TemplateArchive`/`CustomTemplateCodec`/`CustomTemplatePackage` (registar, (de)serijalizacija i `.papirco-template` pakovanje sopstvenih šablona), `RuntimeTemplateRegistry` (sopstveni šablon prepoznat u tekućoj sesiji) |
 | `parser`, `service` | Čitanje Excel/Word/PDF u `DocumentData` (tabele + tekst) |
 | `model` | `Document`, `DocumentData`, `TableData`, `TextData`, `FormTemplate` (polja, šabloni vrednosti, nazivi polja) |
@@ -636,7 +740,7 @@ repozitorijumu su JUnit testovi (`src/test/java`, pokretanje `mvn test`) za čit
 srpskom/nemačkom jeziku sistema), prepoznavanje spajanja i glagola popunjavanja, prompt koji asistent ne ume da
 izvrši, Excel obrazac budžeta i bezbedan uvoz šablona, tumačenje upita (`ParsedQuery`), dnevnik učenja
 (uvoz starog `feedback.tsv`, zaboravljanje), regresioni test i prag tačnosti na zlatnom skupu, obeležja Zorke 1.7 i
-karantin, keš i brza provera poređenja, sopstveni vektori reči (43 testa).
+karantin, keš i brza provera poređenja, sopstveni vektori reči, analitička pitanja i kontekst podataka (58 testova).
 
 - **Nalog za uplatu** (`trening_uplatnica.xlsx`, 100 redova): 9 načina pisanja prompta × 100 redova (nominativ,
   padež, bez dijakritika, `Nalog_Za_Uplatu`, prezime pa ime, VELIKA SLOVA…) — namera, prepoznavanje šablona,
@@ -714,7 +818,7 @@ karantin, keš i brza provera poređenja, sopstveni vektori reči (43 testa).
   ("Datum uplate = 2026-05-12"). Skraćenice imena ("lk jovanovic") se ne prepoznaju.
 - Ugrađeni nadimci šablona (npr. "uplatnica") su u kodu (`PdfTemplateFields.aliasesFor`) i isti su na svakom
   računaru; sopstveni nadimci se uče preko `/nauci` i čuvaju se u lokalnoj kopiji aktivne verzije modela
-  (`models/local/zorka-1.5.bin`), pa važe samo na tom računaru.
+  (`models/local/<verzija>.bin`), pa važe samo na tom računaru.
 - `DocxFormReader` radi samo za jedan od 6 poznatih Word obrazaca (iste definicije kao punjenje) — nepoznat `.docx`
   se ne prepoznaje (`detectTemplate` vraća `null`). Kućica (`CHECK`) se čita samo kao označena/neoznačena, ne i
   tačan tekst koji ju je markirao (npr. "X" iz baze) — inherentno ograničenje, kućica ne pamti šta ju je zaokružilo.
@@ -724,6 +828,21 @@ karantin, keš i brza provera poređenja, sopstveni vektori reči (43 testa).
   mesto kao entitet (npr. "vratio se iz prodavnice") — poznat, prihvaćen kompromis čistog Naive Bayes-a nad
   nezavisnim obeležjima bez prave liste mesta; u praksi jeftino jer se entitet dalje ionako proverava protiv
   učitanih podataka.
+- **Lekcije iz dnevnika učenja važe za sve verzije** (Zorka 1.0–1.8) — dnevnik je jedan, a model koji se učita pravi se
+  iz korpusa + svih aktivnih lekcija, bez obzira u kojoj verziji je lekcija nastala.
+- **Karantin** ("Zorka 1.7") broji svaku reč velikim slovom iz polja za osobu, pa i opštu reč ("Ulica", "Škola") — posle
+  3 viđenja i ona postane entitet; karantin to usporava, ne sprečava (`/zaboravi` radi samo za lekcije namere, ne za
+  reči — naučena reč se trenutno ne može ukloniti iz aplikacije).
+- **Vektori reči** ("Zorka 1.8") su učeni nad ~67.000 reči uskog domena (plate, adrese, kontakti, poslovi, uplate,
+  škole). Reči van tog domena nemaju pouzdano značenje, pa se biranje kolone za prikaz po značenju ne koristi (merenje u
+  odeljku 7d); sinonim koji se nijednom ne javlja u domenskom tekstu ("nagrada" za "Bonus") se ne prepoznaje.
+- **Analitika** ("Zorka 1.9") razume ono što je u paketu konteksta i u rečima pitanja; grad koji je u podacima podeljen
+  na gradske opštine čiji nazivi ne sadrže ime grada ("u Nišu" → samo "Palilula (Niš)", ne i Medijana, Pantelej…) se ne
+  sabira ceo. Paket konteksta postoji samo za izborne rezultate (format RIK); za druge vrste tabela radi brojanje,
+  sortiranje i prosek/zbir po grupi, ali bez izračunatih mera dok se ne napiše njihov paket ili ih korisnik ne definiše
+  u razgovoru. Imena lista (osim `lista_1` = Aleksandar Vučić) agent ne zna dok mu se ne kažu.
+- **Naučen kontekst** (`kontekst.tsv`) važi za svaku tabelu koja ima tu kolonu i trenutno se briše samo ručno iz fajla.
+- `AppWindow` je i posle podele velik (~2950 redova): obrada prompta, učitavanje fajlova i šabloni su još u njemu.
 - **Uređivač šablona** ("Zorka 1.5") nema pravi (piksel-tačan) prikaz dokumenta, samo strukturni spisak blokova
   (`DocumentStructureScanner`) — POI ne daje renderer stranice. Prepoznavanje PRIVUČENOG/izabranog fajla kao već
   postojećeg sopstvenog šablona je po NAZIVU fajla, isto ograničenje kao kod ugrađenih šablona (klik na sam red

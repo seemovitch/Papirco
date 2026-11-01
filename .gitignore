@@ -52,3 +52,7 @@ bin/
 # dnevnik ucenja (vidi agent.LearningLog) - lokalne povratne informacije korisnika
 /learning-log.tsv
 /learning-log.tsv.tmp
+
+# kontekst naucen u razgovoru (vidi agent.DataContext) - npr. "lista_3 je <ime>"
+/kontekst.tsv
+/kontekst.tsv.tmp
