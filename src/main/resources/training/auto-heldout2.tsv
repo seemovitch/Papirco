@@ -1,0 +1,23 @@
+# Zorka 2.0 - drugi skup: dve NOVE vrste tabela (N nekretnine, A automobili) za koje recnik nije pisan. Zorka 1.9: 10/20;
+# Zorka 2.0 prvi put: 14/20, posle ispravki (godina izgradnje/godiste, kvadratura, kilometraza, "koliko <nepoznata rec>" uz uslov): 19/20.
+# Poznat promasaj: "ukupna vrednost" nekretnina (vrednost je ovde Cena, a ne kolona iznosa).
+N	Koja nekretnina je najskuplja?	Vojvode Stepe 32 && 512000
+N	Koliko ima kuća?	9
+N	Prosečna cena po gradovima	Beograd && 303150
+N	Koliko garsonjera ima u Novom Sadu?	4
+N	Koja je najveća kuća?	Nemanjina 54 && 223
+N	Ukupna vrednost svih nekretnina u Beogradu	2425200
+N	Koliko nekretnina košta više od 300000?	300000 && 7
+N	Koja je najstarija zgrada?	Njegoševa 38 && 1962
+N	Prosečna kvadratura po tipu	Kuća && 167,89
+N	Koji grad ima najjeftinije nekretnine?	Kragujevac && 137155,56
+A	Koji auto je najjeftiniji?	Fiat && 2500
+A	Koji automobil ima najveću kilometražu?	291734
+A	Prosečna cena po marki	Volkswagen && 14633,33
+A	Koliko automobila ima dizel motor?	11
+A	Koliko automobila ima više od 200000 kilometara?	200000 && 7
+A	Koji model ima najveću prosečnu snagu?	Golf && 150
+A	Ukupna cena svih Škoda	96700
+A	Najnoviji automobil	Octavia && 2022
+A	Sortiraj automobile po ceni	18300
+A	Prosečna kilometraža za dizel	145438,55

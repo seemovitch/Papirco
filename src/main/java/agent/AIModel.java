@@ -148,6 +148,9 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
     // analiticka pitanja uz kontekst podataka (vidi Analytics, DataContext): brojanje, procenti, izracunate mere, grupe, rang liste
     public static final int ANALYTICS = 64;
     public static final int FEATURES_ZORKA_1_9 = FEATURES_ZORKA_1_8 | ANALYTICS;
+    // znacenje kolona bilo koje tabele iz naziva i vrednosti + opsti recnik (vidi ColumnSense, context/znacenja.tsv)
+    public static final int AUTO_CONTEXT = 128;
+    public static final int FEATURES_ZORKA_2_0 = FEATURES_ZORKA_1_9 | AUTO_CONTEXT;
 
     private int featureSet = 0;
 
@@ -175,6 +178,11 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
 
     boolean analyticsEnabled() {
         return has(ANALYTICS);
+    }
+
+    // Zorka 2.0: tabela bez paketa konteksta dobija pojmove izvedene iz naziva i vrednosti kolona
+    boolean autoContextEnabled() {
+        return has(ANALYTICS) && has(AUTO_CONTEXT);
     }
 
     Analytics analytics() {

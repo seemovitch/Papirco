@@ -17,17 +17,19 @@ regex/deklinacione gramatike, **bez** eksternog LLM-a ili API poziva.
 | Zorka 1.6 | "Shvatio sam: …", dnevnik učenja, regresioni test, `/provera`, `/nauceno`, `/zaboravi` | 7a |
 | Zorka 1.7 | parovi reči, koreni, završeci reči; pita samo kad je nesiguran; karantin novih reči | 7b |
 | Zorka 1.8 | sopstveni vektori reči (kolona po značenju za agregate, glasanje po sličnim rečenicama) | 7d |
-| **Zorka 1.9** (podrazumevana) | analitička pitanja uz kontekst podataka: brojanje, procenti, izlaznost, grupe, sortiranje, pobede, rang liste; pamti o kome je reč i uči nova imena iz razgovora | 7e |
+| Zorka 1.9 | analitička pitanja uz kontekst podataka: brojanje, procenti, izlaznost, grupe, sortiranje, pobede, rang liste; pamti o kome je reč i uči nova imena iz razgovora | 7e |
+| **Zorka 2.0** (podrazumevana) | sama zaključuje šta kolone znače u **bilo kojoj** tabeli (iz naziva i vrednosti + opšti rečnik), pa analitička pitanja rade i bez paketa konteksta | 7f |
 
 Svaka verzija nasleđuje sve iz prethodnih. Pored toga, za sve verzije važe ubrzanje pretrage (~10×) i podela koda
 na manje klase (odeljak 7c). Tačnost na zlatnim skupovima (upiti koje model nije video u treningu):
 
-| | Namera (50 upita) | Imena i mesta (F1) | Brojna kolona za agregat (17 upita) | Analitička pitanja nad RIK.xlsx (62) |
-|---|---|---|---|---|
-| Zorka 1.0–1.6 | 44/50 | 95,2% | 10/17 | — |
-| Zorka 1.7 | 47/50 | 99,1% | 10/17 | — |
-| Zorka 1.8 | **48/50** | **99,1%** | **12/17** | 1/12 (korisnikova pitanja) |
-| Zorka 1.9 | **48/50** | **99,1%** | **12/17** | **62/62** (prvo pokretanje na neviđenim: 24/30 i 11/20 — odeljak 7e) |
+| | Namera (50 upita) | Imena i mesta (F1) | Brojna kolona za agregat (17 upita) | Analitička pitanja nad RIK.xlsx (62) | Obične tabele bez paketa konteksta (40 + 30 + 20) |
+|---|---|---|---|---|---|
+| Zorka 1.0–1.6 | 44/50 | 95,2% | 10/17 | — | — |
+| Zorka 1.7 | 47/50 | 99,1% | 10/17 | — | — |
+| Zorka 1.8 | **48/50** | **99,1%** | **12/17** | 1/12 (korisnikova pitanja) | — |
+| Zorka 1.9 | **48/50** | **99,1%** | **12/17** | **62/62** (prvo pokretanje na neviđenim: 24/30 i 11/20 — odeljak 7e) | 21/40, 16/30, 10/20 |
+| Zorka 2.0 | **48/50** | **99,1%** | **12/17** | **62/62** | **40/40**; prvo pokretanje na neviđenim: **26/30** i **14/20** (posle ispravki 29/30 i 19/20 — odeljak 7f) |
 
 ## Pokretanje
 
@@ -37,7 +39,7 @@ JavaFX 21.0.8 (GUI).
 - **GUI (JavaFX):** pokreni `ui.Launcher` (posebna start-klasa koja zaobilazi "JavaFX runtime components are
   missing" grešku kad se pokreće direktno iz IDE-a bez modularnog classpath-a).
 - **CLI:** pokreni `Main` za interaktivni rad u konzoli (`/file <putanja>`, `/form <putanja>`, `/nauci ...`, `/exit`, prompt).
-- **Testovi:** `mvn test` (58 JUnit testova, vidi "Provera tačnosti").
+- **Testovi:** `mvn test` (68 JUnit testova, vidi "Provera tačnosti").
 - **Ponovno pravljenje vektora reči** (posle izmene `resources/training/domain-text.txt` ili korpusa):
   `java agent.VectorTrainer src/main/resources/vectors/papirco-vectors.bin` (~6 s, uvek isti rezultat za isti tekst).
 - **Lokalni fajlovi** (nastaju pri radu, nisu u git-u): `models/local/` (naučeno stanje modela), `learning-log.tsv`
@@ -51,7 +53,7 @@ korpus, bez aliasa i naučenih reči) i ne menjaju se tokom rada: sve što aktiv
 `/nauci`, sopstveno učenje) čuva se u njenoj lokalnoj kopiji `models/local/<isti naziv>.bin` (nije u git-u), koja se
 pri sledećem pokretanju učitava umesto fabričke. GUI ima **meni modela** (padajuća lista levo dole, pored dugmeta za slanje) koji prikazuje sve
 verzije iz arhive; biranje druge stavke menja aktivan model za ostatak sesije. Pri pokretanju je aktivna
-**najnovija** verzija iz arhive (trenutno "Zorka 1.9"), a CLI (`Main`) koristi istu kao GUI. Ako je projekat pokrenut sa starijim `ai-model.bin`
+**najnovija** verzija iz arhive (trenutno "Zorka 2.0"), a CLI (`Main`) koristi istu kao GUI. Ako je projekat pokrenut sa starijim `ai-model.bin`
 (iz vremena pre arhive), on se pri prvom pokretanju automatski premesti u `models/zorka-1.0.bin` — naučeno stanje
 se ne gubi.
 
@@ -146,10 +148,15 @@ informaciju samo kad je nesiguran i čuva samostalno naučene reči u karantinu 
 (naučene samo iz teksta ovog projekta): kolona po značenju za agregate ("prosečna zarada" → Plata) i glasanje
 rečenica sličnog značenja kad je klasifikator nesiguran — vidi odeljak 7d.
 
-**"Zorka 1.9"** (`models/zorka-1.9.bin`, **podrazumevana**) — 1.8 uz **analitička pitanja i kontekst podataka**:
+**"Zorka 1.9"** (`models/zorka-1.9.bin`) — 1.8 uz **analitička pitanja i kontekst podataka**:
 brojanje, procenti, izračunate mere (izlaznost), grupisanje po opštinama/okruzima, sortiranje, pobede i rang liste,
 pamćenje o kome je bilo reči i učenje novih imena iz razgovora ("lista_3 je …"); klasifikator namere je dotreniran
 analitičkim pitanjima — vidi odeljak 7e.
+
+**"Zorka 2.0"** (`models/zorka-2.0.bin`, **podrazumevana**) — 1.9 uz **značenje kolona bez paketa konteksta**: iz
+vrednosti zaključuje ulogu kolone (mera, grupa, naziv reda, šifra, datum), iz naziva kolone i opšteg rečnika reči kojima
+se o njoj priča ("zarađuje" → Plata, "najstariji" → najviše Godine, "Kol." → količina), pa analitička pitanja rade nad
+zaposlenima, fakturama, studentima, magacinom… — vidi odeljak 7f. Izborna tabela i dalje koristi svoj paket.
 
 ## Funkcionalnosti
 
@@ -646,6 +653,54 @@ odgovarala na 1 od 12. Zorka 1.9 dodaje (`agent.Analytics`):
   posebni slučajevi za ta pitanja. U drugom skupu je jedno očekivanje bilo pogrešno ("niko nije glasao" — 53, ne 10;
   provereno brojanjem) i ispravljeno je uz napomenu u fajlu.
 
+### 7f. Značenje kolona bez paketa konteksta ("Zorka 2.0")
+Zorka 1.9 razume izborne rezultate zato što je za njih napisan paket konteksta; nad drugim tabelama je umela samo
+brojanje, sortiranje i prosek/zbir po grupi. Zorka 2.0 sama pravi pojmove za **svaku** tabelu koja nema paket
+(`agent.ColumnSense`):
+
+- **Uloga kolone iz vrednosti**: brojna kolona je **mera**; tekst sa ponovljenim vrednostima je **grupa** (Sektor, Grad,
+  Kupac, Status); tekst skoro bez ponavljanja je **naziv reda** (Ime + Prezime se prikazuju zajedno, Adresa, Naziv
+  artikla); broj dokumenta ili šifra (`Broj fakture`, `Šifra`, `Broj računa` sa 9 cifara) se ne sabira i ne prosečuje;
+  datumi se preskaču.
+- **Reči iz naziva kolone**, uz razvijene skraćenice ("Kol." → količina, "Jed. cena" → jedinična cena, "Naziv art." →
+  artikal, "Kat." → kategorija), pa "Kolika je prosečna cena artikla?" ne bira kolonu "Kol." zbog reči "Kolika".
+- **Opšti rečnik** `resources/context/znacenja.tsv` (napisan ručno za projekat, bez preuzetih izvora; 45 pravila):
+  sinonimi ("zarađuje/primanja" → plata, "promet/prihod/potrošio" → iznos, "komada/prodato/na stanju" → količina,
+  "bodova" → ESPB), pridevi koji znače najviše/najmanje ("najstariji", "najmlađi", "najskuplji", "najjeftiniji",
+  "najbolji/najlošiji prosek", "najnoviji" za godište, "najjači" za snagu), nazivi reda za brojanje ("zaposlenih",
+  "faktura", "artikala", "studenata", "uplata") i šta je "najveći red" ("najveća faktura" = najveći iznos, "najveća kuća"
+  = kvadratura). Pravilo važi za kolonu samo kad ostale reči naziva samo dopunjuju ključ ("Cena po komadu", "Snaga (KS)"),
+  ne i kad menjaju značenje ("Godina studija" nije starost, "Status" nije "staž", "Proizvod" nije "proizvođač").
+- **Vrednost po osobi/komadu se po grupama prosečuje**, a iznos sabira: "U kom gradu su najveće plate?" → prosek plate
+  po gradu (Beograd), "Koji kupac je potrošio najviše?" → zbir iznosa po kupcu. Jednina ("U kom gradu je najveća
+  plata?") pita gde je pojedinačna najveća plata i ostaje običnoj pretrazi, kao i do sada.
+- **Opšte dopune**: "nije plaćeno" → vrednost "Neplaćeno"; redni broj ispred mere ("na prvoj godini" → Godina studija =
+  1); "Koliko <reč koju ne zna> košta više od 300000?" broji redove; "Ukupan" je "ukupno"; reč iz naziva kolone
+  ("minimalne zalihe") nije "najmanja"; vrednost iz upita ne sme biti mnogo duža od reči u tabeli ("marketingu" nije
+  "Marko").
+- Tabela **sa** paketom konteksta (izbori) ne dobija izvedene pojmove — izborna pitanja daju iste odgovore kao u 1.9.
+
+Izmereno nad šest izmišljenih tabela (`AutoTables` u testovima; zaposleni, fakture, studenti, magacin sa skraćenim
+nazivima kolona, nekretnine, automobili; pitanja u `resources/training/auto-*.tsv`):
+
+| Skup | Šta je | Zorka 1.9 | Zorka 2.0 prvo pokretanje | Posle ispravki |
+|---|---|---|---|---|
+| `auto-questions.tsv` | 40 pitanja nad 4 tabele (podešavanje) | 21/40 | — | **40/40** |
+| `auto-heldout.tsv` | 30 pitanja, napisana pre podešavanja | 16/30 | **26/30** | 29/30 |
+| `auto-heldout2.tsv` | 20 pitanja nad **dve nove vrste tabela** (nekretnine, automobili) za koje rečnik nije pisan | 10/20 | **14/20** | 19/20 |
+
+Pošten broj za nepoznata pitanja je prvo pokretanje (26/30 i 14/20). Ispravke posle prvog skupa su opšte ("marketingu"
+≠ "Marko", redni brojevi); posle drugog su delom **novi rečnik** (godište, kvadratura, kilometraža, snaga — tih vrsta
+tabela pre nije bilo) i opšte pravilo za "koliko <nepoznata reč>" uz brojni uslov. Preostali promašaji su stvarna
+ograničenja: poređenje dve kolone u istom redu ("artikli ispod minimalne zalihe") i "vrednost" kad se ta mera zove
+Cena. "Koliko duguje Beta Trade?" se ne računa (rečnik ne zna da je dug = neplaćene fakture), nego obična pretraga
+prikaže fakture tog kupca sa statusom.
+
+Bez pogoršanja: 314 upita iz postojećih skupova nad tabelama zaposlenih i uplata — 25 odgovora je drugačije, i svi su
+isti ili bolji (broj umesto spiska redova, "najveća primanja" → Plata umesto pogrešnog reda, naslov "zaposleni/uplata"
+umesto "red"); izborna pitanja 62/62; zlatni skup namere 48/50; analitička pitanja se u prozoru nikad ne vode kao
+"popuni obrazac". Provereno i u pravom prozoru (Excel zaposlenih i faktura, izvoz u Excel).
+
 ### 8. GUI (JavaFX)
 - **Gornja traka** (fiksna dok se čet skroluje): logo, **Izvezi razgovor** (čet u `.txt`) i **Podešavanja**
   (modal).
@@ -725,7 +780,7 @@ kućice, tekst koji se dodaje ispod naslova) — do sada jedini način da se tak
 | Paket | Sadržaj |
 |---|---|
 | `ui` | `AppWindow` (JavaFX prozor i obrada prompta), `LearningController` (povratna informacija, dnevnik učenja, /provera, /nauceno, /zaboravi), `SlashCommandMenu` (meni komandi), `Launcher`, `TemplateEditorWindow` (Uređivač šablona, "Zorka 1.5") |
-| `agent` | `AIModel` (naučeno stanje: klasifikator namere i entiteta, aliasi; javni ulaz), `ValueMatcher` (poređenje reči i vrednosti uz padeže i pisma), `TableQuery` (tumačenje i izvršavanje upita nad tabelom: filteri, opsezi, agregati), `TableEditor` (izmena Excel tabele iz rečenice), `FormFieldMatcher` (polja obrasca → kolone baze), `TextCache` (keš normalizovanih ćelija i izraza), `WordVectors` i `VectorTrainer` (sopstveni vektori reči i njihov trening, "Zorka 1.8"), `Analytics` (analitička pitanja: brojanje, procenti, grupe, sortiranje, pobede, rang liste, "Zorka 1.9"), `DataContext` (paketi konteksta i kontekst naučen u razgovoru), `SemanticIntent` (namera po rečenicama sličnog značenja), `AIInfoExtractor` (rešavanje polja obrazaca, šabloni vrednosti, format novca, red(ovi) iz baze + ukucane vrednosti), `PromptRouter` (šta prompt znači uz učitan šablon), `FieldOverrides` (vrednosti polja ukucane u prompt), `TableJoiner` (spajanje tabela više dokumenata po identitetu osobe), `HeaderResolver` (delimično/sinonimsko poklapanje naziva kolone), `ModelArchive` (arhiva verzija modela — "Zorka 1.0"...), `ParsedQuery` (strukturirano tumačenje upita), `LearningLog` (dnevnik učenja), `Learner` (ponovno pravljenje modela iz dnevnika, zlatni skupovi namere i entiteta, regresioni test, prag za pitanje "Da li je uspešno?"), `IntentCorpus` (ugrađeni korpus za trening namere), `EntityCorpus` (ugrađeni korpus za trening entiteta, "Zorka 1.4"), `IntentClassifier`, `EntityExtractor`, `Tokenizer` |
+| `agent` | `AIModel` (naučeno stanje: klasifikator namere i entiteta, aliasi; javni ulaz), `ValueMatcher` (poređenje reči i vrednosti uz padeže i pisma), `TableQuery` (tumačenje i izvršavanje upita nad tabelom: filteri, opsezi, agregati), `TableEditor` (izmena Excel tabele iz rečenice), `FormFieldMatcher` (polja obrasca → kolone baze), `TextCache` (keš normalizovanih ćelija i izraza), `WordVectors` i `VectorTrainer` (sopstveni vektori reči i njihov trening, "Zorka 1.8"), `Analytics` (analitička pitanja: brojanje, procenti, grupe, sortiranje, pobede, rang liste, "Zorka 1.9"), `DataContext` (paketi konteksta i kontekst naučen u razgovoru), `ColumnSense` (značenje kolona bilo koje tabele iz naziva i vrednosti, "Zorka 2.0"), `SemanticIntent` (namera po rečenicama sličnog značenja), `AIInfoExtractor` (rešavanje polja obrazaca, šabloni vrednosti, format novca, red(ovi) iz baze + ukucane vrednosti), `PromptRouter` (šta prompt znači uz učitan šablon), `FieldOverrides` (vrednosti polja ukucane u prompt), `TableJoiner` (spajanje tabela više dokumenata po identitetu osobe), `HeaderResolver` (delimično/sinonimsko poklapanje naziva kolone), `ModelArchive` (arhiva verzija modela — "Zorka 1.0"...), `ParsedQuery` (strukturirano tumačenje upita), `LearningLog` (dnevnik učenja), `Learner` (ponovno pravljenje modela iz dnevnika, zlatni skupovi namere i entiteta, regresioni test, prag za pitanje "Da li je uspešno?"), `IntentCorpus` (ugrađeni korpus za trening namere), `EntityCorpus` (ugrađeni korpus za trening entiteta, "Zorka 1.4"), `IntentClassifier`, `EntityExtractor`, `Tokenizer` |
 | `form` | `Filler` (popunjavanje `.docx`/`.pdf`/budžet `.xlsx`, izvoz Excela, izlazni folderi), `PdfTemplateFields` (mapa polja, šabloni vrednosti, nazivi polja i nadimci za ugrađene PDF šablone), `DocxFormTemplates` (položaj polja u Word/Excel obrascima), `DocxFormFiller` (upis u Word obrasce), `DocxFormReader` (obrnuto — čitanje vrednosti nazad iz već popunjenog Word obrasca, "Zorka 1.1"), `DocumentStructureScanner` (spisak blokova praznog dokumenta sa predlogom vrste polja, za Uređivač šablona), `TemplateArchive`/`CustomTemplateCodec`/`CustomTemplatePackage` (registar, (de)serijalizacija i `.papirco-template` pakovanje sopstvenih šablona), `RuntimeTemplateRegistry` (sopstveni šablon prepoznat u tekućoj sesiji) |
 | `parser`, `service` | Čitanje Excel/Word/PDF u `DocumentData` (tabele + tekst) |
 | `model` | `Document`, `DocumentData`, `TableData`, `TextData`, `FormTemplate` (polja, šabloni vrednosti, nazivi polja) |
@@ -740,7 +795,7 @@ repozitorijumu su JUnit testovi (`src/test/java`, pokretanje `mvn test`) za čit
 srpskom/nemačkom jeziku sistema), prepoznavanje spajanja i glagola popunjavanja, prompt koji asistent ne ume da
 izvrši, Excel obrazac budžeta i bezbedan uvoz šablona, tumačenje upita (`ParsedQuery`), dnevnik učenja
 (uvoz starog `feedback.tsv`, zaboravljanje), regresioni test i prag tačnosti na zlatnom skupu, obeležja Zorke 1.7 i
-karantin, keš i brza provera poređenja, sopstveni vektori reči, analitička pitanja i kontekst podataka (58 testova).
+karantin, keš i brza provera poređenja, sopstveni vektori reči, analitička pitanja i kontekst podataka, značenje kolona bez paketa konteksta (68 testova).
 
 - **Nalog za uplatu** (`trening_uplatnica.xlsx`, 100 redova): 9 načina pisanja prompta × 100 redova (nominativ,
   padež, bez dijakritika, `Nalog_Za_Uplatu`, prezime pa ime, VELIKA SLOVA…) — namera, prepoznavanje šablona,
@@ -838,9 +893,13 @@ karantin, keš i brza provera poređenja, sopstveni vektori reči, analitička p
   odeljku 7d); sinonim koji se nijednom ne javlja u domenskom tekstu ("nagrada" za "Bonus") se ne prepoznaje.
 - **Analitika** ("Zorka 1.9") razume ono što je u paketu konteksta i u rečima pitanja; grad koji je u podacima podeljen
   na gradske opštine čiji nazivi ne sadrže ime grada ("u Nišu" → samo "Palilula (Niš)", ne i Medijana, Pantelej…) se ne
-  sabira ceo. Paket konteksta postoji samo za izborne rezultate (format RIK); za druge vrste tabela radi brojanje,
-  sortiranje i prosek/zbir po grupi, ali bez izračunatih mera dok se ne napiše njihov paket ili ih korisnik ne definiše
-  u razgovoru. Imena lista (osim `lista_1` = Aleksandar Vučić) agent ne zna dok mu se ne kažu.
+  sabira ceo. Paket konteksta postoji samo za izborne rezultate (format RIK); za druge tabele Zorka 2.0 sama zaključuje
+  značenje kolona (odeljak 7f), ali izračunate mere (količnik dve kolone) postoje tek kad se napiše paket ili ih korisnik
+  definiše u razgovoru. Imena lista (osim `lista_1` = Aleksandar Vučić) agent ne zna dok mu se ne kažu.
+- **Značenje kolona** ("Zorka 2.0") dolazi iz naziva, vrednosti i opšteg rečnika (45 pravila za plate, cene, količine,
+  iznose, ocene, godine, nekretnine i vozila). Kolona čiji naziv ne liči ni na šta iz rečnika razume se samo po rečima
+  iz svog naziva; nema poređenja dve kolone u istom redu ("količina ispod minimalne zalihe") ni značenja vrednosti
+  ("dug" = status "Neplaćeno").
 - **Naučen kontekst** (`kontekst.tsv`) važi za svaku tabelu koja ima tu kolonu i trenutno se briše samo ručno iz fajla.
 - `AppWindow` je i posle podele velik (~2950 redova): obrada prompta, učitavanje fajlova i šabloni su još u njemu.
 - **Uređivač šablona** ("Zorka 1.5") nema pravi (piksel-tačan) prikaz dokumenta, samo strukturni spisak blokova

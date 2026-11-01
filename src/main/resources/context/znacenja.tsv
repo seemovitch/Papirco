@@ -1,0 +1,69 @@
+# Opsti recnik znacenja kolona (Zorka 2.0) - koristi se za SVAKU tabelu koja nema svoj paket konteksta.
+# Napisano rucno za ovaj projekat (vidi agent.ColumnSense); nista nije preuzeto iz tudjih izvora.
+#
+# Format reda: kljucevi<TAB>vrsta<TAB>fraze[<TAB>dodatak]
+#  - kljucevi: reci u NAZIVU kolone po kojima se red primenjuje (odvojene sa |). Kolona odgovara kljucu kad naziv
+#    sadrzi kljuc, a ostale reci naziva su samo dopune ("Cena po komadu", "Jed. cena", "Prosecna ocena"), ne
+#    nesto drugo ("Godina studija" nije "godine" kao starost).
+#  - vrsta: MERA (kako se zove vrednost), VISE / MANJE (pridev koji znaci "najvise/najmanje te vrednosti"),
+#    GRUPA (kako se zove grupa), RED (kako se zove jedan red - za brojanje), VELICINA (cime se meri "najveci red").
+#  - dodatak: za MERA "prosek" = vrednost po osobi/komadu (po grupama se racuna prosek, ne zbir);
+#    za RED mnozina za brojanje ("zaposlenih").
+# Reci se porede po korenu, pa padezi ne moraju da se nabrajaju.
+
+# --- novac po osobi ---
+plata|plate|zarada|primanja|neto plata|bruto plata|licni dohodak|dohodak	MERA	plata|zarada|zaradjuje|zaradjuju|zaradjivao|primanja|prima|primaju|placen|placeni|placena	prosek
+plata|plate|zarada|primanja|licni dohodak	VISE	najplaceniji|najplacenija|najplacenije|najplacenijeg|najbolje placen|najbolje placeni|najbolje placena
+plata|plate|zarada|primanja|licni dohodak	MANJE	najslabije placen|najslabije placeni|najlosije placen|najlosije placeni|najmanje placen
+bonus|bonusi|nagrada|stimulacija|premija	MERA	bonus|nagrada|stimulacija|premija
+plata|plate|zarada|bonus|sektor|odeljenje|radno mesto|pozicija|staz|zaposlenja|datum zaposlenja	RED	zaposleni|zaposlenih|zaposlena|radnik|radnika|radnici|radnica|ljudi|ljudima|osoba|osobe	zaposlenih
+
+# --- osobe ---
+godine|starost|uzrast|broj godina|godine starosti	MERA	godine|godina|starost|starosti|uzrast	prosek
+godine|starost|uzrast|broj godina|godine starosti	VISE	najstariji|najstarija|najstarije|najstarijeg|najstarijih
+godine|starost|uzrast|broj godina|godine starosti	MANJE	najmladji|najmladja|najmladje|najmladjeg|najmladjih
+staz|radni staz|godine staza	MERA	staz|staza|iskustvo|iskustva	prosek
+staz|radni staz|godine staza	VISE	najiskusniji|najiskusnija|najduze radi
+grad|mesto|opstina|mesto stanovanja|prebivaliste	GRUPA	grad|gradovima|mesto|mestima|opstina|opstinama
+sektor|odeljenje|odsek|sluzba|organizaciona jedinica	GRUPA	sektor|sektorima|odeljenje|odeljenjima|odsek|sluzba
+pozicija|radno mesto|zvanje|funkcija	GRUPA	pozicija|pozicijama|radno mesto|zvanje|funkcija
+
+# --- prodaja i fakture ---
+cena|cene|jedinicna cena|cena po komadu|prodajna cena|nabavna cena	MERA	cena|cene|kosta|kostaju|kostao	prosek
+cena|cene|jedinicna cena|cena po komadu|prodajna cena|nabavna cena	VISE	najskuplji|najskuplja|najskuplje|najskupljeg|najskupljih|skuplji|skuplja
+cena|cene|jedinicna cena|cena po komadu|prodajna cena|nabavna cena	MANJE	najjeftiniji|najjeftinija|najjeftinije|najjeftinijeg|najjeftinijih|jeftiniji|jeftinija
+kolicina|komada|komad|broj komada|stanje|na stanju|kolicina na stanju	MERA	kolicina|kolicine|komada|komad|komadi|prodato|prodat|prodata|prodaje|prodaju|prodali|prodavano|na stanju|ima na stanju|lageru|na lageru
+ukupno|iznos|ukupan iznos|vrednost|ukupna vrednost|promet|prihod|total|suma|za naplatu|iznos fakture	MERA	promet|prometa|prihod|prihoda|prihodi|iznos|iznosa|vrednost|vrednosti|potrosio|potrosila|potrosili|potroseno|potrosnja|potrosnje|naplaceno|naplata|donosi|doneo|donela|kostalo
+ukupno|iznos|ukupan iznos|vrednost|ukupna vrednost|promet|prihod|total|suma|za naplatu|iznos fakture	VELICINA	velicina
+kupac|klijent|kupci|naziv kupca|firma|komitent	GRUPA	kupac|kupci|kupcima|klijent|klijenti|klijentima|firma|firme|firmama|komitent
+dobavljac|dobavljaci|isporucilac|proizvodjac	GRUPA	dobavljac|dobavljaci|dobavljacima|isporucilac|proizvodjac
+kategorija|vrsta|tip|grupa|grupa proizvoda|kategorija proizvoda	GRUPA	kategorija|kategorijama|vrsta|vrstama|tip|tipovima|grupa|grupama
+proizvod|artikal|roba|usluga	GRUPA	proizvod|proizvodi|proizvodima|artikal|artikli|artiklima|roba
+status|stanje placanja|placeno|naplaceno	GRUPA	status|statusu
+faktura|fakture|broj fakture|iznos fakture	RED	faktura|fakture|racun|racuna|racuni	faktura
+artikal|artikla|artikli|sifra artikla|naziv artikla|naziv art	RED	artikal|artikla|artikala|artikli|proizvod|proizvoda|proizvodi|stavka|stavki	artikala
+porudzbina|narudzbina|broj porudzbine	RED	porudzbina|porudzbine|narudzbina|narudzbine	porudzbina
+uplata|uplate|broj uplate|uplatilac	RED	uplata|uplate	uplata
+
+# --- skola i fakultet ---
+ocena|ocene|prosecna ocena|prosek ocena|prosek	MERA	ocena|ocene|prosek|proseku|prosecna ocena|uspeh	prosek
+ocena|ocene|prosecna ocena|prosek ocena|prosek	VISE	najbolji|najbolja|najbolje|najuspesniji|najuspesnija|najbolji student|najbolji ucenik
+ocena|ocene|prosecna ocena|prosek ocena|prosek	MANJE	najlosiji|najlosija|najlosije|najslabiji|najslabija|najgori|najgora|najneuspesniji
+espb|bodovi|broj bodova|krediti|poeni	MERA	espb|bodova|bodovi|boda|bodove|kredita|krediti|poena|poeni
+smer|studijski program|program|odsek|razred|odeljenje	GRUPA	smer|smerovima|smeru|program|programima|razred|razredima|odeljenje
+indeks|broj indeksa|ocena|prosecna ocena|espb|smer|godina studija|studijski program	RED	student|studenta|studenata|studenti|studentima|ucenik|ucenika|ucenici	studenata
+
+# --- godine kao datum (godina izgradnje, godiste): veci broj = noviji ---
+godina izgradnje|godiste|godina proizvodnje|godina gradnje|izgradjen|proizveden	MERA	godina izgradnje|godiste|godista|godina proizvodnje|izgradjen|izgradjena|proizveden|proizvedena
+godina izgradnje|godiste|godina proizvodnje|godina gradnje|izgradjen|proizveden	VISE	najnoviji|najnovija|najnovije|najnovijeg|najmladji|najmladja|najmladje|noviji|novija
+godina izgradnje|godiste|godina proizvodnje|godina gradnje|izgradjen|proizveden	MANJE	najstariji|najstarija|najstarije|najstarijeg|stariji|starija
+
+# --- nekretnine i vozila ---
+kvadratura|povrsina|m2|kvadrata|velicina	MERA	kvadratura|kvadrature|kvadrata|kvadrat|povrsina|povrsine|kvadrature	prosek
+kvadratura|povrsina|m2|kvadrata|velicina	VISE	najprostraniji|najprostranija|najprostranije
+kvadratura|povrsina|m2|kvadrata|velicina	VELICINA	velicina
+broj soba|sobe|sobnost	MERA	soba|sobe|sobni|soban|sobna	prosek
+kilometraza|predjeni kilometri|kilometri|km|predjeno	MERA	kilometraza|kilometraze|kilometara|kilometra|kilometri|km|presao|presla|predjeno	prosek
+snaga|snaga motora|ks|kw|konjskih snaga	MERA	snaga|snage|snagu|konja|konjskih snaga|ks|kw	prosek
+snaga|snaga motora|ks|kw|konjskih snaga	VISE	najjaci|najjaca|najjace|najsnazniji|najsnaznija|najsnaznije
+snaga|snaga motora|ks|kw|konjskih snaga	MANJE	najslabiji|najslabija|najslabije

@@ -1,0 +1,42 @@
+# Zorka 2.0 - pitanja za podesavanje nad obicnim tabelama (vidi AutoTables u testovima): tabela<TAB>pitanje<TAB>ocekivano
+# Delovi ocekivanog odgovora su odvojeni sa " && ". Zorka 1.9: 21/40, Zorka 2.0: 40/40.
+Z	Ko ima najveću platu?	Kristina && 179000
+Z	Ko najviše zarađuje?	Kristina && 179000
+Z	Ko ima najmanju platu?	Ana && 88000
+Z	Ko je najstariji zaposleni?	62
+Z	Ko je najmlađi?	23
+Z	Koliko zaposlenih radi u prodaji?	10
+Z	Koliko radnika ima u Novom Sadu?	10
+Z	Prosečna plata po sektorima	Finansije && 150500
+Z	Koji sektor ima najveću prosečnu platu?	Finansije && 150500
+Z	Koliko ukupno iznose bonusi?	705000
+Z	Kolika je prosečna plata?	117966,67
+Z	Koliko zaposlenih ima platu veću od 150000?	4
+Z	Koliko ljudi ima više od 50 godina?	9
+Z	U kom gradu su najveće plate?	Beograd
+Z	Sortiraj zaposlene po plati	Kristina && 179000
+Z	Koliko zaposlenih iz prodaje radi u Novom Sadu?	4
+F	Koji kupac je potrošio najviše?	Omega && 1525700
+F	Koliko je ukupno prodato komada?	583
+F	Ukupan promet po kategorijama	Elektronika && 4925000
+F	Koliko faktura nije plaćeno?	10
+F	Koji je najskuplji proizvod?	Laptop && 95000
+F	Koji je najjeftiniji proizvod?	Papir && 650
+F	Koliko faktura ima Gama Market?	9
+F	Koja je najveća faktura?	F-2024-003 && 760000
+F	Koji proizvod se najviše prodaje?	Tastatura && 203
+F	Koliko faktura je veće od 200000?	10
+F	Koliki je ukupan promet?	7020450
+S	Koji student ima najbolji prosek?	Milica && 9,86
+S	Ko ima najlošiji prosek?	Mina && 6,56
+S	Prosečna ocena po smerovima	Menadžment && 9,26
+S	Koliko studenata je na informatici?	11
+S	Koliko studenata ima prosek veći od 9?	5
+S	Koliko studenata je rođeno u Beogradu?	9
+S	Ko ima najviše bodova?	Jelena && 228
+M	Kog artikla ima najviše na stanju?	Odvijač && 379
+M	Koji artikal je najjeftiniji?	Ručka && 1100
+M	Koliko artikala ima u kategoriji alat?	6
+M	Koliko artikala nabavljamo od Tehnomarketa?	9
+M	Ukupna količina po kategorijama	Alat && 1159
+M	Kolika je prosečna cena artikla?	8004

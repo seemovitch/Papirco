@@ -2,6 +2,7 @@ package ui;
 
 import agent.AIModel;
 import agent.AIModel.TrainingExample;
+import agent.ColumnSense;
 import agent.DataContext;
 import agent.IntentClassifier.Intent;
 import agent.Learner;
@@ -305,6 +306,10 @@ final class LearningController {
         if ((host.model().getFeatureSet() & AIModel.ANALYTICS) != 0) {
             sb.append("\n  • analitika i kontekst (Zorka 1.9): ugrađeni paketi konteksta ").append(DataContext.BUNDLED_PACKS)
                     .append(", naučeno u razgovoru: ").append(host.model().dataContext().learned().size()).append(" (kontekst.tsv)");
+        }
+        if ((host.model().getFeatureSet() & AIModel.AUTO_CONTEXT) != 0) {
+            sb.append("\n  • značenje kolona iz naziva i vrednosti (Zorka 2.0): opšti rečnik ")
+                    .append(ColumnSense.lexiconSize()).append(" pravila (context/znacenja.tsv), za svaku tabelu bez paketa konteksta");
         }
         List<Learner.Miss> misses = new ArrayList<>(golden.misses());
         misses.addAll(learned.misses());

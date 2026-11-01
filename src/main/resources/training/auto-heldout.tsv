@@ -1,0 +1,33 @@
+# Zorka 2.0 - pitanja napisana PRE podesavanja i pokrenuta tek na kraju. Zorka 1.9: 16/30; Zorka 2.0 prvi put: 26/30,
+# posle opstih ispravki ("marketingu" nije "Marko", redni brojevi "na prvoj godini"): 29/30.
+# Poznat promasaj: "ispod minimalne zalihe" (poredjenje dve kolone u istom redu).
+Z	Ko je najplaćeniji radnik?	Kristina && 179000
+Z	Ko prima najmanju zaradu?	Ana && 88000
+Z	Koliko ljudi radi u logistici?	9
+Z	Koliko zaposlenih je iz Kragujevca?	8
+Z	Prosečna plata po gradovima	Beograd && 134857,14
+Z	Koji sektor ima najmanju prosečnu platu?	Logistika && 101222,22
+Z	Koliko ukupno zarađuju zaposleni u finansijama?	1204000
+Z	Koliko zaposlenih je starije od 50 godina?	9
+Z	Koliko radnika nije dobilo bonus?	4
+Z	Prosečne godine po sektorima	Finansije && 46,13
+Z	Rangiraj sektore po prosečnoj plati	Finansije && 150500
+Z	Kolika je ukupna plata u marketingu?	390000
+F	Koji kupac je potrošio najmanje?	Delta && 718000
+F	Koliko faktura ima kupac Alfa?	9
+F	Koliko duguje Beta Trade?	665000
+F	Koliko je ukupno neplaćeno?	1711400
+F	Koja kategorija donosi najviše prihoda?	Elektronika && 4925000
+F	Promet po kupcima	Omega && 1525700
+F	Koliko je prodato laptopova?	43
+F	Koja faktura ima najveći iznos?	F-2024-003 && 760000
+S	Koliko studenata ima na ekonomiji?	12
+S	Koji smer ima najbolji prosek?	Menadžment && 9,26
+S	Koliko studenata je na prvoj godini?	11
+S	Najbolji student na informatici	Nemanja && 9,64
+S	Prosečan broj ESPB bodova po smeru	Menadžment && 129
+M	Koji artikal ima najmanje komada?	Čekić && 11
+M	Koliko artikala ima dobavljač Gvožđara Plus?	8
+M	Koji artikli su ispod minimalne zalihe?	Silikon && Ubodna && Kabl && Prekidač && Rukavice
+M	Prosečna cena po kategorijama	Zaštita && 10750
+M	Kog artikla iz kategorije alat ima najviše?	Odvijač && 379

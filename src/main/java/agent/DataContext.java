@@ -31,7 +31,9 @@ public final class DataContext {
         GRUPA,      // po cemu se grupise ("opstina", "okrug") -> kolona grupe
         MERA,       // velicina koja se meri: kolona ili kolicnik dve kolone u procentima ("izlaznost")
         VELICINA,   // sta znaci "najvece/najmanje <red>" kad mera nije pomenuta ("najvece biracko mesto" -> upisani_biraci)
-        NAZIV       // ime koje stoji umesto naziva kolone ("Aleksandar Vucic" -> lista_1)
+        NAZIV,      // ime koje stoji umesto naziva kolone ("Aleksandar Vucic" -> lista_1)
+        VISE,       // pridev koji znaci "najvise te kolone" ("najstariji" -> Godine, "najskuplji" -> Cena) - Zorka 2.0
+        MANJE       // pridev koji znaci "najmanje te kolone" ("najmladji", "najjeftiniji") - Zorka 2.0
     }
 
     // Jedan pojam: fraze (svaka je niz reci u obliku za poredjenje), cilj ("kolona" ili "kolona / kolona") i odakle je
