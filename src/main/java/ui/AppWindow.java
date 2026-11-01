@@ -101,10 +101,6 @@ public class AppWindow extends Application {
     // Koliko dokumenata se moze imati prikaceno (spojeno) odjednom preko dugmeta "+" levo od prompt polja
     private static final int MAX_ATTACHED_DOCUMENTS = 3;
     private static final java.util.regex.Pattern ZORKA_NAME = java.util.regex.Pattern.compile("(?i)^Zorka\\s+(\\d+)\\.(\\d+)$");
-    // Fajl u koji se cuva istorija ucitanih fajlova - istorija tako prezivljava ponovno pokretanje aplikacije
-    private static final Path HISTORY_FILE = Path.of("file-history.dat");
-    // Sabloni koje je korisnik sam dodao u panel "Cesti sabloni" (apsolutne putanje, po jedna u redu)
-    private static final Path USER_TEMPLATES_FILE = Path.of("user-templates.dat");
     private static final Path SETTINGS_FILE = Path.of("settings.dat");
     // Velicina teksta poruka asistenta (px) - najmanja je dosadasnja velicina, najveca tek malo veca
     private static final int MIN_FONT_SIZE = 14;
@@ -215,6 +211,97 @@ public class AppWindow extends Application {
         }
     });
 
+    // Istorija ucitanih fajlova, levo od ceta (vidi HistoryController)
+    private final HistoryController history = new HistoryController(new HistoryController.Host() {
+        @Override
+        public void loadDocumentFile(File file) {
+            AppWindow.this.loadDocumentFile(file);
+        }
+
+        @Override
+        public void loadFormFile(File file) {
+            AppWindow.this.loadFormFile(file);
+        }
+
+        @Override
+        public void log(String text) {
+            AppWindow.this.log(text);
+        }
+
+        @Override
+        public void ui(Runnable action) {
+            AppWindow.this.ui(action);
+        }
+
+        @Override
+        public void addHoverLift(Node node, double scale) {
+            AppWindow.this.addHoverLift(node, scale);
+        }
+
+        @Override
+        public void animateIn(HBox row) {
+            AppWindow.this.animateBubbleIn(row);
+        }
+
+        @Override
+        public void attachFileContextMenu(HBox row, File file, Runnable onRemove) {
+            AppWindow.this.attachFileContextMenu(row, file, onRemove);
+        }
+    });
+
+    // Panel "Cesti sabloni", desno od ceta (vidi TemplatesPanel) - ucitavanje izabranog sablona ostaje ovde
+    private final TemplatesPanel templates = new TemplatesPanel(new TemplatesPanel.Host() {
+        @Override
+        public boolean modelAtLeast(int major, int minor) {
+            return AppWindow.this.modelAtLeast(major, minor);
+        }
+
+        @Override
+        public void loadBundledTemplate(String resourcePath) {
+            AppWindow.this.loadBundledTemplate(resourcePath);
+        }
+
+        @Override
+        public void loadFormFile(File file, boolean recordInHistory) {
+            AppWindow.this.loadFormFile(file, recordInHistory);
+        }
+
+        @Override
+        public void loadCustomTemplate(TemplateArchive.TemplateEntry entry) {
+            AppWindow.this.loadCustomTemplate(entry);
+        }
+
+        @Override
+        public void log(String text) {
+            AppWindow.this.log(text);
+        }
+
+        @Override
+        public void addHoverLift(Node node, double scale) {
+            AppWindow.this.addHoverLift(node, scale);
+        }
+
+        @Override
+        public void animateIn(HBox row) {
+            AppWindow.this.animateBubbleIn(row);
+        }
+
+        @Override
+        public void attachFileContextMenu(HBox row, File file, Runnable onRemove) {
+            AppWindow.this.attachFileContextMenu(row, file, onRemove);
+        }
+
+        @Override
+        public javafx.stage.Window window() {
+            return promptField.getScene().getWindow();
+        }
+
+        @Override
+        public Stage stage() {
+            return primaryStage;
+        }
+    });
+
     private Stage primaryStage;
     // Podesavanja (iz modala) - zvuk se cuva kao stanje aplikacije, jezik trenutno nema realan efekat
     // (ceo model/gramatika su iskljucivo srpski) pa se bira samo "Srpski" (vidi openSettingsModal)
@@ -222,23 +309,8 @@ public class AppWindow extends Application {
     // Ceo tekst razgovora (obican tekst, ne UI cvorovi) - koristi se za izvoz u .txt preko gornje trake
     private final List<String> chatTranscript = new ArrayList<>();
 
-    // Istorija ucitanih fajlova (levo od cet-a) - jedan red po JEDINSTVENOM fajlu (po apsolutnoj putanji).
-    // Ponovni pristup istom fajlu ne dodaje duplikat - postojeci red se samo pomera na vrh (najsvezije prvo).
-    // Cuva se na disk (HISTORY_FILE) pri svakoj izmeni i ucitava pri pokretanju - "pamti se" izmedju sesija.
-    // Svaki red ima kantu za smece za rucno uklanjanje iz istorije (ne dira ucitani dokument u memoriji).
-    private final VBox historyBox = new VBox(8);
-    private final ScrollPane historyScroll = new ScrollPane();
-    private final Map<String, HBox> historyRowsByPath = new LinkedHashMap<>();
-    private final List<HistoryEntry> historyEntries = new ArrayList<>();
-
-    private record HistoryEntry(String path, Document.DocumentType type, boolean isTemplate, long timeMillis) {}
-
-    // Panel sa gotovim sablonima (desno od cet-a) - sadrzaj se dodaje u sledecem koraku
-    private final VBox templatesBox = new VBox(8);
-    private final Map<String, HBox> userTemplateRows = new LinkedHashMap<>();
     private final List<Label> assistantTexts = new ArrayList<>();
     private int assistantFontSize = MIN_FONT_SIZE;
-    private final ScrollPane templatesScroll = new ScrollPane();
     private Path templatesTempDir;
 
     // Reference na kartice - koriste se za kratku "pulse" animaciju potvrde kad se ucita fajl
@@ -252,6 +324,17 @@ public class AppWindow extends Application {
     @Override
     public void start(Stage stage) {
         primaryStage = stage;
+        // Faza 2: dnevnik gresaka (logs/papirco-0.log) i hvatanje svake neuhvacene greske - korisnik dobija poruku
+        // u cetu umesto tihog pada ili stack trace-a u konzoli
+        utils.AppLog.init("Papirco (GUI)");
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            String message = utils.AppLog.userMessage("radu programa (nit " + thread.getName() + ")", error);
+            try {
+                ui(() -> log(message));
+            } catch (RuntimeException ignored) {
+                // prozor jos nije spreman - poruka je u dnevniku
+            }
+        });
         loadSettings();
         learning.importLegacyFeedback();
         currentModelEntry = modelArchive.latest();
@@ -265,8 +348,8 @@ public class AppWindow extends Application {
         BorderPane middle = new BorderPane();
         middle.getStyleClass().add("middle-area");
         middle.setTop(buildTopPanel());
-        middle.setLeft(buildHistoryPanel());
-        middle.setRight(buildTemplatesPanel());
+        middle.setLeft(history.buildPanel());
+        middle.setRight(templates.buildPanel());
         middle.setCenter(buildOutputPanel());
 
         BorderPane root = new BorderPane();
@@ -493,7 +576,7 @@ public class AppWindow extends Application {
             Path file = new Filler().exportChatLog(String.join("\n", chatTranscript), attachedDocuments.size() == 1 ? attachedDocuments.get(0).getName().replaceFirst("(?i)\\.\\w+$", "") : "Papirco");
             log(file != null ? "Razgovor izvezen u: " + file : "Izvoz razgovora nije uspeo.");
         } catch (IOException e) {
-            log("Greška pri izvozu razgovora: " + e.getMessage());
+            log(utils.AppLog.userMessage("izvozu razgovora", e));
         }
     }
 
@@ -694,6 +777,10 @@ public class AppWindow extends Application {
         }
     }
 
+    // Izmereno (Faza 2): do 300.000 redova odgovori stizu za najvise nekoliko sekundi; preko toga program radi (do 1.000.000
+    // redova, fajl do 100 MB - vidi ExcelParser), ali uz upozorenje da odgovori traju duze
+    static final int LARGE_TABLE_ROWS = 300_000;
+
     // Klik/prevlacenje na karticu, red istorije, meni desnog klika - citanje fajla ide na pozadinsku nit
     private void loadDocumentFile(File file) {
         runInBackground(() -> doLoadDocumentFile(file));
@@ -713,11 +800,17 @@ public class AppWindow extends Application {
             attachedDocuments.add(file);
             ui(() -> documentLabel.setText("Učitano: " + file.getName()));
             log("Dokument učitan: " + file.getName());
+            int rows = currentDocument.getTables().stream().mapToInt(t -> t.getRows().size()).sum();
+            utils.AppLog.info("Učitan dokument " + file.getName() + " (" + file.length() / 1024 + " KB, " + rows + " redova)");
+            if (rows > LARGE_TABLE_ROWS) {
+                log("Napomena: tabela ima " + String.format(java.util.Locale.ROOT, "%,d", rows).replace(',', '.')
+                        + " redova - radim, ali odgovor može da traje i do 15 sekundi. Za brži rad podeli fajl ili izbaci kolone koje ne koristiš.");
+            }
             pulseCard(extractCard);
             animateCardColor(extractColorOverlay, type);
-            addHistoryEntry(file, type, false);
+            history.add(file, type, false);
         } catch (Exception e) {
-            log("Greška pri učitavanju dokumenta: " + e.getMessage());
+            log(utils.AppLog.userMessage("učitavanju dokumenta", e));
         }
     }
 
@@ -800,7 +893,7 @@ public class AppWindow extends Application {
         for (File file : toAdd) {
             attachedDocuments.add(file);
             lastType = docUtils.determineType(file.getName());
-            addHistoryEntry(file, lastType, false);
+            history.add(file, lastType, false);
         }
         rebuildCurrentDocumentFromAttached();
         log("Dokument(a) dodat(o): " + toAdd.stream().map(File::getName).collect(Collectors.joining(", "))
@@ -844,7 +937,7 @@ public class AppWindow extends Application {
             String label = attachedDocuments.size() > 1 ? "Učitano: Više fajlova - klik za prikaz" : "Učitano: " + attachedDocuments.get(0).getName();
             ui(() -> documentLabel.setText(label));
         } catch (Exception e) {
-            log("Greška pri učitavanju prikačenih dokumenata: " + e.getMessage());
+            log(utils.AppLog.userMessage("učitavanju prikačenih dokumenata", e));
         }
     }
 
@@ -1065,7 +1158,7 @@ public class AppWindow extends Application {
                         original.close();
                     }
                 } catch (IOException ex) {
-                    log("Greška pri čitanju " + f.getName() + ": " + ex.getMessage());
+                    log(utils.AppLog.userMessage("čitanju " + f.getName(), ex));
                 }
             }
 
@@ -1090,7 +1183,7 @@ public class AppWindow extends Application {
                 log("Nije bilo šta da se izveze.");
             }
         } catch (Exception ex) {
-            log("Greška pri spajanju obrazaca: " + ex.getMessage());
+            log(utils.AppLog.userMessage("spajanju obrazaca", ex));
         }
     }
 
@@ -1185,224 +1278,10 @@ public class AppWindow extends Application {
             pulseCard(fillFormCard);
             animateCardColor(fillFormColorOverlay, type);
             if (recordInHistory) {
-                addHistoryEntry(file, type, true);
+                history.add(file, type, true);
             }
         } catch (Exception e) {
-            log("Greška pri učitavanju sablona: " + e.getMessage());
-        }
-    }
-
-    // Istorija ucitanih fajlova, levo od cet-a - ponovo koristi TACNO iste stilske klase kao cet panel
-    // ("chat-scroll"/"chat-box") da bi izgledala potpuno isto (pozadina, ivica, senka, scrollbar), samo je
-    // uza i ima svoj sadrzaj
-    private ScrollPane buildHistoryPanel() {
-        Label title = new Label("ISTORIJA FAJLOVA");
-        title.getStyleClass().add("history-title");
-
-        Label empty = new Label("Ovde će se pojaviti\nučitani fajlovi.");
-        empty.getStyleClass().add("history-empty");
-        empty.setWrapText(true);
-
-        Button clearHistoryButton = new Button("Obriši sve");
-        clearHistoryButton.getStyleClass().addAll("panel-action", "panel-action-danger");
-        clearHistoryButton.setOnAction(e -> clearHistory());
-        historyBox.getChildren().addAll(new VBox(2, title, clearHistoryButton), empty);
-        historyBox.setPadding(new Insets(16, 26, 16, 16));
-        historyBox.getStyleClass().add("chat-box");
-
-        historyScroll.setContent(historyBox);
-        historyScroll.setFitToWidth(true);
-        historyScroll.getStyleClass().add("chat-scroll");
-        historyScroll.setPrefWidth(190);
-        historyScroll.setMinWidth(190);
-        historyScroll.setMaxWidth(190);
-        BorderPane.setMargin(historyScroll, new Insets(16, 0, 16, 16));
-        loadHistoryFromDisk();
-        return historyScroll;
-    }
-
-    // Panel sa gotovim PDF/DOCX sablonima, desno od cet-a - ista sirina, stil i marginske proporcije kao
-    // istorija fajlova (ogledalo sa desne strane). Za sada prazan sa placeholderom; sabloni se dodaju kasnije.
-    private ScrollPane buildTemplatesPanel() {
-        Label title = new Label("ČESTI ŠABLONI");
-        title.getStyleClass().add("history-title");
-
-        Label empty = new Label("Ovde će se pojaviti\ngotovi PDF i DOCX\nšabloni.");
-        empty.getStyleClass().add("history-empty");
-        empty.setWrapText(true);
-
-        Button addTemplateButton = new Button("+ Dodaj šablon");
-        addTemplateButton.getStyleClass().add("panel-action");
-        addTemplateButton.setOnAction(e -> chooseUserTemplates());
-        VBox header = new VBox(2, title, addTemplateButton);
-        // Zorka 1.5: Uredjivac sablona - pravi NOVI sablon klikom, bez pisanja Java koda (vidi TemplateEditorWindow)
-        if (modelAtLeast(1, 5)) {
-            Button newTemplateButton = new Button("+ Novi šablon (uredi)");
-            newTemplateButton.getStyleClass().add("panel-action");
-            newTemplateButton.setOnAction(e -> openTemplateEditor());
-            header.getChildren().add(newTemplateButton);
-
-            Button importTemplateButton = new Button("Uvezi šablon...");
-            importTemplateButton.getStyleClass().add("panel-action");
-            importTemplateButton.setOnAction(e -> importCustomTemplate());
-            header.getChildren().add(importTemplateButton);
-        }
-        templatesBox.getChildren().addAll(header, empty);
-        templatesBox.setPadding(new Insets(16, 26, 16, 16));
-        templatesBox.getStyleClass().add("chat-box");
-
-        addTemplateEntry("Nalog za uplatu", "/templates/Nalog_Za_Uplatu.pdf", Document.DocumentType.pdf);
-        addTemplateEntry("Priznanica – republička taksa i troškovi posebne usluge", "/templates/Priznanica_Republicka_Taksa_I_Troskovi_Posebne_Usluge.pdf", Document.DocumentType.pdf);
-        addTemplateEntry("Zahtev – informacije od javnog značaja", "/templates/Zahtev-Informacije-Od-Javnog-znacaja.docx", Document.DocumentType.docx);
-        addTemplateEntry("Zahtev – informacije o lokaciji", "/templates/Zahtev_Za_Informacije_O_Lokaciji.docx", Document.DocumentType.docx);
-        addTemplateEntry("Prijava na javni konkurs 2025", "/templates/Prijava-na-javni-konkurs-2025.docx", Document.DocumentType.docx);
-        addTemplateEntry("Predlog programa", "/templates/Predlog-programa.docx", Document.DocumentType.docx);
-        addTemplateEntry("Prijava – učeničke zadruge 2024", "/templates/Prijava-Javni-poziv-ucenicke-zadruge-osnovne-skole-2024.docx", Document.DocumentType.docx);
-        addTemplateEntry("Predlog projekta – učeničke zadruge 2024", "/templates/Predlog-projekta-Javni-poziv-ucenicke-zadruge-osnovne-skole-2024.docx", Document.DocumentType.docx);
-        addTemplateEntry("Diploma – radnik meseca", "/templates/diploma.docx", Document.DocumentType.docx);
-        addTemplateEntry("Javni poziv – učeničke zadruge 2024 (budžet)", "/templates/Javni-poziv-ucenicke-zadruge-osnovne-skole-2024.xlsx", Document.DocumentType.xlsx);
-
-        loadUserTemplatesFromDisk();
-        if (modelAtLeast(1, 5)) {
-            loadCustomTemplatesFromDisk();
-        }
-        templatesScroll.setContent(templatesBox);
-        templatesScroll.setFitToWidth(true);
-        templatesScroll.getStyleClass().add("chat-scroll");
-        templatesScroll.setPrefWidth(190);
-        templatesScroll.setMinWidth(190);
-        templatesScroll.setMaxWidth(190);
-        BorderPane.setMargin(templatesScroll, new Insets(16, 16, 16, 0));
-        return templatesScroll;
-    }
-
-    // Dodaje jedan gotov sablon (ugradjen u aplikaciju kao resurs) u desni panel - isti izgled reda kao u
-    // istoriji fajlova. Klik ga ucitava u karticu "Popuni formular", kao da je prevucen sa diska.
-    private void addTemplateEntry(String displayName, String resourcePath, Document.DocumentType type) {
-        if (templatesBox.getChildren().size() >= 2 && templatesBox.getChildren().get(1).getStyleClass().contains("history-empty")) {
-            templatesBox.getChildren().remove(1);
-        }
-
-        Circle dot = new Circle(4);
-        dot.getStyleClass().add(dotStyleClassFor(type));
-
-        Label nameLabel = new Label(displayName);
-        nameLabel.getStyleClass().add("history-filename");
-        nameLabel.setWrapText(true);
-
-        Label metaLabel = new Label(type.name().toUpperCase(Locale.ROOT) + " • Šablon");
-        metaLabel.getStyleClass().add("history-meta");
-
-        HBox row = new HBox(8, dot, new VBox(2, nameLabel, metaLabel));
-        row.getStyleClass().add("history-item");
-        row.setAlignment(Pos.TOP_LEFT);
-        row.setOnMouseClicked(e -> loadBundledTemplate(resourcePath));
-        addHoverLift(row, 1.02);
-
-        templatesBox.getChildren().add(row);
-        animateBubbleIn(row);
-    }
-
-    // "+ Dodaj sablon" - korisnik bira sopstvene sablone (Word, PDF, Excel) sa diska; ostaju u panelu izmedju
-    // pokretanja (USER_TEMPLATES_FILE) i mogu se ukloniti "x" na svom redu. Klik na red ucitava sablon u karticu
-    // "Popuni formular", isto kao za ugradjene.
-    private void chooseUserTemplates() {
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle("Dodaj šablone");
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Šabloni (Word, PDF, Excel)", "*.docx", "*.doc", "*.pdf", "*.xlsx", "*.xls"));
-        List<File> files = chooser.showOpenMultipleDialog(promptField.getScene().getWindow());
-        if (files == null || files.isEmpty()) {
-            return;
-        }
-        for (File file : files) {
-            if (!userTemplateRows.containsKey(file.getAbsolutePath())) {
-                addUserTemplateEntry(file);
-            }
-        }
-        persistUserTemplates();
-        log("Dodato šablona: " + files.size());
-    }
-
-    private void addUserTemplateEntry(File file) {
-        if (templatesBox.getChildren().size() >= 2 && templatesBox.getChildren().get(1).getStyleClass().contains("history-empty")) {
-            templatesBox.getChildren().remove(1);
-        }
-        String key = file.getAbsolutePath();
-        Document.DocumentType type = docUtils.determineType(file.getName());
-
-        Circle dot = new Circle(4);
-        dot.getStyleClass().add(dotStyleClassFor(type));
-
-        Label nameLabel = new Label(file.getName());
-        nameLabel.getStyleClass().add("history-filename");
-        nameLabel.setWrapText(true);
-
-        Label metaLabel = new Label(type.name().toUpperCase(Locale.ROOT) + " • Moj šablon");
-        metaLabel.getStyleClass().add("history-meta");
-
-        VBox textColumn = new VBox(2, nameLabel, metaLabel);
-        HBox.setHgrow(textColumn, Priority.ALWAYS);
-
-        Button removeButton = new Button("x");
-        removeButton.getStyleClass().add("history-delete-button");
-        removeButton.setTooltip(new Tooltip("Ukloni iz šablona"));
-        removeButton.setOnMouseClicked(evt -> {
-            evt.consume();
-            HBox r = userTemplateRows.remove(key);
-            if (r != null) {
-                templatesBox.getChildren().remove(r);
-                persistUserTemplates();
-            }
-        });
-
-        HBox row = new HBox(6, dot, textColumn, removeButton);
-        row.getStyleClass().add("history-item");
-        row.setAlignment(Pos.CENTER_LEFT);
-        row.setOnMouseClicked(e -> {
-            if (e.getButton() != MouseButton.PRIMARY) {
-                return;
-            }
-            if (file.isFile()) {
-                loadFormFile(file, false);
-            } else {
-                log("Šablon više ne postoji na disku: " + file.getAbsolutePath());
-            }
-        });
-        attachFileContextMenu(row, file, () -> {
-            HBox r = userTemplateRows.remove(key);
-            if (r != null) {
-                templatesBox.getChildren().remove(r);
-                persistUserTemplates();
-            }
-        });
-        addHoverLift(row, 1.02);
-
-        templatesBox.getChildren().add(row);
-        userTemplateRows.put(key, row);
-        animateBubbleIn(row);
-    }
-
-    private void persistUserTemplates() {
-        try {
-            Files.write(USER_TEMPLATES_FILE, new ArrayList<>(userTemplateRows.keySet()), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            log("Upozorenje: lista sopstvenih šablona nije sačuvana (" + e.getMessage() + ")");
-        }
-    }
-
-    private void loadUserTemplatesFromDisk() {
-        if (!Files.exists(USER_TEMPLATES_FILE)) {
-            return;
-        }
-        try {
-            for (String line : Files.readAllLines(USER_TEMPLATES_FILE, StandardCharsets.UTF_8)) {
-                File file = new File(line.trim());
-                if (!line.isBlank() && file.isFile() && !userTemplateRows.containsKey(file.getAbsolutePath())) {
-                    addUserTemplateEntry(file);
-                }
-            }
-        } catch (IOException ignored) {
-            // nema sacuvanih sopstvenih sablona
+            log(utils.AppLog.userMessage("učitavanju šablona", e));
         }
     }
 
@@ -1431,152 +1310,15 @@ public class AppWindow extends Application {
             }
             doLoadFormFile(target.toFile(), false);
         } catch (IOException e) {
-            log("Greška pri otvaranju šablona: " + e.getMessage());
+            log(utils.AppLog.userMessage("otvaranju šablona", e));
         }
-    }
-
-    // Zorka 1.5: otvara Uredjivac sablona (TemplateEditorWindow) - novi sablon koji tamo nastane se odmah
-    // pojavljuje u ovom panelu (reloadCustomTemplatesPanel), bez ponovnog pokretanja aplikacije
-    private void openTemplateEditor() {
-        new TemplateEditorWindow(primaryStage, this::reloadCustomTemplatesPanel).show();
-    }
-
-    private void reloadCustomTemplatesPanel() {
-        List<TemplateArchive.TemplateEntry> entries = new TemplateArchive().list();
-        if (!entries.isEmpty()) {
-            addCustomTemplateEntry(entries.get(entries.size() - 1));
-        }
-    }
-
-    private void loadCustomTemplatesFromDisk() {
-        for (TemplateArchive.TemplateEntry entry : new TemplateArchive().list()) {
-            addCustomTemplateEntry(entry);
-        }
-    }
-
-    // Jedan red za korisnicki napravljen sablon (iz TemplateEditorWindow) - isti izgled kao za ugradjene/
-    // korisnikom dodate sablone. Klik ekstrahuje njegov prazan izvorni dokument i ucitava ga, isto kao
-    // loadBundledTemplate za ugradjene.
-    private void addCustomTemplateEntry(TemplateArchive.TemplateEntry entry) {
-        if (templatesBox.getChildren().size() >= 2 && templatesBox.getChildren().get(1).getStyleClass().contains("history-empty")) {
-            templatesBox.getChildren().remove(1);
-        }
-        CustomTemplateCodec.CustomTemplate meta = peekCustomTemplateMetadata(entry);
-        Document.DocumentType type = meta != null && meta.sourceKind() == CustomTemplateCodec.SourceKind.PDF
-                ? Document.DocumentType.pdf : Document.DocumentType.docx;
-
-        Circle dot = new Circle(4);
-        dot.getStyleClass().add(dotStyleClassFor(type));
-
-        Label nameLabel = new Label(entry.name());
-        nameLabel.getStyleClass().add("history-filename");
-        nameLabel.setWrapText(true);
-
-        Label metaLabel = new Label(type.name().toUpperCase(Locale.ROOT) + " • Moj šablon (uređeno)");
-        metaLabel.getStyleClass().add("history-meta");
-
-        VBox textColumn = new VBox(2, nameLabel, metaLabel);
-        HBox.setHgrow(textColumn, Priority.ALWAYS);
-
-        // Zorka 1.5: izvoz u jedan .papirco-template fajl - ovo ga cini PRENOSIVIM (poslati drugoj osobi/instalaciji)
-        Button exportButton = new Button("↗");
-        exportButton.getStyleClass().add("history-delete-button");
-        exportButton.setTooltip(new Tooltip("Izvezi šablon (za slanje drugima)"));
-        exportButton.setOnMouseClicked(evt -> {
-            evt.consume();
-            exportCustomTemplate(entry);
-        });
-
-        HBox row = new HBox(6, dot, textColumn, exportButton);
-        row.getStyleClass().add("history-item");
-        row.setAlignment(Pos.CENTER_LEFT);
-        row.setOnMouseClicked(e -> {
-            if (e.getButton() == MouseButton.PRIMARY) {
-                loadCustomTemplate(entry);
-            }
-        });
-        addHoverLift(row, 1.02);
-
-        templatesBox.getChildren().add(row);
-        animateBubbleIn(row);
-    }
-
-    // Kopira registrovani .papirco-template fajl na mesto koje korisnik izabere (podrazumevano Desktop, isti
-    // naziv kao Filler koristi za ostale izvoze) - fajl se moze poslati drugoj osobi ili drugoj instalaciji
-    // aplikacije, koja ga ucitava preko "Uvezi šablon..." (importCustomTemplate)
-    private void exportCustomTemplate(TemplateArchive.TemplateEntry entry) {
-        TemplateArchive archive = new TemplateArchive();
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle("Izvezi šablon");
-        chooser.setInitialDirectory(new Filler().resolveDesktop().toFile());
-        chooser.setInitialFileName(entry.name() + " - šablon.papirco-template");
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Papirco šablon", "*.papirco-template"));
-        File target = chooser.showSaveDialog(promptField.getScene().getWindow());
-        if (target == null) {
-            return;
-        }
-        try {
-            Files.copy(archive.fileFor(entry), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            log("Šablon izvezen u: " + target.getAbsolutePath());
-        } catch (IOException e) {
-            log("Greška pri izvozu šablona: " + e.getMessage());
-        }
-    }
-
-    // Ucitava .papirco-template fajl koji je NEKO DRUGI napravio (ili koji je ovaj korisnik ranije izvezao) -
-    // registruje ga pod njegovim sopstvenim nazivom (iz template.properties) i odmah ga dodaje u panel
-    private void importCustomTemplate() {
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle("Uvezi šablon");
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Papirco šablon", "*.papirco-template"));
-        File picked = chooser.showOpenDialog(promptField.getScene().getWindow());
-        if (picked == null) {
-            return;
-        }
-        try {
-            CustomTemplateCodec.CustomTemplate template = peekCustomTemplateMetadataFromFile(picked.toPath());
-            if (template == null) {
-                log("Fajl nije važeći .papirco-template: " + picked.getName());
-                return;
-            }
-            TemplateArchive archive = new TemplateArchive();
-            TemplateArchive.TemplateEntry entry = archive.register(template.displayName(),
-                    TemplateArchive.fileNameFor(template.displayName() + "-" + System.currentTimeMillis()));
-            Files.copy(picked.toPath(), archive.fileFor(entry), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            addCustomTemplateEntry(entry);
-            log("Šablon uvezen: " + entry.name());
-        } catch (IOException e) {
-            log("Greška pri uvozu šablona: " + e.getMessage());
-        }
-    }
-
-    private CustomTemplateCodec.CustomTemplate peekCustomTemplateMetadataFromFile(Path papircoTemplateFile) {
-        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(papircoTemplateFile.toFile())) {
-            java.util.zip.ZipEntry propsEntry = zip.getEntry("template.properties");
-            if (propsEntry == null) {
-                return null;
-            }
-            java.util.Properties props = new java.util.Properties();
-            try (java.io.InputStreamReader r = new java.io.InputStreamReader(zip.getInputStream(propsEntry), StandardCharsets.UTF_8)) {
-                props.load(r);
-            }
-            return CustomTemplateCodec.decode(props);
-        } catch (IOException e) {
-            return null;
-        }
-    }
-
-    // Cita SAMO template.properties iz .papirco-template zip-a (ne raspakuje izvorni dokument) - dovoljno za
-    // prikaz u panelu i za prepoznavanje naziva/nadimaka u cet poruci, bez skupog raspakivanja pri svakom upitu
-    private CustomTemplateCodec.CustomTemplate peekCustomTemplateMetadata(TemplateArchive.TemplateEntry entry) {
-        return peekCustomTemplateMetadataFromFile(new TemplateArchive().fileFor(entry));
     }
 
     // Da li prompt pominje naziv/nadimak NEKOG registrovanog korisnickog sablona - isto kao bundledFormMentioned,
     // ali za sablone napravljene u Uredjivacu sablona (vidi TemplateArchive)
     private TemplateArchive.TemplateEntry customTemplateMentioned(String input) {
         for (TemplateArchive.TemplateEntry entry : new TemplateArchive().list()) {
-            CustomTemplateCodec.CustomTemplate meta = peekCustomTemplateMetadata(entry);
+            CustomTemplateCodec.CustomTemplate meta = TemplatesPanel.peekMetadata(entry);
             if (meta == null) {
                 continue;
             }
@@ -1634,111 +1376,8 @@ public class AppWindow extends Application {
                 currentFormTemplate.setLookupLabels(java.util.Set.of(template.identityField()));
             }
         } catch (IOException e) {
-            log("Greška pri otvaranju šablona: " + e.getMessage());
+            log(utils.AppLog.userMessage("otvaranju šablona", e));
         }
-    }
-
-    // Dodaje/pomera jedan red u istoriju fajlova (obojena tacka po tipu + ime fajla + vrsta/vreme), sa istom
-    // fade+slide animacijom ulaska kao cet poruke. Prvi poziv uklanja placeholder poruku "Ovde će se...".
-    // Red je KLIKABILAN - ponovo ucitava TACNO taj fajl u odgovarajucu karticu (isTemplate bira izmedju
-    // "Popuni formular" i "Izvuci informacije"), tako da istorija sluzi i kao brz pristup ranije koriscenim
-    // fajlovima, ne samo kao log. Fajl se prepoznaje po APSOLUTNOJ PUTANJI - ponovni pristup istom fajlu ne
-    // pravi duplikat, nego samo POMERA postojeci red na vrh (najsvezije prvo), sa osvezenim vremenom.
-    private void addHistoryEntry(File file, Document.DocumentType type, boolean isTemplate) {
-        long now = System.currentTimeMillis();
-        ui(() -> {
-            insertHistoryRow(file, type, isTemplate, now);
-            persistHistory();
-        });
-    }
-
-    // Gradi/pomera red u UI i beleži ga u historyEntries, BEZ upisa na disk - koristi se i pri obnavljanju
-    // sacuvane istorije pri pokretanju (gde se originalno vreme cuva nepromenjeno, umesto da se stavi "sada")
-    private void insertHistoryRow(File file, Document.DocumentType type, boolean isTemplate, long timeMillis) {
-        if (historyBox.getChildren().size() >= 2 && historyBox.getChildren().get(1).getStyleClass().contains("history-empty")) {
-            historyBox.getChildren().remove(1);
-        }
-
-        String key = file.getAbsolutePath();
-        HBox existing = historyRowsByPath.remove(key);
-        if (existing != null) {
-            historyBox.getChildren().remove(existing);
-            historyEntries.removeIf(entry -> entry.path().equals(key));
-        }
-
-        String kindLabel = isTemplate ? "Šablon" : "Podaci";
-        Consumer<File> reloadAction = isTemplate ? this::loadFormFile : this::loadDocumentFile;
-
-        Circle dot = new Circle(4);
-        dot.getStyleClass().add(dotStyleClassFor(type));
-
-        Label nameLabel = new Label(file.getName());
-        nameLabel.getStyleClass().add("history-filename");
-        nameLabel.setWrapText(true);
-
-        Label metaLabel = new Label(kindLabel + " • " + formatHistoryTime(timeMillis));
-        metaLabel.getStyleClass().add("history-meta");
-
-        VBox textColumn = new VBox(2, nameLabel, metaLabel);
-        HBox.setHgrow(textColumn, Priority.ALWAYS);
-
-        // Kanta za smece - uklanja SAMO ovaj red iz istorije (ucitani dokument/sablon u memoriji ostaje netaknut).
-        // Klik se konzumira da ne bi PROSLEDIO na red (koji bi inace ponovo ucitao fajl umesto da ga ukloni).
-        // Obican ASCII karakter (ne Unicode simbol) - neki Unicode simboli (npr. "✕", "🗑") se na nekim
-        // sistemima/fontovima ne prikazuju (prazna "tofu" polja umesto znaka)
-        Button deleteButton = new Button("x");
-        deleteButton.getStyleClass().add("history-delete-button");
-        deleteButton.setTooltip(new Tooltip("Ukloni iz istorije"));
-        deleteButton.setOnMouseClicked(evt -> {
-            evt.consume();
-            removeHistoryEntry(key);
-        });
-
-        HBox row = new HBox(6, dot, textColumn, deleteButton);
-        row.getStyleClass().add("history-item");
-        row.setAlignment(Pos.CENTER_LEFT);
-        row.setOnMouseClicked(e -> {
-            if (e.getButton() == MouseButton.PRIMARY) {
-                reloadAction.accept(file);
-            }
-        });
-        attachFileContextMenu(row, file, () -> removeHistoryEntry(key));
-        addHoverLift(row, 1.02);
-
-        // Indeks 1 = odmah posle naslova "ISTORIJA FAJLOVA" - najsvezije UVEK na vrhu liste
-        historyBox.getChildren().add(1, row);
-        historyRowsByPath.put(key, row);
-        historyEntries.add(0, new HistoryEntry(key, type, isTemplate, timeMillis));
-        animateBubbleIn(row);
-        Platform.runLater(() -> historyScroll.setVvalue(0.0));
-    }
-
-    // "Obrisi sve" u zaglavlju istorije - trazi POTVRDU (nepovratno), pa prazni celu listu i sacuvani fajl.
-    // Ucitani dokumenti/sabloni u memoriji ostaju netaknuti (kao i kod uklanjanja jednog reda).
-    private void clearHistory() {
-        if (historyEntries.isEmpty()) {
-            return;
-        }
-        Alert confirm = new Alert(AlertType.CONFIRMATION);
-        confirm.setTitle("Brisanje istorije");
-        confirm.setHeaderText(null);
-        confirm.setContentText("Obrisati celu istoriju fajlova (" + historyEntries.size() + ")?\nOvo se ne može poništiti. "
-                + "Sami fajlovi na disku i trenutno učitani dokumenti ostaju netaknuti.");
-        Optional<ButtonType> answer = confirm.showAndWait();
-        if (answer.isEmpty() || answer.get() != ButtonType.OK) {
-            return;
-        }
-        for (HBox row : historyRowsByPath.values()) {
-            historyBox.getChildren().remove(row);
-        }
-        historyRowsByPath.clear();
-        historyEntries.clear();
-        Label empty = new Label("Ovde će se pojaviti\nučitani fajlovi.");
-        empty.getStyleClass().add("history-empty");
-        empty.setWrapText(true);
-        historyBox.getChildren().add(1, empty);
-        persistHistory();
-        log("Istorija fajlova je obrisana.");
     }
 
     // Meni na desni klik na fajl (red istorije ili sopstveni sablon): Otvori | Dodaj u "Izvuci informacije"
@@ -1787,97 +1426,11 @@ public class AppWindow extends Application {
             try {
                 java.awt.Desktop.getDesktop().open(file);
             } catch (Exception ex) {
-                Platform.runLater(() -> log("Fajl nije mogao da se otvori: " + ex.getMessage()));
+                Platform.runLater(() -> log(utils.AppLog.userMessage("otvaranju fajla", ex)));
             }
         }, "open-file");
         opener.setDaemon(true);
         opener.start();
-    }
-
-    // Uklanja jedan red iz istorije (klik na kantu za smece) - samo iz liste za brz pristup, ucitani
-    // dokument/sablon u memoriji se ne dira. Izmena se odmah upisuje na disk.
-    private void removeHistoryEntry(String path) {
-        HBox row = historyRowsByPath.remove(path);
-        if (row == null) {
-            return;
-        }
-        historyBox.getChildren().remove(row);
-        historyEntries.removeIf(entry -> entry.path().equals(path));
-        if (historyEntries.isEmpty()) {
-            Label empty = new Label("Ovde će se pojaviti\nučitani fajlovi.");
-            empty.getStyleClass().add("history-empty");
-            empty.setWrapText(true);
-            historyBox.getChildren().add(1, empty);
-        }
-        persistHistory();
-    }
-
-    // Cuva istoriju na disk (putanja\ttip\tisTemplate\tvreme po redu, najnovije prvo) - greska pri pisanju se
-    // samo zabelezi u cet, ne prekida rad aplikacije
-    private void persistHistory() {
-        List<String> lines = new ArrayList<>();
-        for (HistoryEntry entry : historyEntries) {
-            lines.add(entry.path() + "\t" + entry.type().name() + "\t" + entry.isTemplate() + "\t" + entry.timeMillis());
-        }
-        try {
-            Files.write(HISTORY_FILE, lines, StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            log("Upozorenje: istorija fajlova nije sačuvana (" + e.getMessage() + ")");
-        }
-    }
-
-    // Ucitava sacuvanu istoriju sa prethodnog pokretanja - tako istorija "pamti sebe" izmedju sesija. Redovi
-    // ciji fajl vise ne postoji na disku (premesten/obrisan u medjuvremenu) se tiho preskacu i izbace iz
-    // sacuvane liste pri sledecem pisanju.
-    private void loadHistoryFromDisk() {
-        if (!Files.exists(HISTORY_FILE)) {
-            return;
-        }
-        List<String> lines;
-        try {
-            lines = Files.readAllLines(HISTORY_FILE, StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            return;
-        }
-        boolean skippedAny = false;
-        // Fajl je zapisan najnovije-prvo; ucitava se OBRNUTIM redosledom da insertHistoryRow (koji uvek dodaje
-        // na vrh) rekonstruise TACNO isti redosled
-        for (int i = lines.size() - 1; i >= 0; i--) {
-            String[] parts = lines.get(i).split("\t", 4);
-            if (parts.length != 4) {
-                skippedAny = true;
-                continue;
-            }
-            File file = new File(parts[0]);
-            if (!file.isFile()) {
-                skippedAny = true;
-                continue;
-            }
-            try {
-                Document.DocumentType type = Document.DocumentType.valueOf(parts[1]);
-                boolean isTemplate = Boolean.parseBoolean(parts[2]);
-                long timeMillis = Long.parseLong(parts[3]);
-                insertHistoryRow(file, type, isTemplate, timeMillis);
-            } catch (Exception e) {
-                skippedAny = true;
-            }
-        }
-        if (skippedAny) {
-            persistHistory();
-        }
-    }
-
-    private String formatHistoryTime(long timeMillis) {
-        return LocalDateTime.ofInstant(Instant.ofEpochMilli(timeMillis), ZoneId.systemDefault())
-                .toLocalTime().format(TIME_FORMAT);
-    }
-
-    private String dotStyleClassFor(Document.DocumentType type) {
-        return switch (type) {
-            case xlsx, xls -> "dot-xls";
-            case pdf -> "dot-pdf";
-            default -> "dot-doc";
-        };
     }
 
     private ScrollPane buildOutputPanel() {
@@ -1983,7 +1536,7 @@ public class AppWindow extends Application {
         try {
             Files.writeString(SETTINGS_FILE, "assistantFontSize=" + assistantFontSize + System.lineSeparator(), StandardCharsets.UTF_8);
         } catch (IOException e) {
-            log("Upozorenje: podešavanja nisu sačuvana (" + e.getMessage() + ")");
+            log(utils.AppLog.warning("podešavanja nisu sačuvana", e));
         }
     }
 
@@ -2307,7 +1860,7 @@ public class AppWindow extends Application {
             Path folder = new Filler().fill(results, exportSubject(input));
             log(folder != null ? "Obrazac popunjen, rezultati sačuvani u: " + folder : "Ništa nije pronađeno - obrazac nije napravljen.");
         } catch (IOException e) {
-            log("Greška pri upisu na Desktop: " + e.getMessage());
+            log(utils.AppLog.userMessage("upisu na Desktop", e));
         }
     }
     private boolean isExcelType(Document.DocumentType type) {
@@ -2354,7 +1907,7 @@ public class AppWindow extends Application {
             }
             log(action + " (" + changeDesc + "). " + savedDesc);
         } catch (IOException e) {
-            log("Greška pri upisu Excel fajla: " + e.getMessage());
+            log(utils.AppLog.userMessage("upisu Excel fajla", e));
         }
         return true;
     }
@@ -2442,7 +1995,7 @@ public class AppWindow extends Application {
             Path file = new Filler().exportWord(table.headers(), table.rows(), exportSubject(input), "izvod");
             log(file != null ? "Word fajl sačuvan u: " + file : "Ništa nije pronađeno - Word fajl nije napravljen.");
         } catch (IOException e) {
-            log("Greška pri upisu Word fajla: " + e.getMessage());
+            log(utils.AppLog.userMessage("upisu Word fajla", e));
         }
     }
     private void exportExtractionToExcel(String input) {
@@ -2455,7 +2008,7 @@ public class AppWindow extends Application {
             Path file = new Filler().exportExcel(table.headers(), table.rows(), exportSubject(input), "izvod");
             log(file != null ? "Excel fajl sačuvan u: " + file : "Ništa nije pronađeno - Excel fajl nije napravljen.");
         } catch (IOException e) {
-            log("Greška pri upisu Excel fajla: " + e.getMessage());
+            log(utils.AppLog.userMessage("upisu Excel fajla", e));
         }
     }
 
@@ -2682,7 +2235,7 @@ public class AppWindow extends Application {
                     : new Filler().fillDocxTemplateForAll(currentFormPath, resolvedFieldsList);
             log(folder != null ? "Šablon(i) popunjeni i sačuvani u: " + folder : "Nijedno polje sablona nije moglo da se popuni.");
         } catch (IOException e) {
-            log("Greška pri popunjavanju sablona: " + e.getMessage());
+            log(utils.AppLog.userMessage("popunjavanju sablona", e));
         }
     }
 
@@ -2738,7 +2291,7 @@ public class AppWindow extends Application {
                 log("Naučeno: \"" + rest + "\" će ubuduće biti prepoznato kao entitet.");
             }
         } catch (Exception e) {
-            log("Greška pri učenju: " + e.getMessage());
+            log(utils.AppLog.userMessage("učenju", e));
         }
     }
 
@@ -2792,7 +2345,7 @@ public class AppWindow extends Application {
         try {
             model.save(modelArchive.saveTarget(currentModelEntry).toString());
         } catch (IOException e) {
-            log("Upozorenje: model nije sačuvan (" + e.getMessage() + ")");
+            log(utils.AppLog.warning("model nije sačuvan", e));
         }
     }
 
@@ -2811,7 +2364,7 @@ public class AppWindow extends Application {
             currentModelEntry = entry;
             learning.syncWithLearningLog();
         } catch (Exception e) {
-            log("Greška pri učitavanju modela \"" + name + "\": " + e.getMessage());
+            log(utils.AppLog.userMessage("učitavanju modela \"" + name + "\"", e));
         }
     }
 
@@ -2870,7 +2423,7 @@ public class AppWindow extends Application {
             try {
                 task.run();
             } catch (Throwable t) {
-                log("Greška: " + (t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName()));
+                log(utils.AppLog.userMessage("obradi zahteva", t));
             } finally {
                 ui(() -> setBusy(false));
             }
@@ -2908,6 +2461,8 @@ public class AppWindow extends Application {
             try {
                 model = AIModel.load(modelFile.toString());
             } catch (Exception e) {
+                // ostecen ili tudj fajl modela (vidi ModelFile) - pravi se nov model, a razlog ostaje u dnevniku
+                utils.AppLog.error("Model " + modelFile + " nije učitan, pravi se nov", e);
                 model = null;
             }
         }

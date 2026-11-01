@@ -56,3 +56,4 @@ bin/
 # kontekst naucen u razgovoru (vidi agent.DataContext) - npr. "lista_3 je <ime>"
 /kontekst.tsv
 /kontekst.tsv.tmp
+/logs/

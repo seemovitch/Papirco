@@ -39,12 +39,12 @@ JavaFX 21.0.8 (GUI).
 - **GUI (JavaFX):** pokreni `ui.Launcher` (posebna start-klasa koja zaobilazi "JavaFX runtime components are
   missing" grešku kad se pokreće direktno iz IDE-a bez modularnog classpath-a).
 - **CLI:** pokreni `Main` za interaktivni rad u konzoli (`/file <putanja>`, `/form <putanja>`, `/nauci ...`, `/exit`, prompt).
-- **Testovi:** `mvn test` (68 JUnit testova, vidi "Provera tačnosti").
+- **Testovi:** `mvn test` (78 JUnit testova, vidi "Provera tačnosti"); isto se pokreće automatski na GitHub-u (Windows i Linux) pri svakom push-u — `.github/workflows/tests.yml`.
 - **Ponovno pravljenje vektora reči** (posle izmene `resources/training/domain-text.txt` ili korpusa):
   `java agent.VectorTrainer src/main/resources/vectors/papirco-vectors.bin` (~6 s, uvek isti rezultat za isti tekst).
 - **Lokalni fajlovi** (nastaju pri radu, nisu u git-u): `models/local/` (naučeno stanje modela), `learning-log.tsv`
   (dnevnik učenja), `kontekst.tsv` (imena i definicije naučene u razgovoru, Zorka 1.9), `file-history.dat`,
-  `user-templates.dat`, `settings.dat`, `custom-templates/`.
+  `user-templates.dat`, `settings.dat`, `custom-templates/`, `logs/` (dnevnik grešaka, najviše 3 × 1 MB).
 
 **Arhiva modela** (`agent.ModelArchive`) — naučeno stanje (intenti/entiteti/aliasi) čuva se kao verzija u `models/`,
 popisana u `models/models.txt` (naziv verzije → `.bin` fajl → vreme). Prva verzija se zove
@@ -701,6 +701,39 @@ isti ili bolji (broj umesto spiska redova, "najveća primanja" → Plata umesto 
 umesto "red"); izborna pitanja 62/62; zlatni skup namere 48/50; analitička pitanja se u prozoru nikad ne vode kao
 "popuni obrazac". Provereno i u pravom prozoru (Excel zaposlenih i faktura, izvoz u Excel).
 
+### 7g. Priprema za komercijalnu upotrebu — Faza 2 (tehničko sređivanje)
+- **Sopstveni format modela** (`agent.ModelFile`). Model je ranije čuvan Java serijalizacijom — učitavanje takvog fajla
+  može da napravi bilo koji objekat iz programa, pa podmetnut `.bin` može da izvrši kod. Sada fajl sadrži samo brojeve i
+  tekst: `PAPIRCO-ZORKA` · verzija formata · dužina · sadržaj · SHA-256. Oštećen, skraćen ili tuđ fajl se odbija sa
+  porukom; fajl iz novije verzije programa kaže da treba instalirati noviju verziju; veličina fajla, tekstova i broja
+  stavki je ograničena; snimanje ide preko privremenog fajla (prekinuto snimanje ne ostavlja polovičan model); isti
+  model uvek daje iste bajtove. Svih 12 modela u `models/` je prevedeno — **0 razlika** u nameri i prepoznatim imenima
+  na 7.439 rečenica po modelu. Stari `.bin` (npr. korisnikov `ai-model.bin`) se i dalje učitava, ali samo kroz filter
+  koji dozvoljava klase od kojih je model zaista sastavljen; sve ostalo se odbija pre nego što se napravi.
+- **Greške i dnevnik** (`utils.AppLog`): korisnik vidi kratak razlog na srpskom i oznaku greške ("Greška pri učitavanju
+  dokumenta: fajl nije ispravan Excel dokument (…). Detalji su u logs/papirco-0.log (oznaka E-1812-1)."), a sve detalje
+  (stack trace, verzija Jave i sistema, veličina učitanih fajlova) beleži `logs/papirco-0.log` (najviše 3 fajla po
+  1 MB, ništa se ne šalje nikuda). Programske greške se ne prikazuju sirovo ("neočekivana greška u programu"); svaka
+  neuhvaćena greška na bilo kojoj niti završi kao poruka u četu.
+- **Veliki Excel fajlovi** — izmereno pre i posle:
+
+  | Redova (fajl) | Ranije (ceo fajl u memoriji) | Sada (čitanje u toku) | Analitička pitanja | Obična pretraga |
+  |---|---|---|---|---|
+  | 100.000 (4 MB) | treba > 512 MB memorije | 3,6 s, radi i sa 256 MB | 0,1–0,4 s | ~1,4 s |
+  | 300.000 (12,5 MB) | ne radi (POI odbija fajl) | 6,8 s, 512 MB | 0,3–1,8 s | ~6 s |
+  | 1.000.000 (42 MB) | ne radi | 20 s, 1,5 GB | 1–6 s | ~16 s |
+
+  `.xlsx` od 1 MB naviše se čita u toku (POI SAX čitač, bez novih biblioteka) — provereno da daje **istu tabelu** kao
+  stari put na RIK.xlsx (8.393 reda), tabelama zaposlenih i faktura i fajlu od 100.000 redova. Manji fajlovi ostaju na
+  starom putu (on formulu prikazuje kao tekst formule, čitanje u toku kao izračunatu vrednost). Fajl veći od 100 MB se
+  odbija sa porukom, a preko 300.000 redova prozor upozori da odgovori mogu da traju do 15 s.
+- **Automatski testovi na GitHub-u** (`.github/workflows/tests.yml`): `mvn test` na Windows-u i Linux-u pri svakom push-u
+  i pull request-u; izveštaj testova ostaje 14 dana. Provereno lokalno pravim Maven-om 3.9.9: 78/78.
+- **Druga podela `AppWindow`** (2950 → 2505 redova): istorija fajlova je u `ui.HistoryController`, panel "Česti šabloni"
+  (sopstveni šabloni, uvoz/izvoz `.papirco-template`) u `ui.TemplatesPanel`; obe sa prozorom komuniciraju preko malog
+  `Host` interfejsa, kao `LearningController`. Ponašanje je isto (provereno u pravom prozoru: istorija se obnavlja sa
+  diska, paneli i dugmad su na mestu).
+
 ### 8. GUI (JavaFX)
 - **Gornja traka** (fiksna dok se čet skroluje): logo, **Izvezi razgovor** (čet u `.txt`) i **Podešavanja**
   (modal).
@@ -779,12 +812,12 @@ kućice, tekst koji se dodaje ispod naslova) — do sada jedini način da se tak
 
 | Paket | Sadržaj |
 |---|---|
-| `ui` | `AppWindow` (JavaFX prozor i obrada prompta), `LearningController` (povratna informacija, dnevnik učenja, /provera, /nauceno, /zaboravi), `SlashCommandMenu` (meni komandi), `Launcher`, `TemplateEditorWindow` (Uređivač šablona, "Zorka 1.5") |
+| `ui` | `AppWindow` (JavaFX prozor i obrada prompta), `LearningController` (povratna informacija, dnevnik učenja, /provera, /nauceno, /zaboravi), `HistoryController` (istorija učitanih fajlova), `TemplatesPanel` (panel "Česti šabloni", uvoz/izvoz šablona), `SlashCommandMenu` (meni komandi), `Launcher`, `TemplateEditorWindow` (Uređivač šablona, "Zorka 1.5") |
 | `agent` | `AIModel` (naučeno stanje: klasifikator namere i entiteta, aliasi; javni ulaz), `ValueMatcher` (poređenje reči i vrednosti uz padeže i pisma), `TableQuery` (tumačenje i izvršavanje upita nad tabelom: filteri, opsezi, agregati), `TableEditor` (izmena Excel tabele iz rečenice), `FormFieldMatcher` (polja obrasca → kolone baze), `TextCache` (keš normalizovanih ćelija i izraza), `WordVectors` i `VectorTrainer` (sopstveni vektori reči i njihov trening, "Zorka 1.8"), `Analytics` (analitička pitanja: brojanje, procenti, grupe, sortiranje, pobede, rang liste, "Zorka 1.9"), `DataContext` (paketi konteksta i kontekst naučen u razgovoru), `ColumnSense` (značenje kolona bilo koje tabele iz naziva i vrednosti, "Zorka 2.0"), `SemanticIntent` (namera po rečenicama sličnog značenja), `AIInfoExtractor` (rešavanje polja obrazaca, šabloni vrednosti, format novca, red(ovi) iz baze + ukucane vrednosti), `PromptRouter` (šta prompt znači uz učitan šablon), `FieldOverrides` (vrednosti polja ukucane u prompt), `TableJoiner` (spajanje tabela više dokumenata po identitetu osobe), `HeaderResolver` (delimično/sinonimsko poklapanje naziva kolone), `ModelArchive` (arhiva verzija modela — "Zorka 1.0"...), `ParsedQuery` (strukturirano tumačenje upita), `LearningLog` (dnevnik učenja), `Learner` (ponovno pravljenje modela iz dnevnika, zlatni skupovi namere i entiteta, regresioni test, prag za pitanje "Da li je uspešno?"), `IntentCorpus` (ugrađeni korpus za trening namere), `EntityCorpus` (ugrađeni korpus za trening entiteta, "Zorka 1.4"), `IntentClassifier`, `EntityExtractor`, `Tokenizer` |
 | `form` | `Filler` (popunjavanje `.docx`/`.pdf`/budžet `.xlsx`, izvoz Excela, izlazni folderi), `PdfTemplateFields` (mapa polja, šabloni vrednosti, nazivi polja i nadimci za ugrađene PDF šablone), `DocxFormTemplates` (položaj polja u Word/Excel obrascima), `DocxFormFiller` (upis u Word obrasce), `DocxFormReader` (obrnuto — čitanje vrednosti nazad iz već popunjenog Word obrasca, "Zorka 1.1"), `DocumentStructureScanner` (spisak blokova praznog dokumenta sa predlogom vrste polja, za Uređivač šablona), `TemplateArchive`/`CustomTemplateCodec`/`CustomTemplatePackage` (registar, (de)serijalizacija i `.papirco-template` pakovanje sopstvenih šablona), `RuntimeTemplateRegistry` (sopstveni šablon prepoznat u tekućoj sesiji) |
-| `parser`, `service` | Čitanje Excel/Word/PDF u `DocumentData` (tabele + tekst) |
+| `parser`, `service` | Čitanje Excel/Word/PDF u `DocumentData` (tabele + tekst); veliki `.xlsx` (od 1 MB) se čita u toku, red po red |
 | `model` | `Document`, `DocumentData`, `TableData`, `TextData`, `FormTemplate` (polja, šabloni vrednosti, nazivi polja) |
-| `utils` | `grammarUtils` (ćirilica↔latinica, dijakritici, padeži), `NameNormalizer` (ime/prezime u nominativ), `docUtils` |
+| `utils` | `AppLog` (dnevnik grešaka u `logs/`, razumljive poruke sa oznakom greške), `grammarUtils` (ćirilica↔latinica, dijakritici, padeži), `NameNormalizer` (ime/prezime u nominativ), `docUtils` |
 | `resources` | `vectors/` (sopstveni vektori reči), `training/` (korpus, domenski tekst, razvojni i zlatni skupovi), `templates/` (ugrađeni PDF šabloni), `fonts/` (Liberation Sans), `ui/` (CSS, logo, ikonice) |
 
 ## Provera tačnosti
@@ -795,7 +828,7 @@ repozitorijumu su JUnit testovi (`src/test/java`, pokretanje `mvn test`) za čit
 srpskom/nemačkom jeziku sistema), prepoznavanje spajanja i glagola popunjavanja, prompt koji asistent ne ume da
 izvrši, Excel obrazac budžeta i bezbedan uvoz šablona, tumačenje upita (`ParsedQuery`), dnevnik učenja
 (uvoz starog `feedback.tsv`, zaboravljanje), regresioni test i prag tačnosti na zlatnom skupu, obeležja Zorke 1.7 i
-karantin, keš i brza provera poređenja, sopstveni vektori reči, analitička pitanja i kontekst podataka, značenje kolona bez paketa konteksta (68 testova).
+karantin, keš i brza provera poređenja, sopstveni vektori reči, analitička pitanja i kontekst podataka, značenje kolona bez paketa konteksta, format modela, čitanje velikog Excel-a i poruke o greškama (78 testova).
 
 - **Nalog za uplatu** (`trening_uplatnica.xlsx`, 100 redova): 9 načina pisanja prompta × 100 redova (nominativ,
   padež, bez dijakritika, `Nalog_Za_Uplatu`, prezime pa ime, VELIKA SLOVA…) — namera, prepoznavanje šablona,
@@ -901,7 +934,7 @@ karantin, keš i brza provera poređenja, sopstveni vektori reči, analitička p
   iz svog naziva; nema poređenja dve kolone u istom redu ("količina ispod minimalne zalihe") ni značenja vrednosti
   ("dug" = status "Neplaćeno").
 - **Naučen kontekst** (`kontekst.tsv`) važi za svaku tabelu koja ima tu kolonu i trenutno se briše samo ručno iz fajla.
-- `AppWindow` je i posle podele velik (~2950 redova): obrada prompta, učitavanje fajlova i šabloni su još u njemu.
+- `AppWindow` je i posle druge podele (Faza 2) velik (~2500 redova): obrada prompta, učitavanje fajlova i popunjavanje obrazaca su još u njemu.
 - **Uređivač šablona** ("Zorka 1.5") nema pravi (piksel-tačan) prikaz dokumenta, samo strukturni spisak blokova
   (`DocumentStructureScanner`) — POI ne daje renderer stranice. Prepoznavanje PRIVUČENOG/izabranog fajla kao već
   postojećeg sopstvenog šablona je po NAZIVU fajla, isto ograničenje kao kod ugrađenih šablona (klik na sam red

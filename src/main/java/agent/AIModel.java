@@ -8,11 +8,10 @@ import model.DocumentData;
 import model.TableData;
 import utils.grammarUtils;
 
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.ObjectInputStream;
-import java.io.ObjectOutputStream;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -491,35 +490,126 @@ public class AIModel implements IntentClassifier, EntityExtractor, QuerryProcess
         }
     }
 
+    // Cuva model u sopstvenom formatu (vidi ModelFile): samo brojevi i tekst, verzija formata i kontrolni zbir
     public void save(String path) throws IOException {
         if (!trained) {
             throw new IllegalStateException("Model nije treniran - nema stanje za cuvanje.");
         }
-        try (ObjectOutputStream out = new ObjectOutputStream(new FileOutputStream(path))) {
-            out.writeObject(this);
-        }
+        ModelFile.save(this, java.nio.file.Path.of(path));
     }
 
-    public static AIModel load(String path) throws IOException, ClassNotFoundException {
-        try (ObjectInputStream in = new ObjectInputStream(new FileInputStream(path))) {
-            return (AIModel) in.readObject();
-        }
+    // Ucitava model u novom formatu, ili stari .bin (Java serijalizacija) kroz filter dozvoljenih klasa - vidi ModelFile
+    public static AIModel load(String path) throws IOException {
+        return ModelFile.load(java.nio.file.Path.of(path));
     }
 
-    // Nezavisna kopija modela (ista serijalizacija kao save/load, samo u memoriji) - Learner na njoj prvo isproba novu
+    // Nezavisna kopija modela (isti format kao save/load, samo u memoriji) - Learner na njoj prvo isproba novu
     // lekciju, pa je pravi model uci tek ako kopija nije postala losija na regresionom skupu
     public AIModel copy() {
         try {
-            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
-            try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
-                out.writeObject(this);
-            }
-            try (ObjectInputStream in = new ObjectInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray()))) {
-                return (AIModel) in.readObject();
-            }
-        } catch (IOException | ClassNotFoundException e) {
+            return ModelFile.fromBytes(ModelFile.toBytes(this), "kopija");
+        } catch (IOException e) {
             throw new IllegalStateException("Kopiranje modela nije uspelo", e);
         }
+    }
+
+    // ---- Sadrzaj sacuvanog modela (Faza 2): redosled polja je deo formata - novo polje ide NA KRAJ, uz novu verziju
+    // ModelFile.FORMAT_VERSION i podrazumevanu vrednost kad se cita stariji format ----------------------------------
+
+    void writeState(DataOutputStream out) throws IOException {
+        ensureAliasesInitialized();
+        ensureEntityStateInitialized();
+        out.writeInt(featureSet);
+        out.writeBoolean(trained);
+        out.writeBoolean(entityModelTrained);
+        out.writeInt(intentCorpusVersion);
+        out.writeInt(entityCorpusVersion);
+        ModelFile.writeString(out, lessonsSignature);
+        // namera: brojaci reci po nameri, ukupno reci, broj primera
+        java.util.TreeMap<String, Intent> intents = new java.util.TreeMap<>();
+        wordCountsByIntent.keySet().forEach(i -> intents.put(i.name(), i));
+        totalWordsByIntent.keySet().forEach(i -> intents.put(i.name(), i));
+        exampleCountByIntent.keySet().forEach(i -> intents.put(i.name(), i));
+        out.writeInt(intents.size());
+        for (Intent i : intents.values()) {
+            ModelFile.writeString(out, i.name());
+            out.writeBoolean(wordCountsByIntent.containsKey(i));
+            ModelFile.writeCounts(out, wordCountsByIntent.get(i));
+            out.writeBoolean(totalWordsByIntent.containsKey(i));
+            out.writeInt(totalWordsByIntent.getOrDefault(i, 0));
+            out.writeBoolean(exampleCountByIntent.containsKey(i));
+            out.writeInt(exampleCountByIntent.getOrDefault(i, 0));
+        }
+        // entiteti: isto za ENTITET (true) i NIJE-ENTITET (false)
+        for (boolean label : new boolean[]{false, true}) {
+            out.writeBoolean(entityFeatureCounts.containsKey(label));
+            ModelFile.writeCounts(out, entityFeatureCounts.get(label));
+            out.writeBoolean(entityFeatureTotals.containsKey(label));
+            out.writeInt(entityFeatureTotals.getOrDefault(label, 0));
+            out.writeBoolean(entityExampleCounts.containsKey(label));
+            out.writeInt(entityExampleCounts.getOrDefault(label, 0));
+        }
+        ModelFile.writeStrings(out, userAliases);
+        ModelFile.writeSet(out, taughtEntities);
+        ModelFile.writeCounts(out, pendingEntities);
+    }
+
+    static AIModel readState(DataInputStream in, int formatVersion) throws IOException {
+        AIModel m = new AIModel();
+        m.featureSet = in.readInt();
+        m.trained = in.readBoolean();
+        m.entityModelTrained = in.readBoolean();
+        m.intentCorpusVersion = in.readInt();
+        m.entityCorpusVersion = in.readInt();
+        m.lessonsSignature = ModelFile.readString(in);
+        int intents = ModelFile.readCount(in);
+        for (int k = 0; k < intents; k++) {
+            String name = ModelFile.readString(in);
+            boolean hasCounts = in.readBoolean();
+            Map<String, Integer> counts = new HashMap<>();
+            ModelFile.readCounts(in, counts);
+            boolean hasTotal = in.readBoolean();
+            int total = in.readInt();
+            boolean hasExamples = in.readBoolean();
+            int examples = in.readInt();
+            Intent intent;
+            try {
+                intent = Intent.valueOf(name);
+            } catch (IllegalArgumentException | NullPointerException e) {
+                throw new ModelFile.ModelFormatException("Nepoznata namera u modelu: " + name);
+            }
+            if (hasCounts) {
+                m.wordCountsByIntent.put(intent, counts);
+            }
+            if (hasTotal) {
+                m.totalWordsByIntent.put(intent, total);
+            }
+            if (hasExamples) {
+                m.exampleCountByIntent.put(intent, examples);
+            }
+        }
+        for (boolean label : new boolean[]{false, true}) {
+            boolean hasCounts = in.readBoolean();
+            Map<String, Integer> counts = new HashMap<>();
+            ModelFile.readCounts(in, counts);
+            if (hasCounts) {
+                m.entityFeatureCounts.put(label, counts);
+            }
+            boolean hasTotal = in.readBoolean();
+            int total = in.readInt();
+            if (hasTotal) {
+                m.entityFeatureTotals.put(label, total);
+            }
+            boolean hasExamples = in.readBoolean();
+            int examples = in.readInt();
+            if (hasExamples) {
+                m.entityExampleCounts.put(label, examples);
+            }
+        }
+        ModelFile.readStrings(in, m.userAliases);
+        ModelFile.readSet(in, m.taughtEntities);
+        ModelFile.readCounts(in, m.pendingEntities);
+        return m;
     }
 
     // Namera kakvu korisnik vidi: agregatna rec (prosek/zbir/najveca...) je nedvosmislen znak AGGREGATE_QUERY bez obzira

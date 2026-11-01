@@ -31,6 +31,7 @@ public class Main {
     private static final ModelArchive.ModelEntry MODEL_ENTRY = MODEL_ARCHIVE.latest();
 
     public static void main(String[] args) {
+        utils.AppLog.init("Papirco (CLI)");
         AIModel model = loadOrBootstrapModel();
         AIInfoExtractor extractor = new AIInfoExtractor(model);
         DocumentData currentDocument = null;
@@ -108,7 +109,7 @@ public class Main {
                             System.out.println("Nijedno polje sablona nije moglo da se popuni.");
                         }
                     } catch (IOException e) {
-                        System.out.println("Greska pri popunjavanju sablona: " + e.getMessage());
+                        System.out.println(utils.AppLog.userMessage("popunjavanju šablona", e));
                     }
                 } else if (label == Intent.FILL_FORM) {
                     try {
@@ -239,7 +240,7 @@ public class Main {
             System.out.println("Dokument ucitan: " + path);
             return data;
         } catch (Exception e) {
-            System.out.println("Greska pri ucitavanju fajla: " + e.getMessage());
+            System.out.println(utils.AppLog.userMessage("učitavanju fajla", e));
             return null;
         }
     }
@@ -255,7 +256,7 @@ public class Main {
             DocumentData data = new DocumentService().parse(document);
             return FormTemplate.detectBlanks(fileName, data.getText());
         } catch (Exception e) {
-            System.out.println("Greska pri ucitavanju sablona: " + e.getMessage());
+            System.out.println(utils.AppLog.userMessage("učitavanju šablona", e));
             return null;
         }
     }
@@ -269,7 +270,7 @@ public class Main {
                 model = AIModel.load(modelFile.toString());
                 System.out.println("Ucitano prethodno sacuvano stanje modela iz: " + modelFile.toAbsolutePath());
             } catch (Exception e) {
-                System.out.println("Nije moguce ucitati sacuvan model (" + e.getMessage() + "), pravim novi.");
+                System.out.println(utils.AppLog.warning("sačuvan model nije učitan, pravim novi", e));
             }
         }
 
