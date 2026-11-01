@@ -21,7 +21,7 @@ public final class TemplateArchive {
     public record TemplateEntry(String name, String fileName, long createdMillis) {
     }
 
-    private static final Path DIR = Path.of("custom-templates");
+    private static final Path DIR = utils.AppPaths.of("custom-templates");
     private static final Path MANIFEST = DIR.resolve("templates.txt");
 
     // Svi registrovani sabloni, redom kako su registrovani (najstariji prvi)

@@ -60,7 +60,7 @@ final class HistoryController {
         void attachFileContextMenu(HBox row, File file, Runnable onRemove);
     }
 
-    static final Path HISTORY_FILE = Path.of("file-history.dat");
+    static final Path HISTORY_FILE = utils.AppPaths.of("file-history.dat");
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
 
     private record HistoryEntry(String path, Document.DocumentType type, boolean isTemplate, long timeMillis) {

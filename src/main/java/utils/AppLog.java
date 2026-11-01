@@ -21,7 +21,7 @@ import java.util.logging.Logger;
 // Samo java.util.logging iz JDK-a - bez dodatnih biblioteka.
 public final class AppLog {
 
-    public static final Path DIR = Path.of("logs");
+    public static final Path DIR = AppPaths.of("logs");
     static final int LIMIT_BYTES = 1024 * 1024;
     static final int FILES = 3;
 

@@ -60,11 +60,11 @@ final class LearningController {
     }
 
     // stari zapis povratnih informacija (pre dnevnika ucenja) - samo se jednom uveze u LEARNING_LOG
-    private static final Path FEEDBACK_FILE = Path.of("feedback.tsv");
+    private static final Path FEEDBACK_FILE = utils.AppPaths.of("feedback.tsv");
 
     // Dnevnik ucenja (vidi agent.LearningLog): svaka povratna informacija, sa tumacenjem upita i statusom lekcije - model
     // namere se iz njega moze napraviti iznova (korpus + aktivne lekcije), pa ucenje prezivi novu verziju korpusa
-    private static final LearningLog LEARNING_LOG = new LearningLog(Path.of("learning-log.tsv"));
+    private static final LearningLog LEARNING_LOG = new LearningLog(utils.AppPaths.of("learning-log.tsv"));
 
     // ---- Povratna informacija: "Da li je ovo bilo uspesno odradjeno?" -------------------------------------------------
     // Posle svake obrade prompta asistent pita da li je uspelo. "Da" pojacava nameru (model uci taj primer); "Ne" pita

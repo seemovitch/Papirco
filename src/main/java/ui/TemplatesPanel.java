@@ -61,7 +61,7 @@ final class TemplatesPanel {
     }
 
     // Sabloni koje je korisnik sam dodao u panel "Cesti sabloni" (apsolutne putanje, po jedna u redu)
-    static final Path USER_TEMPLATES_FILE = Path.of("user-templates.dat");
+    static final Path USER_TEMPLATES_FILE = utils.AppPaths.of("user-templates.dat");
 
     private final Host host;
     private final VBox templatesBox = new VBox(8);

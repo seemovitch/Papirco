@@ -31,6 +31,7 @@ public class Main {
     private static final ModelArchive.ModelEntry MODEL_ENTRY = MODEL_ARCHIVE.latest();
 
     public static void main(String[] args) {
+        utils.AppPaths.prepare();
         utils.AppLog.init("Papirco (CLI)");
         AIModel model = loadOrBootstrapModel();
         AIInfoExtractor extractor = new AIInfoExtractor(model);

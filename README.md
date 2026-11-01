@@ -45,6 +45,15 @@ JavaFX 21.0.8 (GUI).
 - **Lokalni fajlovi** (nastaju pri radu, nisu u git-u): `models/local/` (naučeno stanje modela), `learning-log.tsv`
   (dnevnik učenja), `kontekst.tsv` (imena i definicije naučene u razgovoru, Zorka 1.9), `file-history.dat`,
   `user-templates.dat`, `settings.dat`, `custom-templates/`, `logs/` (dnevnik grešaka, najviše 3 × 1 MB).
+- **Windows instaler:** `powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1` (opcije `-Version 2.1`,
+  `-SkipTests`, `-Mvn <putanja do mvn.cmd>`) pravi `target\installer\PapircoSetup.exe` (~86 MB): Maven (testovi, jar,
+  biblioteke) → `jpackage` (`Papirco.exe` sa sopstvenom Javom, korisniku ne treba instalirana Java) → IExpress (deo
+  Windows-a) pakuje sve u jedan setup. Instalira se za trenutnog korisnika bez administratorskih prava u
+  `%LOCALAPPDATA%\Programs\Papirco`, sa prečicama u meniju Start i na radnoj površini i unosom u "Instalirane
+  aplikacije" (deinstalacija pita da li da obriše i naučeno). Instalirana aplikacija čuva lokalne fajlove iz spiska
+  iznad u `%LOCALAPPDATA%\Papirco` (`utils.AppPaths`) i tamo pri pokretanju kopira fabričke modele; pokrenuta iz
+  projekta radi kao i do sada, u radnom direktorijumu. Fajl nije digitalno potpisan, pa Windows pri prvom pokretanju
+  upozorava ("Više informacija" → "Ipak pokreni"). Tiha instalacija/deinstalacija: `install.ps1 -Quiet` / `uninstall.ps1 -Quiet`.
 
 **Arhiva modela** (`agent.ModelArchive`) — naučeno stanje (intenti/entiteti/aliasi) čuva se kao verzija u `models/`,
 popisana u `models/models.txt` (naziv verzije → `.bin` fajl → vreme). Prva verzija se zove

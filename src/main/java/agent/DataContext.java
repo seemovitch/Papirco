@@ -55,7 +55,7 @@ public final class DataContext {
     }
 
     public static final List<String> BUNDLED_PACKS = List.of("izbori");
-    static final Path LEARNED_FILE = Path.of("kontekst.tsv");
+    static final Path LEARNED_FILE = utils.AppPaths.of("kontekst.tsv");
 
     private static volatile List<Pack> bundled;
 

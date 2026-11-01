@@ -101,7 +101,7 @@ public class AppWindow extends Application {
     // Koliko dokumenata se moze imati prikaceno (spojeno) odjednom preko dugmeta "+" levo od prompt polja
     private static final int MAX_ATTACHED_DOCUMENTS = 3;
     private static final java.util.regex.Pattern ZORKA_NAME = java.util.regex.Pattern.compile("(?i)^Zorka\\s+(\\d+)\\.(\\d+)$");
-    private static final Path SETTINGS_FILE = Path.of("settings.dat");
+    private static final Path SETTINGS_FILE = utils.AppPaths.of("settings.dat");
     // Velicina teksta poruka asistenta (px) - najmanja je dosadasnja velicina, najveca tek malo veca
     private static final int MIN_FONT_SIZE = 14;
     private static final int MAX_FONT_SIZE = 17;

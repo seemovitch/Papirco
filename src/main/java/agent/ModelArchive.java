@@ -24,11 +24,11 @@ public final class ModelArchive {
 
     public static final String FIRST_MODEL_NAME = "Zorka 1.0";
 
-    private static final Path DIR = Path.of("models");
+    private static final Path DIR = utils.AppPaths.of("models");
     private static final Path MANIFEST = DIR.resolve("models.txt");
     private static final Path LOCAL_DIR = DIR.resolve("local");
     // Stanje modela od pre arhive - ako postoji a arhiva jos ne postoji, njega preuzima prva verzija ("Zorka 1.0")
-    private static final Path LEGACY_MODEL_FILE = Path.of("ai-model.bin");
+    private static final Path LEGACY_MODEL_FILE = utils.AppPaths.of("ai-model.bin");
 
     // Sve poznate verzije, redom kako su registrovane (najstarija/podrazumevana prva). Prvi poziv u radnom
     // direktorijumu pravi arhivu ako je jos nema (uz migraciju eventualnog ai-model.bin).
