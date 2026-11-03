@@ -137,6 +137,33 @@ public final class LlmServer {
         return baseUrl;
     }
 
+    // Brzina modela (reci/tokena u sekundi) iz kratkog probnog zahteva - posle pokretanja, da korisnik zna da li model
+    // radi na grafickoj kartici. Izmereno (Qwen3 8B): RTX 3060 Ti ~65 tok/s, samo procesor (Ryzen 5 3500X) ~3,7 tok/s.
+    // null kad brzina nije poznata
+    public Double measureSpeed() {
+        String url = baseUrl();
+        if (url == null) {
+            return null;
+        }
+        String body = "{\"model\":\"papirco\",\"messages\":[{\"role\":\"user\",\"content\":\"Napiši jednu kratku rečenicu o Beogradu. /no_think\"}],"
+                + "\"temperature\":0,\"max_tokens\":24,\"chat_template_kwargs\":{\"enable_thinking\":false}}";
+        try {
+            HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+            HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create(url + "/v1/chat/completions"))
+                    .timeout(Duration.ofSeconds(120)).header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)).build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            java.util.Map<String, Object> timings = Json.asMap(Json.asMap(Json.parse(r.body())).get("timings"));
+            Object tps = timings == null ? null : timings.get("predicted_per_second");
+            return tps instanceof Number n ? n.doubleValue() : null;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+    }
+
     public synchronized void stop() {
         if (process != null) {
             process.destroy();

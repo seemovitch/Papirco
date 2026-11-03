@@ -1,0 +1,16 @@
+# Zorka MEGA: slozeni zahtevi (vise pitanja u jednoj recenici). Kolone: tabela, zahtev, tacne komande za svaki deo
+# odvojene sa " || " - odgovor mora da sadrzi kljucne vrednosti SVIH delova. Pokretanje: agent.MegaEval
+Z	kolko nas ima u nisu i kolka nam je prosecna plata	{"operacija":"broj","uslovi":[{"kolona":"Grad","odnos":"=","vrednost":"Niš"}]} || {"operacija":"prosek","kolona":"Plata","uslovi":[{"kolona":"Grad","odnos":"=","vrednost":"Niš"}]}
+Z	ko ima najvecu platu i ko je najmladji	{"operacija":"najveci","kolona":"Plata","uslovi":[]} || {"operacija":"najmanji","kolona":"Godine","uslovi":[]}
+Z	koliko radnika ima u prodaji, a koliko u marketingu	{"operacija":"broj","uslovi":[{"kolona":"Sektor","odnos":"=","vrednost":"Prodaja"}]} || {"operacija":"broj","uslovi":[{"kolona":"Sektor","odnos":"=","vrednost":"Marketing"}]}
+Z	kolika je ukupna plata u logistici pa koliki su ukupni bonusi	{"operacija":"zbir","kolona":"Plata","uslovi":[{"kolona":"Sektor","odnos":"=","vrednost":"Logistika"}]} || {"operacija":"zbir","kolona":"Bonus","uslovi":[]}
+Z	prosecna plata po sektorima i prosecne godine po gradu	{"operacija":"prosek","kolona":"Plata","uslovi":[],"grupisi_po":"Sektor","redosled":"opadajuci"} || {"operacija":"prosek","kolona":"Godine","uslovi":[],"grupisi_po":"Grad","redosled":"opadajuci"}
+F	koja je najveca faktura i koliko faktura nije placeno	{"operacija":"najveci","kolona":"Ukupno","uslovi":[]} || {"operacija":"broj","uslovi":[{"kolona":"Status","odnos":"=","vrednost":"Neplaćeno"}]}
+F	koliki je ukupan promet i koliki je promet za elektroniku	{"operacija":"zbir","kolona":"Ukupno","uslovi":[]} || {"operacija":"zbir","kolona":"Ukupno","uslovi":[{"kolona":"Kategorija","odnos":"=","vrednost":"Elektronika"}]}
+F	koliko je prodato laptopova a koliko monitora	{"operacija":"zbir","kolona":"Količina","uslovi":[{"kolona":"Proizvod","odnos":"=","vrednost":"Laptop"}]} || {"operacija":"zbir","kolona":"Količina","uslovi":[{"kolona":"Proizvod","odnos":"=","vrednost":"Monitor"}]}
+S	koji student ima najbolji prosek i koliko studenata je na informatici	{"operacija":"najveci","kolona":"Prosečna ocena","uslovi":[]} || {"operacija":"broj","uslovi":[{"kolona":"Smer","odnos":"=","vrednost":"Informatika"}]}
+S	koliko studenata je iz beograda i kolika je prosecna ocena na turizmu	{"operacija":"broj","uslovi":[{"kolona":"Mesto rođenja","odnos":"=","vrednost":"Beograd"}]} || {"operacija":"prosek","kolona":"Prosečna ocena","uslovi":[{"kolona":"Smer","odnos":"=","vrednost":"Turizam"}]}
+M	kog artikla ima najvise i koji je najskuplji	{"operacija":"najveci","kolona":"Kol.","uslovi":[]} || {"operacija":"najveci","kolona":"Jed. cena","uslovi":[]}
+N	koja je najskuplja nekretnina i kolika je prosecna kvadratura kuca	{"operacija":"najveci","kolona":"Cena (EUR)","uslovi":[]} || {"operacija":"prosek","kolona":"Kvadratura","uslovi":[{"kolona":"Tip","odnos":"=","vrednost":"Kuća"}]}
+A	koji auto je najjeftiniji i koliko ima dizelasa	{"operacija":"najmanji","kolona":"Cena","uslovi":[]} || {"operacija":"broj","uslovi":[{"kolona":"Gorivo","odnos":"=","vrednost":"Dizel"}]}
+A	prosecna cena po marki, zatim koji auto ima najvise kilometara	{"operacija":"prosek","kolona":"Cena","uslovi":[],"grupisi_po":"Marka","redosled":"opadajuci"} || {"operacija":"najveci","kolona":"Kilometraža","uslovi":[]}

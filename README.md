@@ -20,6 +20,7 @@ regex/deklinacione gramatike, **bez** eksternog LLM-a ili API poziva.
 | Zorka 1.9 | analitička pitanja uz kontekst podataka: brojanje, procenti, izlaznost, grupe, sortiranje, pobede, rang liste; pamti o kome je reč i uči nova imena iz razgovora | 7e |
 | **Zorka 2.0** (podrazumevana) | sama zaključuje šta kolone znače u **bilo kojoj** tabeli (iz naziva i vrednosti + opšti rečnik), pa analitička pitanja rade i bez paketa konteksta | 7f |
 | Zorka 3.0 (Qwen3 4B, odeljak 7l) | sažetak i pitanja o tekstu Word/PDF dokumenata uz proveru citata; bolje razumevanje slobodnih pitanja | 7l |
+| Zorka MEGA (Qwen3 8B, odeljak 7m) | složeni zahtevi u više koraka, poređenje više fajlova (razlika i procenat), pisanje izveštaja i dopisa iz podataka (u čet i kao Word) | 7m |
 
 Svaka verzija nasleđuje sve iz prethodnih. Pored toga, za sve verzije važe ubrzanje pretrage (~10×) i podela koda
 na manje klase (odeljak 7c). Tačnost na zlatnim skupovima (upiti koje model nije video u treningu):
@@ -40,7 +41,7 @@ JavaFX 21.0.8 (GUI).
 - **GUI (JavaFX):** pokreni `ui.Launcher` (posebna start-klasa koja zaobilazi "JavaFX runtime components are
   missing" grešku kad se pokreće direktno iz IDE-a bez modularnog classpath-a).
 - **CLI:** pokreni `Main` za interaktivni rad u konzoli (`/file <putanja>`, `/form <putanja>`, `/nauci ...`, `/exit`, prompt).
-- **Testovi:** `mvn test` (106 JUnit testova, vidi "Provera tačnosti"); isto se pokreće automatski na GitHub-u (Windows i Linux) pri svakom push-u — `.github/workflows/tests.yml`.
+- **Testovi:** `mvn test` (109 JUnit testova, vidi "Provera tačnosti"); isto se pokreće automatski na GitHub-u (Windows i Linux) pri svakom push-u — `.github/workflows/tests.yml`.
 - **Ponovno pravljenje vektora reči** (posle izmene `resources/training/domain-text.txt` ili korpusa):
   `java agent.VectorTrainer src/main/resources/vectors/papirco-vectors.bin` (~6 s, uvek isti rezultat za isti tekst).
 - **Lokalni fajlovi** (nastaju pri radu, nisu u git-u): `models/local/` (naučeno stanje modela), `learning-log.tsv`
@@ -903,6 +904,55 @@ oktobra 2025; naručilac plaća porez), PIB izvođača (nema ga u ugovoru) → "
 sesiji ("kolko nas ima u nisu" → 5 osoba, "ko je najmatoriji u firmi" → Dušan Krstić, 62). Novi testovi:
 `llm.DocumentAssistantTest` (4), ukupno 106/106.
 
+### 7m. Zorka MEGA — Faza 4 (Qwen3 8B: složeni zahtevi, poređenje fajlova, pisanje)
+**Zorka MEGA** = sve što ima Zorka 3.0 + Qwen3-8B (`Qwen3-8B-Q4_K_M.gguf`, zvanična Qwen stranica na Hugging Face, Apache
+2.0, 5,0 GB, `llm/models/zorka-mega.gguf`) i tri nove mogućnosti (`llm.MegaAssistant`). U sve tri model **razume i piše**,
+a **računa Papirco**:
+
+- **Složen zahtev** ("koja je najveća faktura i koliko faktura nije plaćeno", "izdvoj … pa izvezi u excel"): model ga
+  razbije na korake jasnim srpskim (najviše 4), a svaki korak Zorka obradi kao poseban zahtev — sa svim svojim
+  funkcijama i sa Qwen pomoćnikom kad odustane.
+- **Poređenje fajlova** (uz dva ili više prikačenih fajlova: "uporedi ukupan promet za januar i februar", "uporedi promet
+  po kategorijama"): model da jednu komandu nad tabelom (bez uslova za mesec/fajl), Papirco je izvrši nad svakim fajlom i
+  ispiše vrednosti, razliku i promenu u procentima ("februar: 7.561.350 (+540.900, +7,70%)"), po grupi kad je traženo.
+- **Pisanje** ("napiši kratak izveštaj o prometu po kategorijama", "sastavi dopis…", "napiši podsetnik…"): model izabere
+  činjenice (do 4 komande nad tabelom, ili pasuse dokumenta), Papirco ih izračuna, model napiše tekst samo iz njih; svaki
+  broj u tekstu mora postojati u činjenicama ili zahtevu (inače drugi pokušaj, pa se rečenice sa izmišljenim brojem
+  izbacuju). Tekst ide u čet i kao Word na Desktop ("Sačuvano u Word: …"); podaci koji nedostaju (potpis, datum) ostaju
+  kao [Ime i prezime].
+- Zajednička ispravka za sve modele: kad vrednost iz uslova nije pomenuta u pitanju, a tačno jedna druga vrednost iste
+  kolone jeste ("koliko faktura **nije plaćeno**" → model: Status = Plaćeno), uslov dobija tu vrednost
+  (`LlmAssistant.correctMentionedValues`; Hugo mini i dalje 48/60, 40/40, 29/30, 19/20).
+
+**Merenje** (`agent.MegaEval`; `[podešavanje]` = skupovi na kojima je uputstvo podešavano, **NOVO** =
+`training/mega-heldout.tsv`, napisan posle podešavanja i pokrenut jednom):
+
+| Skup | Zorka 2.0 | Zorka 3.0 (pre ispravki) | **Zorka MEGA** |
+|---|---|---|---|
+| složeni zahtevi, podešavanje (14) | 0/14 | 10/14 | **13/14** |
+| složeni zahtevi, **NOVO** (6) | 2/6 | — | **5/6** |
+| poređenje dva fajla, podešavanje (8) | — | 2/8 | **7/8** |
+| poređenje dva fajla, **NOVO** (4) | — | — | **4/4** |
+| pisanje, podešavanje (8) | — | 3/8 | **7/8** |
+| pisanje, **NOVO** (4) | — | — | **4/4** |
+
+Ostalo sa MEGA: tabele (`QwenEval`, Zorka prva) **50/60**, 40/40, 29/30, 19/20 — isto kao Zorka 3.0 (51/60); "Qwen prvi"
+i sa 8B gubi (37/40, 26/30, 16/20), pa ostaje Zorka prva. Dokumenti (`DocEval`): 50/51 (1 pogrešan), **novi dokument
+15/16 bez ijednog pogrešnog** (3.0: 1 pogrešan), sažeci 5/5 bez izmišljenih brojeva.
+
+**Brzina i memorija** (Qwen3 8B): na RTX 3060 Ti (8 GB) model zauzima ~5,4 GB grafičke memorije, ~65 tokena/s — kratak
+zahtev ~0,3–0,7 s, plan ~0,7 s, izveštaj ~4–13 s. **Bez grafičke kartice** (Ryzen 5 3500X, 6 jezgara): ~8 GB RAM i ~3,7
+tokena/s — kratak zahtev 5–8 s, izveštaj nekoliko minuta. Zato posle pokretanja Papirco izmeri brzinu probnim zahtevom
+(`LlmServer.measureSpeed`), i kad je ispod 8 tokena/s napiše da model radi bez grafičke kartice i predloži Zorku 3.0 ili
+Hugo mini. Qwen3-14B (~9 GB) ne staje u 8 GB grafičke memorije, pa MEGA koristi 8B.
+
+Provereno u pravom prozoru sa pravim modelom: prikačeni `januar.xlsx` + `februar.xlsx` → "uporedi ukupan promet" (tačno
+7.020.450 → 7.561.350, +7,70%), "uporedi promet po kategorijama" (4 kategorije, tačne vrednosti), "koja je najveća
+faktura i koliko faktura nije plaćeno" (dva odgovora), izveštaj o prometu po kategorijama (u četu i kao Word), "napravi mi
+kafu" → "Nisam siguran…"; zatim Word ugovor: podsetnik dizajneru (rok 20. oktobra 2025, kao Word) i sažetak. Greška
+nađena tom proverom: "napiši **podsetnik**" nije bio prepoznat kao pisanje (išao je na popunjavanje obrasca) — spisak
+vrsta teksta je dopunjen. Novi testovi: `llm.MegaAssistantTest` (3), ukupno 109/109.
+
 ### 8. GUI (JavaFX)
 - **Gornja traka** (fiksna dok se čet skroluje): logo, **Izvezi razgovor** (čet u `.txt`) i **Podešavanja**
   (modal).
@@ -998,7 +1048,7 @@ repozitorijumu su JUnit testovi (`src/test/java`, pokretanje `mvn test`) za čit
 srpskom/nemačkom jeziku sistema), prepoznavanje spajanja i glagola popunjavanja, prompt koji asistent ne ume da
 izvrši, Excel obrazac budžeta i bezbedan uvoz šablona, tumačenje upita (`ParsedQuery`), dnevnik učenja
 (uvoz starog `feedback.tsv`, zaboravljanje), regresioni test i prag tačnosti na zlatnom skupu, obeležja Zorke 1.7 i
-karantin, keš i brza provera poređenja, sopstveni vektori reči, analitička pitanja i kontekst podataka, značenje kolona bez paketa konteksta, format modela, čitanje velikog Excel-a i poruke o greškama, novi modeli na Qwen-u, konačan odgovor u četu, dokumenti (106 testova).
+karantin, keš i brza provera poređenja, sopstveni vektori reči, analitička pitanja i kontekst podataka, značenje kolona bez paketa konteksta, format modela, čitanje velikog Excel-a i poruke o greškama, novi modeli na Qwen-u, konačan odgovor u četu, dokumenti, Zorka MEGA (109 testova).
 
 - **Nalog za uplatu** (`trening_uplatnica.xlsx`, 100 redova): 9 načina pisanja prompta × 100 redova (nominativ,
   padež, bez dijakritika, `Nalog_Za_Uplatu`, prezime pa ime, VELIKA SLOVA…) — namera, prepoznavanje šablona,

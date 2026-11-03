@@ -1,0 +1,16 @@
+# Zorka MEGA: NOVA pitanja (napisana posle podesavanja, pokrenuta jednom). Kolone: vrsta (slozen / poredi / pisi), izvor,
+# zahtev, tacne komande " || " ili cinjenice " && " (kao mega-compound/compare/writing). Pokretanje: agent.MegaEval
+slozen	Z	koliko ima ljudi u kragujevcu i ko tamo najvise zaradjuje	{"operacija":"broj","uslovi":[{"kolona":"Grad","odnos":"=","vrednost":"Kragujevac"}]} || {"operacija":"najveci","kolona":"Plata","uslovi":[{"kolona":"Grad","odnos":"=","vrednost":"Kragujevac"}]}
+slozen	F	kolko je faktura izdato delti plus i kolki im je ukupan iznos	{"operacija":"broj","uslovi":[{"kolona":"Kupac","odnos":"=","vrednost":"Delta Plus"}]} || {"operacija":"zbir","kolona":"Ukupno","uslovi":[{"kolona":"Kupac","odnos":"=","vrednost":"Delta Plus"}]}
+slozen	S	ko ima najmanje espb, a ko najlosiji prosek	{"operacija":"najmanji","kolona":"ESPB","uslovi":[]} || {"operacija":"najmanji","kolona":"Prosečna ocena","uslovi":[]}
+slozen	N	koliko ima stanova i kolika je njihova prosecna cena	{"operacija":"broj","uslovi":[{"kolona":"Tip","odnos":"=","vrednost":"Stan"}]} || {"operacija":"prosek","kolona":"Cena (EUR)","uslovi":[{"kolona":"Tip","odnos":"=","vrednost":"Stan"}]}
+slozen	A	najskuplji auto pa najstariji auto	{"operacija":"najveci","kolona":"Cena","uslovi":[]} || {"operacija":"najmanji","kolona":"Godište","uslovi":[]}
+slozen	M	koliko artikala ima kategorija zastita i koji je od svih najjeftiniji	{"operacija":"broj","uslovi":[{"kolona":"Kat.","odnos":"=","vrednost":"Zaštita"}]} || {"operacija":"najmanji","kolona":"Jed. cena","uslovi":[]}
+poredi	F	koliko je ukupno komada tonera prodato, uporedi mesece	{"operacija":"zbir","kolona":"Količina","uslovi":[{"kolona":"Proizvod","odnos":"=","vrednost":"Toner"}]}
+poredi	F	uporedi broj placenih faktura	{"operacija":"broj","uslovi":[{"kolona":"Status","odnos":"=","vrednost":"Plaćeno"}]}
+poredi	F	razlika u prometu za kupca gama market	{"operacija":"zbir","kolona":"Ukupno","uslovi":[{"kolona":"Kupac","odnos":"=","vrednost":"Gama Market"}]}
+poredi	F	uporedi kolicine po proizvodima	{"operacija":"zbir","kolona":"Količina","uslovi":[],"grupisi_po":"Proizvod"}
+pisi	Z	napiši kratak izveštaj o broju zaposlenih po sektorima	{"operacija":"broj","uslovi":[],"grupisi_po":"Sektor","redosled":"opadajuci"}
+pisi	A	napiši kratko obaveštenje o najjeftinijem automobilu u ponudi	{"operacija":"najmanji","kolona":"Cena","uslovi":[]}
+pisi	doc:ponuda	napiši mejl školi sa ukupnom cenom ponude i rokom isporuke	1.200.000 && 10
+pisi	doc:ugovor-o-delu	napiši podsetnik dizajneru do kada treba da preda rad	20. oktobra

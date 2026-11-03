@@ -75,6 +75,90 @@ public final class CommandExecutor {
         return new Answer(String.join("\n", lines), description);
     }
 
+    // ---- vrednosti za poredjenje fajlova (Zorka MEGA) ----
+
+    // Jedna vrednost komande nad tabelom: broj redova, prosek, zbir, najveca ili najmanja vrednost; null kad kolona
+    // ne postoji u ovoj tabeli ili nema brojeva
+    public static Double scalar(TableData table, TableCommand cmd) {
+        List<List<String>> rows = rowsFor(table, cmd);
+        if (rows == null) {
+            return null;
+        }
+        if (cmd.operation().equals("broj") || cmd.operation().equals("spisak")) {
+            return (double) rows.size();
+        }
+        int col = columnIndex(table.getHeaders(), cmd.column());
+        return col < 0 ? null : aggregate(cmd.operation(), rows, col);
+    }
+
+    // Vrednost po grupi (kolona cmd.groupBy()); null kad kolona ne postoji u ovoj tabeli
+    public static Map<String, Double> groupValues(TableData table, TableCommand cmd) {
+        List<List<String>> rows = rowsFor(table, cmd);
+        int group = columnIndex(table.getHeaders(), cmd.groupBy());
+        if (rows == null || group < 0) {
+            return null;
+        }
+        boolean count = cmd.operation().equals("broj") || cmd.operation().equals("spisak");
+        int col = count ? -1 : columnIndex(table.getHeaders(), cmd.column());
+        if (!count && col < 0) {
+            return null;
+        }
+        Map<String, List<List<String>>> byGroup = new LinkedHashMap<>();
+        for (List<String> r : rows) {
+            String key = cell(r, group).isBlank() ? "(prazno)" : cell(r, group).trim();
+            byGroup.computeIfAbsent(key, k -> new ArrayList<>()).add(r);
+        }
+        Map<String, Double> out = new LinkedHashMap<>();
+        for (Map.Entry<String, List<List<String>>> e : byGroup.entrySet()) {
+            Double v = count ? (double) e.getValue().size() : aggregate(cmd.operation(), e.getValue(), col);
+            if (v != null) {
+                out.put(e.getKey(), v);
+            }
+        }
+        return out;
+    }
+
+    private static List<List<String>> rowsFor(TableData table, TableCommand cmd) {
+        List<int[]> condCols = new ArrayList<>();
+        for (TableCommand.Condition c : cmd.conditions()) {
+            int ci = columnIndex(table.getHeaders(), c.column());
+            if (ci < 0) {
+                return null;
+            }
+            condCols.add(new int[]{ci});
+        }
+        List<List<String>> rows = filter(table.getRows(), cmd.conditions(), condCols, false);
+        if (rows.isEmpty() && cmd.conditions().stream().anyMatch(c -> c.relation().equals("="))) {
+            rows = filter(table.getRows(), cmd.conditions(), condCols, true);
+        }
+        return rows;
+    }
+
+    private static Double aggregate(String op, List<List<String>> rows, int col) {
+        double sum = 0;
+        double min = Double.POSITIVE_INFINITY;
+        double max = Double.NEGATIVE_INFINITY;
+        int n = 0;
+        for (List<String> r : rows) {
+            Double v = number(cell(r, col));
+            if (v != null) {
+                sum += v;
+                min = Math.min(min, v);
+                max = Math.max(max, v);
+                n++;
+            }
+        }
+        if (n == 0) {
+            return null;
+        }
+        return switch (op) {
+            case "prosek" -> sum / n;
+            case "najveci" -> max;
+            case "najmanji" -> min;
+            default -> sum;
+        };
+    }
+
     // ---- operacije ----
 
     private static void total(TableCommand cmd, List<String> headers, List<List<String>> rows, int col, List<String> lines) {

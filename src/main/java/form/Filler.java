@@ -106,6 +106,28 @@ public class Filler {
         return exportWord(headers, rows, "Podaci", "izvod");
     }
 
+    // Tekst koji je napisala Zorka MEGA (izvestaj, dopis...) kao Word: naslov pa pasusi; fajl na Desktopu
+    public Path exportText(String title, String text) throws IOException {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        Path folder = resolveDesktop();
+        Files.createDirectories(folder);
+        String t = title == null || title.isBlank() ? "Dokument" : title;
+        Path outputFile = uniquePath(folder, clean(t).length() > 60 ? clean(t).substring(0, 60).trim() : clean(t), ".docx");
+        try (XWPFDocument doc = new XWPFDocument(); OutputStream out = Files.newOutputStream(outputFile)) {
+            XWPFRun head = doc.createParagraph().createRun();
+            head.setBold(true);
+            head.setFontSize(14);
+            head.setText(t);
+            for (String paragraph : text.split("\\n")) {
+                doc.createParagraph().createRun().setText(paragraph.trim());
+            }
+            doc.write(out);
+        }
+        return outputFile;
+    }
+
     public Path exportWord(List<String> headers, List<List<String>> rows, String subject, String action) throws IOException {
         if (headers.isEmpty() || rows.isEmpty()) {
             return null;

@@ -1,0 +1,11 @@
+# Zorka MEGA: poredjenje dva fajla - fakture za januar (agent.AutoTables "F") i februar (iste fakture, druge kolicine i
+# statusi, vidi agent.MegaEval.february). Kolone: zahtev, tacna komanda; ocekivane vrednosti za oba meseca se racunaju
+# iz komande. Pokretanje: agent.MegaEval
+uporedi ukupan promet za januar i februar	{"operacija":"zbir","kolona":"Ukupno","uslovi":[]}
+kolika je razlika u broju neplacenih faktura	{"operacija":"broj","uslovi":[{"kolona":"Status","odnos":"=","vrednost":"Neplaćeno"}]}
+uporedi promet po kategorijama	{"operacija":"zbir","kolona":"Ukupno","uslovi":[],"grupisi_po":"Kategorija"}
+koliko je prodato laptopova u januaru u odnosu na februar	{"operacija":"zbir","kolona":"Količina","uslovi":[{"kolona":"Proizvod","odnos":"=","vrednost":"Laptop"}]}
+uporedi prosecnu vrednost fakture	{"operacija":"prosek","kolona":"Ukupno","uslovi":[]}
+poredi promet po kupcima	{"operacija":"zbir","kolona":"Ukupno","uslovi":[],"grupisi_po":"Kupac"}
+razlika u najvecoj fakturi	{"operacija":"najveci","kolona":"Ukupno","uslovi":[]}
+uporedi koliko je komada prodato ukupno	{"operacija":"zbir","kolona":"Količina","uslovi":[]}

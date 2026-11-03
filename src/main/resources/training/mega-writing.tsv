@@ -1,0 +1,11 @@
+# Zorka MEGA: pisanje teksta iz podataka. Kolone: izvor (tabela agent.AutoTables ili dokument qwen-docs/<ime>), zahtev,
+# ocekivano: tacne komande odvojene sa " || " (tekst mora da sadrzi njihove kljucne vrednosti) ili cinjenice " && ".
+# Svi brojevi iz teksta moraju postojati u cinjenicama ili zahtevu. Pokretanje: agent.MegaEval
+Z	napiši kratak izveštaj o prosečnim platama po sektorima	{"operacija":"prosek","kolona":"Plata","uslovi":[],"grupisi_po":"Sektor","redosled":"opadajuci"}
+Z	napiši izveštaj za direktora koliko ljudi radi u kom gradu	{"operacija":"broj","uslovi":[],"grupisi_po":"Grad","redosled":"opadajuci"}
+F	sastavi dopis kupcima o ukupnom iznosu neplaćenih faktura	{"operacija":"zbir","kolona":"Ukupno","uslovi":[{"kolona":"Status","odnos":"=","vrednost":"Neplaćeno"}]}
+F	napiši kratak izveštaj o prometu po kategorijama	{"operacija":"zbir","kolona":"Ukupno","uslovi":[],"grupisi_po":"Kategorija","redosled":"opadajuci"}
+S	napiši obaveštenje o najboljem studentu	{"operacija":"najveci","kolona":"Prosečna ocena","uslovi":[]}
+doc:ugovor	napiši mejl zakupcu kao podsetnik do kog dana plaća kiriju i koliko	5 && 450
+doc:zapisnik	napiši obaveštenje zaposlenima o obuci	25 && 2. jun|2.06
+doc:pravilnik	napiši kratko obaveštenje zaposlenima o radu od kuće	2 && saglasnost

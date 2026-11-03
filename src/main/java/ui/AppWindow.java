@@ -148,6 +148,11 @@ public class AppWindow extends Application {
     // Zorka 3.0: sazetak i pitanja o tekstu Word/PDF dokumenta, sa proverom protiv dokumenta (llm.DocumentAssistant)
     private final llm.DocumentAssistant docAssistant =
             new llm.DocumentAssistant(llmServer, new llm.LlmClient(java.time.Duration.ofSeconds(300)));
+    // Zorka MEGA: slozeni zahtevi, poredjenje fajlova, pisanje teksta (llm.MegaAssistant); inPlan - koraci plana se ne
+    // razbijaju ponovo
+    private final llm.MegaAssistant megaAssistant =
+            new llm.MegaAssistant(llmServer, new llm.LlmClient(java.time.Duration.ofSeconds(300)), llmAssistant);
+    private volatile boolean inPlan;
     // Dokle je stigao Qwen za tekuci zahtev (0 nista, 1 prepis poslat Zorki, 2 komanda) i originalni tekst zahteva -
     // postavljaju se na pocetku zahteva (submitPrompt, askAlternative), ne u processPrompt, jer se prepis obradjuje
     // istim processPrompt-om. pendingRewrite = {original, prepis, JSON prepisa} za potvrdu korisnika.
@@ -1785,6 +1790,20 @@ public class AppWindow extends Application {
             return;
         }
 
+        // Zorka MEGA: poredjenje prikacenih fajlova, pisanje teksta iz podataka, slozen zahtev u vise koraka
+        if (megaReady() && !inPlan) {
+            if (attachedDocuments.size() >= 2 && llm.MegaAssistant.isCompare(input) && compareFiles(input)) {
+                return;
+            }
+            if (llm.MegaAssistant.isWriting(input)) {
+                writeText(input);
+                return;
+            }
+            if (llm.MegaAssistant.isCompound(input) && runPlan(input)) {
+                return;
+            }
+        }
+
         // "Spoji ove dokumente u eksel" - od modela Zorka 1.1; spaja prikacene POPUNJENE obrasce (.docx) u jedan Excel.
         // Ako su prikaceni obicni dokumenti sa podacima (nijedan nije prepoznat popunjen obrazac), to nije spajanje nego
         // izvoz pretrage ("izvezi sve iz ovih fajlova u excel") - nastavlja se obicnom obradom ispod
@@ -1945,6 +1964,81 @@ public class AppWindow extends Application {
                 && currentDocument.getText().strip().length() >= llm.DocumentAssistant.MIN_TEXT && llmServer.running(tier);
     }
 
+    // Izabrana Zorka MEGA, pokrenuta, i ucitan bar jedan dokument
+    private boolean megaReady() {
+        llm.LlmTier tier = activeTier;
+        return tier != null && tier.advanced() && currentDocument != null && llmServer.running(tier);
+    }
+
+    // "uporedi januar i februar": ista komanda nad svakim prikacenim fajlom (prva tabela svakog fajla)
+    private boolean compareFiles(String input) {
+        try {
+            List<llm.MegaAssistant.NamedTable> files = new ArrayList<>();
+            for (File f : attachedDocuments) {
+                DocumentData d = new DocumentService().parse(new Document(f.getName(), f.getAbsolutePath(),
+                        docUtils.determineType(f.getName())));
+                if (!d.getTables().isEmpty()) {
+                    files.add(new llm.MegaAssistant.NamedTable(f.getName().replaceFirst("(?i)\\.\\w+$", ""), d.getTables().get(0)));
+                }
+            }
+            if (files.size() < 2) {
+                return false;
+            }
+            String result = megaAssistant.compare(files, input);
+            lastActionUnsure = true;
+            log(result != null ? result : UNSURE_REPLY);
+            return true;
+        } catch (Exception e) {
+            log(utils.AppLog.warning(activeTier.displayName() + " nije uporedio fajlove", e));
+            return true;
+        }
+    }
+
+    // "napiši kratak izveštaj o platama po sektorima": tekst iz izracunatih cinjenica, u cetu i kao Word na Desktopu
+    private void writeText(String input) {
+        llm.LlmTier tier = activeTier;
+        lastActionUnsure = true;
+        try {
+            llm.MegaAssistant.Written w = megaAssistant.write(currentDocument, input, tier.contextTokens());
+            if (w == null) {
+                log(UNSURE_REPLY);
+                return;
+            }
+            Path file = new Filler().exportText(w.title(), w.text());
+            log(w.text() + (file != null ? "\n\nSačuvano u Word: " + file : ""));
+        } catch (IOException | RuntimeException e) {
+            log(utils.AppLog.warning(tier.displayName() + " nije napisao tekst", e));
+        }
+    }
+
+    // Slozen zahtev: koraci koje predlozi MEGA, svaki obradjen kao poseban zahtev (Zorka, pa Qwen pomocnik); false kad je
+    // zahtev ipak samo jedan korak - tada ide obicnim putem
+    private boolean runPlan(String input) {
+        List<String> steps;
+        try {
+            steps = megaAssistant.plan(currentDocument, input);
+        } catch (IOException | RuntimeException e) {
+            log(utils.AppLog.warning(activeTier.displayName() + " nije razložio zahtev", e));
+            return false;
+        }
+        if (steps.size() < 2) {
+            return false;
+        }
+        utils.AppLog.info(activeTier.displayName() + " koraci: " + steps);
+        inPlan = true;
+        try {
+            for (String step : steps) {
+                qwenStage = 0;
+                qwenOriginal = step;
+                processPrompt(step);
+            }
+        } finally {
+            inPlan = false;
+        }
+        lastActionUnsure = true;
+        return true;
+    }
+
     private void summarizeDocument() {
         llm.LlmTier tier = activeTier;
         lastActionUnsure = true;
@@ -2045,6 +2139,14 @@ public class AppWindow extends Application {
                 llmServer.start(tier);
                 activeTier = tier;
                 log(tier.displayName() + " je spreman. Pitanja koja Zorka 2.0 ne razume dobija Qwen model, a računa i dalje Papirco - tačno.");
+                // bez graficke kartice veliki model je desetinama puta sporiji (izmereno: MEGA ~3,7 tok/s na procesoru)
+                Double speed = llmServer.measureSpeed();
+                utils.AppLog.info(tier.displayName() + " brzina: " + (speed == null ? "nepoznata" : String.format(Locale.ROOT, "%.1f tok/s", speed)));
+                if (speed != null && speed < 8 && tier != llm.LlmTier.HUGO_MINI) {
+                    log("Napomena: " + tier.displayName() + " radi bez grafičke kartice (oko " + Math.round(speed)
+                            + " reči u sekundi), pa će odgovori kasniti i do minut. Za brži rad izaberi "
+                            + (tier == llm.LlmTier.ZORKA_MEGA ? "Zorku 3.0 ili Hugo mini." : "Hugo mini."));
+                }
             } catch (IOException e) {
                 log(utils.AppLog.userMessage("pokretanju modela " + tier.displayName(), e));
                 ui(() -> menu.setValue(currentModelEntry.name()));

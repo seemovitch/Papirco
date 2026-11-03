@@ -52,13 +52,25 @@ public final class LlmAssistant {
         if (table == null) {
             return null;
         }
+        TableCommand cmd = command(table, question);
+        CommandExecutor.Answer answer = cmd == null ? null : CommandExecutor.execute(table, cmd);
+        return answer == null ? null : new Result(answer, cmd.toJson(), table.getHeaders());
+    }
+
+    // Proverena komanda za pitanje nad tabelom (ili null) - Zorka MEGA je izvrsava i nad drugim fajlovima (poredjenje)
+    public TableCommand command(TableData table, String question) throws IOException {
+        return command(table, question, null);
+    }
+
+    // note: dodatno uputstvo (npr. za poredjenje fajlova: bez uslova za mesec/fajl)
+    public TableCommand command(TableData table, String question, String note) throws IOException {
         String url = server.baseUrl();
         if (url == null) {
             throw new IOException("jezički model nije pokrenut");
         }
         List<QwenExamples.Example> confirmed = examples == null ? List.of()
                 : examples.relevant(table.getHeaders(), question, CONFIRMED_EXAMPLES);
-        String system = systemPrompt(table, confirmed);
+        String system = systemPrompt(table, confirmed) + (note == null ? "" : "\n" + note + "\n");
         Map<String, Object> schema = TableCommand.schema(table.getHeaders());
         String user = question.trim() + " /no_think";
         String problem = null;
@@ -74,14 +86,13 @@ public final class LlmAssistant {
             if (cmd.unknown()) {
                 return null;
             }
-            cmd = addMentionedValue(table, repair(cmd, question), question);
+            cmd = correctMentionedValues(table, addMentionedValue(table, repair(cmd, question), question), question);
             problem = groundingProblem(table, cmd);
             if (problem != null) {
                 continue;
             }
-            CommandExecutor.Answer answer = CommandExecutor.execute(table, cmd);
-            if (answer != null) {
-                return new Result(answer, cmd.toJson(), table.getHeaders());
+            if (CommandExecutor.execute(table, cmd) != null) {
+                return cmd;
             }
             problem = "kolona ne postoji ili operacija traži brojčanu kolonu";
         }
@@ -214,6 +225,57 @@ public final class LlmAssistant {
             conditions.replaceAll(c -> c.relation().equals("!=") ? new TableCommand.Condition(c.column(), "=", c.value()) : c);
         }
         return new TableCommand(cmd.operation(), cmd.column(), conditions, groupBy, cmd.order(), cmd.limit());
+    }
+
+    // "koliko je neplacenih faktura" -> model: Status = Placeno. Kad se vrednost iz uslova NE pominje u pitanju, a
+    // TACNO jedna druga vrednost iste kolone se pominje (isti koren reci), uslov dobija tu vrednost
+    static TableCommand correctMentionedValues(TableData table, TableCommand cmd, String question) {
+        List<String> words = new ArrayList<>();
+        for (String w : norm(question).split("[^\\p{L}\\p{N}]+")) {
+            if (w.length() >= 4) {
+                words.add(w);
+            }
+        }
+        List<TableCommand.Condition> fixed = new ArrayList<>();
+        boolean changed = false;
+        for (TableCommand.Condition c : cmd.conditions()) {
+            int col = CommandExecutor.columnIndex(table.getHeaders(), c.column());
+            if (col < 0 || !c.relation().equals("=") || mentioned(norm(c.value()), words)) {
+                fixed.add(c);
+                continue;
+            }
+            Set<String> values = new LinkedHashSet<>();
+            for (List<String> row : table.getRows()) {
+                if (col < row.size() && row.get(col) != null && !row.get(col).isBlank()) {
+                    values.add(row.get(col).trim());
+                }
+                if (values.size() > ALL_VALUES_UP_TO) {
+                    break;
+                }
+            }
+            List<String> hits = values.stream().filter(v -> !norm(v).equals(norm(c.value())) && allWordsMentioned(norm(v), words)).toList();
+            if (hits.size() == 1 && values.size() <= ALL_VALUES_UP_TO) {
+                fixed.add(new TableCommand.Condition(c.column(), "=", hits.get(0)));
+                changed = true;
+            } else {
+                fixed.add(c);
+            }
+        }
+        return changed ? new TableCommand(cmd.operation(), cmd.column(), fixed, cmd.groupBy(), cmd.order(), cmd.limit()) : cmd;
+    }
+
+    // kandidat za zamenu: SVAKA njegova rec (od 4+ slova) ima isti koren kao neka rec pitanja
+    private static boolean allWordsMentioned(String value, List<String> words) {
+        List<String> parts = List.of(value.split("\\s+")).stream().filter(p -> p.length() >= 4).toList();
+        return !parts.isEmpty() && parts.stream().allMatch(p -> words.stream().anyMatch(w -> CommandExecutor.sameWords(w, p)));
+    }
+
+    // vrednost (jedna rec) se pominje u pitanju - isti koren kao neka rec pitanja
+    private static boolean mentioned(String value, List<String> words) {
+        if (value.contains(" ")) {
+            return true; // viserecne vrednosti se ne diraju
+        }
+        return words.stream().anyMatch(w -> CommandExecutor.sameWords(w, value));
     }
 
     // "kolko ima garsonjera" -> model izabere tekstualnu kolonu Tip, ali zaboravi uslov Tip = Garsonjera. Kad je kolona
