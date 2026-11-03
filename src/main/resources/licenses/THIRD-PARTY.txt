@@ -1,0 +1,40 @@
+PAPIRCO - LICENCE KORIŠĆENIH KOMPONENTI
+=======================================
+
+Papirco (aplikacija, modeli Zorka 1.0 - 2.0, sopstveni vektori reči, rečnici i skupovi za proveru) - autor: seemovitch.
+
+Sve komponente ispod su besplatne i za komercijalnu upotrebu; obaveza je da se uz program isporuče tekstovi licenci
+(ovaj prozor i folder licenses u instaliranoj aplikaciji).
+
+JEZIČKI MODELI (preuzimaju se iz aplikacije, sa zvaničnih stranica, uz proveru SHA-256)
+- Qwen3-1.7B, Qwen3-4B, Qwen3-8B (GGUF) - Qwen tim, Alibaba Cloud - Apache License 2.0 (tekst ispod: "Qwen3")
+  https://huggingface.co/Qwen
+  Papirco ih koristi nepromenjene; nazivi "Hugo mini", "Zorka 3.0" i "Zorka MEGA" su nazivi Papirco modela koji
+  koriste Qwen3, ne naziv samog Qwen modela.
+- llama.cpp server (izdanje b12069) - The ggml authors - MIT License (tekst ispod: "llama.cpp")
+  https://github.com/ggml-org/llama.cpp
+  Uz Windows arhivu ide i LLVM OpenMP biblioteka (libomp.dll) - Apache License 2.0 with LLVM Exceptions
+  (LICENSE-LLVM-OpenMP u folderu llm).
+
+FONT
+- Liberation Sans 2.00.1 - Red Hat, Inc. - SIL Open Font License 1.1 (tekst ispod: "Liberation Sans")
+
+JAVA BIBLIOTEKE
+- Java runtime (OpenJDK, u instaliranoj aplikaciji) - GPL v2 sa Classpath Exception (tekstovi u runtime\legal)
+- JavaFX 21.0.8 (OpenJFX) - GPL v2 sa Classpath Exception
+- Apache POI 5.3.0 (poi, poi-ooxml, poi-ooxml-lite, poi-scratchpad) - Apache License 2.0
+- Apache PDFBox 2.0.24, FontBox 2.0.24 - Apache License 2.0
+- Apache XMLBeans 5.2.1 - Apache License 2.0
+- Apache Commons (Codec, Collections4, Compress, IO, Lang3, Math3, CSV, CLI, Logging) - Apache License 2.0
+- Apache Log4j API 2.23.1 - Apache License 2.0
+- SparseBitSet 1.3 - Apache License 2.0
+- jbig2-imageio 3.0.3 - Apache License 2.0
+- Gson 2.8.7 - Apache License 2.0
+- Tabula (tabula-java) 1.0.5 - MIT License
+- SLF4J 1.7.32 - MIT License
+- Bouncy Castle 1.69 (bcprov, bcpkix, bcutil, bcmail) - Bouncy Castle License (MIT)
+- JTS Topology Suite 1.18.1 - Eclipse Distribution License 1.0 (BSD) / Eclipse Public License 2.0
+- jai-imageio-core, jai-imageio-jpeg2000 1.4.0 - BSD 3-Clause
+- curvesapi 1.08 - BSD 3-Clause
+
+Apache License 2.0 je ista za sve komponente iznad; pun tekst je ispod pod "Qwen3".

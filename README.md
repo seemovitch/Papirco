@@ -41,16 +41,20 @@ JavaFX 21.0.8 (GUI).
 - **GUI (JavaFX):** pokreni `ui.Launcher` (posebna start-klasa koja zaobilazi "JavaFX runtime components are
   missing" grešku kad se pokreće direktno iz IDE-a bez modularnog classpath-a).
 - **CLI:** pokreni `Main` za interaktivni rad u konzoli (`/file <putanja>`, `/form <putanja>`, `/nauci ...`, `/exit`, prompt).
-- **Testovi:** `mvn test` (109 JUnit testova, vidi "Provera tačnosti"); isto se pokreće automatski na GitHub-u (Windows i Linux) pri svakom push-u — `.github/workflows/tests.yml`.
+- **Testovi:** `mvn test` (119 JUnit testova, vidi "Provera tačnosti"); isto se pokreće automatski na GitHub-u (Windows i Linux) pri svakom push-u — `.github/workflows/tests.yml`.
 - **Ponovno pravljenje vektora reči** (posle izmene `resources/training/domain-text.txt` ili korpusa):
   `java agent.VectorTrainer src/main/resources/vectors/papirco-vectors.bin` (~6 s, uvek isti rezultat za isti tekst).
 - **Lokalni fajlovi** (nastaju pri radu, nisu u git-u): `models/local/` (naučeno stanje modela), `learning-log.tsv`
   (dnevnik učenja), `kontekst.tsv` (imena i definicije naučene u razgovoru, Zorka 1.9), `file-history.dat`,
   `user-templates.dat`, `settings.dat`, `custom-templates/`, `logs/` (dnevnik grešaka, najviše 3 × 1 MB).
-- **Windows instaler:** `powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1` (opcije `-Version 2.1`,
-  `-SkipTests`, `-Mvn <putanja do mvn.cmd>`) pravi `target\installer\PapircoSetup.exe` (~86 MB): Maven (testovi, jar,
-  biblioteke) → `jpackage` (`Papirco.exe` sa sopstvenom Javom, korisniku ne treba instalirana Java) → IExpress (deo
-  Windows-a) pakuje sve u jedan setup. Instalira se za trenutnog korisnika bez administratorskih prava u
+- **Windows instaler:** `installer\build-installer.cmd [verzija] [putanja do mvn.cmd] [-SkipTests]` (npr.
+  `installer\build-installer.cmd 3.0 "C:\alati\maven\bin\mvn.cmd" -SkipTests`) pravi `target\installer\PapircoSetup.exe`
+  (~88 MB): Maven (testovi, jar, biblioteke) → `jlink` (sopstvena Java, samo potrebni moduli) → `jpackage` (`Papirco.exe`,
+  korisniku ne treba instalirana Java) → IExpress (deo Windows-a) pakuje sve u jedan setup. jlink i jpackage pokreće
+  `cmd`, ne PowerShell skript: na ovom računaru zaštita Windows-a ne dozvoljava programu koga je pokrenuo PowerShell skript
+  (`-File`) da upiše `ucrtbase.dll` (AccessDeniedException; isti jlink iz cmd-a, bash-a ili `powershell -Command` radi).
+  Gde to ne smeta, ide i sve iz PowerShell-a: `installer\build-installer.ps1` (podrazumevano `-Stage all`). Licence
+  komponenti idu u `app\licenses` pored programa. Instalira se za trenutnog korisnika bez administratorskih prava u
   `%LOCALAPPDATA%\Programs\Papirco`, sa prečicama u meniju Start i na radnoj površini i unosom u "Instalirane
   aplikacije" (deinstalacija pita da li da obriše i naučeno). Instalirana aplikacija čuva lokalne fajlove iz spiska
   iznad u `%LOCALAPPDATA%\Papirco` (`utils.AppPaths`) i tamo pri pokretanju kopira fabričke modele; pokrenuta iz
@@ -757,11 +761,11 @@ Qwen3 (Apache 2.0) radi lokalno preko llama.cpp servera (MIT), bez interneta.
   zaključani na zaglavlja tabele (llama.cpp tada ne može da izmisli kolonu); neispravan odgovor se ponavlja jednom sa
   razlogom, a "nepoznato" ili drugi neuspeh daje "Nisam siguran da mogu to da uradim.". Odgovor počinje sa
   "Shvatio sam (Hugo mini): …", a komanda ide u dnevnik (od odeljka 7k samo u dnevnik).
-- **Instalacija modela** (nisu u git-u, `/llm/` je u `.gitignore`): u folder `llm/` (u instaliranoj aplikaciji
+- **Instalacija modela** (nisu u git-u, `/llm/` je u `.gitignore`): od Faze 5 (odeljak 7n) izbor modela koji nije na
+  računaru nudi preuzimanje iz same aplikacije. Ručno: u folder `llm/` (u instaliranoj aplikaciji
   `%LOCALAPPDATA%\Papirco\llm`) raspakuj Windows arhivu llama.cpp servera (`llama-server.exe` sa `.dll` fajlovima, sa
   GitHub stranice ggml-org/llama.cpp → Releases), a Qwen3 model u GGUF formatu (npr. Q4_K_M) sačuvaj kao
-  `llm/models/hugo-mini.gguf`, `zorka-3.0.gguf` ili `zorka-mega.gguf`. Izbor modela koji nije instaliran ispisuje tačno
-  šta nedostaje i gde, a izbor se vraća na prethodni. Server se pokreće pri izboru (samo na 127.0.0.1, slobodan port,
+  `llm/models/hugo-mini.gguf`, `zorka-3.0.gguf` ili `zorka-mega.gguf`. Server se pokreće pri izboru (samo na 127.0.0.1, slobodan port,
   dnevnik u `logs/llama-server.log`) i gasi pri izboru klasičnog modela ili zatvaranju aplikacije.
 - **Razvoj bez preuzimanja:** `PAPIRCO_LLM_URL=http://127.0.0.1:8080` (ili `-Dpapirco.llm.url=...`) koristi već
   pokrenut OpenAI-kompatibilan server umesto da ga pokreće.
@@ -953,6 +957,40 @@ kafu" → "Nisam siguran…"; zatim Word ugovor: podsetnik dizajneru (rok 20. ok
 nađena tom proverom: "napiši **podsetnik**" nije bio prepoznat kao pisanje (išao je na popunjavanje obrasca) — spisak
 vrsta teksta je dopunjen. Novi testovi: `llm.MegaAssistantTest` (3), ukupno 109/109.
 
+### 7n. Faza 5 — distribucija (preuzimanje modela iz aplikacije, preporuka, licence, instaler 3.0)
+- **Preuzimanje iz aplikacije** (`llm.Downloader`, `llm.ModelCatalog`): izbor modela koji nije na računaru otvara pitanje
+  sa tačnim veličinama ("Za Hugo mini treba preuzeti 1,9 GB: llama.cpp server 37,6 MB (MIT), Qwen3-1.7B 1,8 GB (Apache
+  2.0)"). Preuzima se samo sa zvaničnih adresa (GitHub izdanje llama.cpp b12069, Vulkan; Hugging Face Qwen), uz traku
+  napretka i dugme "Otkaži". Fajl se skida u `.part`; prekinuto ili otkazano preuzimanje se **nastavlja od istog mesta**
+  (HTTP Range). Posle preuzimanja se proveravaju tačna veličina i **SHA-256** zakucani u kodu — neispravan fajl se briše i
+  nikad se ne koristi; tek ispravan dobija pravo ime. Zakucane vrednosti su proverene: SHA-256 modela je isti kao
+  X-Linked-ETag na Hugging Face i kao kod već preuzetih fajlova; za llama.cpp izračunat nad zvaničnom arhivom. Arhiva se
+  raspakuje uz zaštitu od putanja van foldera (`../`). Zastoj mreže: 60 s bez ijednog bajta zatvara vezu (sa porukom), a
+  ukupnog vremenskog ograničenja nema. Posle preuzimanja model se sam izabere i pokrene.
+- **Preporuka za računar** (`llm.Hardware`): RAM i grafičke kartice (`llama-server --list-devices`, Vulkan: NVIDIA, AMD,
+  Intel). ≥ 7 GB grafičke memorije → Zorka MEGA, ≥ 3,5 GB → Zorka 3.0, inače Hugo mini. Kad korisnik bira jači model od
+  preporučenog, pre velikog preuzimanja dobija upozorenje ("Za ovaj računar preporučujem …"). Posle pokretanja se meri i
+  stvarna brzina (odeljak 7m).
+- **Licence** (`ui.LicensesWindow`, dugme "Licence" u Podešavanjima i komanda `/licence`): pregled svih komponenti
+  (`licenses/THIRD-PARTY.txt`) i pun tekst licenci preuzet sa izvora — Apache 2.0 (Qwen3, `LICENSE` sa Hugging Face; ista
+  licenca važi za POI, PDFBox, Commons…), MIT (llama.cpp, „Copyright (c) 2023-2026 The ggml authors”), SIL Open Font
+  License 1.1 (font Liberation Sans 2.00.1, ugrađen u aplikaciju). Isporuka tih tekstova je jedina obaveza za besplatnu
+  komercijalnu upotrebu; u instaliranoj aplikaciji su i u `app\licenses`.
+- **Instaler 3.0** (~88 MB, bez modela — oni se preuzimaju pri prvom izboru): ostaje mali; IExpress ionako ne podnosi
+  pakete od nekoliko GB. Dve greške nađene pravljenjem i pokretanjem: (1) skraćena Java nije imala modul `java.net.http`
+  (Qwen klijent) — instalirana aplikacija se ne bi ni pokrenula ("Failed to launch JVM"); dodati su `java.net.http` i
+  `jdk.management`; (2) zaštita Windows-a ne da programu pokrenutom iz PowerShell skripta da upiše `ucrtbase.dll`, pa
+  jlink/jpackage pokreće `installer\build-installer.cmd` (vidi "Pokretanje").
+
+**Provereno:** u pravom prozoru, u praznom folderu (bez `llm/`): izbor Hugo mini → tačan tekst pitanja → OK →
+llama.cpp preuzet i proveren za ~10 s → model 1,8 GB brzinom ~4,5 MB/s. Prvi pokušaj je prekinut posle 2 min — **greška
+nađena pravim preuzimanjem**: vremensko ograničenje Java HTTP zahteva važi i za čitanje tela, pa je prekidalo svako duže
+preuzimanje; posle ispravke drugi pokušaj se **nastavio od 548 MB** (Hugging Face podržava Range), završio za 5 min,
+SHA-256 se poklopio, model se sam pokrenuo, a "ko je najmatoriji u firmi" → Dušan Krstić, 62. Instaler 3.0 napravljen,
+napravljena aplikacija se pokreće (prozor "AI asistent za dokumente"). Novi testovi: `llm.DownloaderTest` (10: provera,
+pogrešan SHA-256, nastavak, otkazivanje, zastoj, sporo ali bez prekida, zaštita arhive, preporuka, katalog = preuzeti
+modeli), `ui.LicensesWindowTest` (1); ukupno 119/119.
+
 ### 8. GUI (JavaFX)
 - **Gornja traka** (fiksna dok se čet skroluje): logo, **Izvezi razgovor** (čet u `.txt`) i **Podešavanja**
   (modal).
@@ -1048,7 +1086,7 @@ repozitorijumu su JUnit testovi (`src/test/java`, pokretanje `mvn test`) za čit
 srpskom/nemačkom jeziku sistema), prepoznavanje spajanja i glagola popunjavanja, prompt koji asistent ne ume da
 izvrši, Excel obrazac budžeta i bezbedan uvoz šablona, tumačenje upita (`ParsedQuery`), dnevnik učenja
 (uvoz starog `feedback.tsv`, zaboravljanje), regresioni test i prag tačnosti na zlatnom skupu, obeležja Zorke 1.7 i
-karantin, keš i brza provera poređenja, sopstveni vektori reči, analitička pitanja i kontekst podataka, značenje kolona bez paketa konteksta, format modela, čitanje velikog Excel-a i poruke o greškama, novi modeli na Qwen-u, konačan odgovor u četu, dokumenti, Zorka MEGA (109 testova).
+karantin, keš i brza provera poređenja, sopstveni vektori reči, analitička pitanja i kontekst podataka, značenje kolona bez paketa konteksta, format modela, čitanje velikog Excel-a i poruke o greškama, novi modeli na Qwen-u, konačan odgovor u četu, dokumenti, Zorka MEGA, distribucija (119 testova).
 
 - **Nalog za uplatu** (`trening_uplatnica.xlsx`, 100 redova): 9 načina pisanja prompta × 100 redova (nominativ,
   padež, bez dijakritika, `Nalog_Za_Uplatu`, prezime pa ime, VELIKA SLOVA…) — namera, prepoznavanje šablona,

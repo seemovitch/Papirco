@@ -56,6 +56,10 @@ public final class LlmServer {
         return dir.resolve("models").resolve(tier.fileName());
     }
 
+    public static boolean externalServerConfigured() {
+        return externalUrl() != null;
+    }
+
     static String externalUrl() {
         String url = System.getProperty("papirco.llm.url");
         if (url == null || url.isBlank()) {

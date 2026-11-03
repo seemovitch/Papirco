@@ -153,6 +153,8 @@ public class AppWindow extends Application {
     private final llm.MegaAssistant megaAssistant =
             new llm.MegaAssistant(llmServer, new llm.LlmClient(java.time.Duration.ofSeconds(300)), llmAssistant);
     private volatile boolean inPlan;
+    // promena menija modela iz koda (vracanje izbora, izbor posle preuzimanja) - listener je preskace
+    private boolean menuQuiet;
     // Dokle je stigao Qwen za tekuci zahtev (0 nista, 1 prepis poslat Zorki, 2 komanda) i originalni tekst zahteva -
     // postavljaju se na pocetku zahteva (submitPrompt, askAlternative), ne u processPrompt, jer se prepis obradjuje
     // istim processPrompt-om. pendingRewrite = {original, prepis, JSON prepisa} za potvrdu korisnika.
@@ -704,7 +706,13 @@ public class AppWindow extends Application {
         addHoverLift(closeButton, 1.05);
         addClickPulse(closeButton);
         closeButton.setOnAction(e -> modal.close());
-        HBox closeRow = new HBox(closeButton);
+        // licence komponenti (Qwen3, llama.cpp, font, biblioteke) - obaveza za komercijalnu upotrebu je da budu dostupne
+        Button licensesButton = new Button("Licence");
+        licensesButton.getStyleClass().add("send-button");
+        licensesButton.setOnAction(e -> LicensesWindow.show(modal));
+        Region closeSpacer = new Region();
+        HBox.setHgrow(closeSpacer, Priority.ALWAYS);
+        HBox closeRow = new HBox(8, licensesButton, closeSpacer, closeButton);
         closeRow.setAlignment(Pos.CENTER_RIGHT);
 
         VBox panel = new VBox(16, title, soundCheck, new VBox(6, langLabel, langCombo), new VBox(6, fontHeader, sliderRow), closeRow);
@@ -1689,7 +1697,7 @@ public class AppWindow extends Application {
         }
         modelMenu.setValue(currentMenuName());
         modelMenu.valueProperty().addListener((obs, oldName, newName) -> {
-            if (newName == null || newName.equals(oldName)) {
+            if (newName == null || newName.equals(oldName) || menuQuiet) {
                 return;
             }
             // model se ne menja dok pozadinska nit radi sa njim - izbor se vraca na stari
@@ -1740,6 +1748,13 @@ public class AppWindow extends Application {
             return;
         }
         slashMenu.hideSlashMenu();
+
+        // "/licence" - tekstovi licenci komponenti (isto kao dugme u Podesavanjima)
+        if (input.equalsIgnoreCase("/licence")) {
+            promptField.clear();
+            LicensesWindow.show(primaryStage);
+            return;
+        }
 
         // "/ocisti" - brise ceo razgovor sa ekrana (i iz transkripta za "Izvezi razgovor")
         if (input.equalsIgnoreCase("/ocisti")) {
@@ -2127,13 +2142,133 @@ public class AppWindow extends Application {
     // pozadini. Kad model nije instaliran, korisnik dobija tacno sta da preuzme i gde da stavi, a izbor se vraca.
     private void selectTier(llm.LlmTier tier, ComboBox<String> menu, List<ModelArchive.ModelEntry> models) {
         if (!llmServer.available(tier)) {
-            log(llmServer.missingDescription(tier));
-            Platform.runLater(() -> menu.setValue(currentMenuName()));
+            // izbor se vraca dok model ne bude preuzet; preuzimanje ga posle samo izabere i pokrene
+            Platform.runLater(() -> setMenuQuietly(menu, currentMenuName()));
+            offerDownload(tier, menu, models);
             return;
         }
         activeTier = null;
         switchModel(modelArchive.latest().name(), models);
+        runInBackground(() -> startTier(tier, menu));
+    }
+
+    // Menja prikazanu stavku menija modela bez pokretanja izbora (listener je preskace)
+    private void setMenuQuietly(ComboBox<String> menu, String value) {
+        menuQuiet = true;
+        try {
+            menu.setValue(value);
+        } finally {
+            menuQuiet = false;
+        }
+    }
+
+    // Faza 5: model koji nije na racunaru se preuzima iz aplikacije - llama.cpp server i Qwen model sa zvanicnih stranica,
+    // uz traku napretka, nastavak posle prekida i proveru SHA-256 (llm.Downloader, llm.ModelCatalog). Pre preuzimanja
+    // velikog modela proverava se racunar (llm.Hardware): kad mu odgovara manji model, korisnik to dobija kao preporuku.
+    private void offerDownload(llm.LlmTier tier, ComboBox<String> menu, List<ModelArchive.ModelEntry> models) {
+        boolean needServer = !Files.isRegularFile(llmServer.executable());
+        llm.ModelCatalog.Item model = llm.ModelCatalog.model(tier);
+        boolean needModel = !Files.isRegularFile(llmServer.modelFile(tier));
+        if (llm.LlmServer.externalServerConfigured()) {
+            log(llmServer.missingDescription(tier));
+            return;
+        }
+        long total = (needServer ? llm.ModelCatalog.LLAMA_SERVER.size() : 0) + (needModel ? model.size() : 0);
+        List<String> parts = new ArrayList<>();
+        if (needServer) {
+            parts.add("llama.cpp server (" + llm.ModelCatalog.size(llm.ModelCatalog.LLAMA_SERVER.size()) + ", MIT licenca)");
+        }
+        if (needModel) {
+            parts.add(model.label() + " (" + llm.ModelCatalog.size(model.size()) + ", Apache 2.0 licenca)");
+        }
+        Alert confirm = new Alert(AlertType.CONFIRMATION);
+        confirm.initOwner(primaryStage);
+        confirm.setTitle("Preuzimanje modela");
+        confirm.setHeaderText(tier.displayName() + " još nije na ovom računaru");
+        confirm.setContentText("Za " + tier.displayName() + " treba preuzeti " + llm.ModelCatalog.size(total) + ":\n• "
+                + String.join("\n• ", parts) + "\n\nPreuzima se jednom, sa zvaničnih stranica (GitHub, Hugging Face), uz proveru "
+                + "ispravnosti fajla. Potrebno je oko " + tier.minRamGb() + " GB RAM-a. Preuzeti sada?");
+        Optional<ButtonType> answer = confirm.showAndWait();
+        if (answer.isEmpty() || answer.get() != ButtonType.OK) {
+            return;
+        }
+        java.util.concurrent.atomic.AtomicBoolean cancel = new java.util.concurrent.atomic.AtomicBoolean();
+        Label status = assistantText("Pripremam preuzimanje…");
+        javafx.scene.control.ProgressBar bar = new javafx.scene.control.ProgressBar(0);
+        bar.setPrefWidth(320);
+        Button stop = new Button("Otkaži");
+        stop.setOnAction(e -> {
+            cancel.set(true);
+            stop.setDisable(true);
+        });
+        VBox card = new VBox(8, status, bar, stop);
+        card.setFillWidth(false);
+        addAssistantCard(card);
+        activeTier = null;
+        switchModel(modelArchive.latest().name(), models);
         runInBackground(() -> {
+            try {
+                llm.Downloader dl = new llm.Downloader();
+                long[] lastUi = {0};
+                llm.Downloader.Progress progress = (done, all) -> {
+                    long now = System.nanoTime();
+                    if (now - lastUi[0] > 200_000_000L || done == all) {
+                        lastUi[0] = now;
+                        double frac = all == 0 ? 0 : (double) done / all;
+                        String txt = llm.ModelCatalog.size(done) + " od " + llm.ModelCatalog.size(all)
+                                + String.format(Locale.ROOT, " (%.0f%%)", frac * 100);
+                        Platform.runLater(() -> {
+                            bar.setProgress(frac);
+                            status.setText(status.getText().replaceFirst(" - \\d.*$", "") + " - " + txt);
+                        });
+                    }
+                };
+                java.util.function.Consumer<String> say = s -> Platform.runLater(() -> {
+                    status.setText(s);
+                    bar.setProgress(0);
+                });
+                if (needServer) {
+                    say.accept("Preuzimam " + llm.ModelCatalog.LLAMA_SERVER.label() + "…");
+                    dl.install(llmServer, tier, progress, cancel, say, false);
+                }
+                // racunar: kad mu odgovara manji model, pita se pre velikog preuzimanja
+                llm.Hardware.Info hw = llm.Hardware.detect(llmServer);
+                llm.LlmTier recommended = llm.Hardware.recommend(hw);
+                utils.AppLog.info("Računar: " + llm.Hardware.describe(hw) + " -> preporuka " + recommended);
+                if (needModel && recommended != null && recommended.ordinal() < tier.ordinal()) {
+                    boolean go = onFx(() -> {
+                        Alert warn = new Alert(AlertType.CONFIRMATION);
+                        warn.initOwner(primaryStage);
+                        warn.setTitle("Preporuka za ovaj računar");
+                        warn.setHeaderText("Za ovaj računar preporučujem " + recommended.displayName());
+                        warn.setContentText("Računar: " + llm.Hardware.describe(hw) + ".\n" + tier.displayName()
+                                + " bez dovoljno jake grafičke kartice radi i desetinama puta sporije (odgovor i do minut). "
+                                + "Ipak preuzeti " + tier.displayName() + "?");
+                        Optional<ButtonType> a = warn.showAndWait();
+                        return a.isPresent() && a.get() == ButtonType.OK;
+                    });
+                    if (!go) {
+                        Platform.runLater(() -> card.getChildren().setAll(assistantText("Preuzimanje nije pokrenuto - preporučeni model za "
+                                + "ovaj računar je " + recommended.displayName() + " (izaberi ga u meniju modela).")));
+                        return;
+                    }
+                }
+                dl.install(llmServer, tier, progress, cancel, say, true);
+                Platform.runLater(() -> card.getChildren().setAll(assistantText("Preuzeto i provereno: " + tier.displayName() + ".")));
+                startTier(tier, menu);
+                if (activeTier == tier) {
+                    ui(() -> setMenuQuietly(menu, tier.menuLabel()));
+                }
+            } catch (java.util.concurrent.CancellationException e) {
+                Platform.runLater(() -> card.getChildren().setAll(assistantText("Preuzimanje je otkazano - sledeći put se nastavlja od istog mesta.")));
+            } catch (IOException | RuntimeException e) {
+                Platform.runLater(() -> card.getChildren().setAll(assistantText(utils.AppLog.userMessage("preuzimanju modela " + tier.displayName(), e))));
+            }
+        });
+    }
+
+    // Pokrece Qwen server za model koji je na racunaru (na pozadinskoj niti)
+    private void startTier(llm.LlmTier tier, ComboBox<String> menu) {
             log("Pokrećem " + tier.displayName() + " (" + tier.baseModel() + ") - prvo učitavanje može da traje i minut…");
             try {
                 llmServer.start(tier);
@@ -2149,9 +2284,8 @@ public class AppWindow extends Application {
                 }
             } catch (IOException e) {
                 log(utils.AppLog.userMessage("pokretanju modela " + tier.displayName(), e));
-                ui(() -> menu.setValue(currentModelEntry.name()));
+                ui(() -> setMenuQuietly(menu, currentModelEntry.name()));
             }
-        });
     }
 
     // Gasi Qwen server (u pozadini - gasenje ume da potraje par sekundi)

@@ -31,6 +31,7 @@ final class SlashCommandMenu {
     private static final List<SlashCommand> SLASH_COMMANDS = List.of(
             new SlashCommand("/nauci", "nauči novu reč ili nadimak:  /nauci <reč>  ili  /nauci <nadimak> = <vrednost>"),
             new SlashCommand("/ocisti", "obriši ceo razgovor sa ekrana"),
+            new SlashCommand("/licence", "licence komponenti: Qwen3, llama.cpp, font, biblioteke"),
             new SlashCommand("/provera", "tačnost modela na zlatnom skupu i na tvojim lekcijama (Zorka 1.6)"),
             new SlashCommand("/nauceno", "šta sam naučio iz tvojih odgovora (Zorka 1.6)"),
             new SlashCommand("/zaboravi", "zaboravi naučenu lekciju:  /zaboravi <deo upita>  (Zorka 1.6)"));
