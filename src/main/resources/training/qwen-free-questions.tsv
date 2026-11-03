@@ -1,0 +1,64 @@
+# Faza 2 (Qwen): 60 slobodno napisanih pitanja (bez kvacica, sleng, skracenice, greske u kucanju) nad sest test tabela
+# (agent.AutoTables: Z zaposleni, F fakture, S studenti, M magacin, N nekretnine, A automobili).
+# Kolone: tabela, pitanje, tacna komanda (JSON) ili NEPOZNATO (pitanje nije o tabeli - tacno je ne dati odgovor).
+# Ocekivani odgovor se RACUNA iz tacne komande (llm.CommandExecutor), pa je uvek tacan. Pokretanje: agent.QwenEval.
+Z	kolko u proseku zaradjuju ljudi iz bg-a	{"operacija":"prosek","kolona":"Plata","uslovi":[{"kolona":"Grad","odnos":"=","vrednost":"Beograd"}]}
+Z	ko je najmatoriji u firmi	{"operacija":"najveci","kolona":"Godine","uslovi":[]}
+Z	kolko nas ima u nisu	{"operacija":"broj","kolona":"","uslovi":[{"kolona":"Grad","odnos":"=","vrednost":"Niš"}]}
+Z	daj mi zbir svih bonusa za marketing	{"operacija":"zbir","kolona":"Bonus","uslovi":[{"kolona":"Sektor","odnos":"=","vrednost":"Marketing"}]}
+Z	ko ima najmanju platu u kragujevcu	{"operacija":"najmanji","kolona":"Plata","uslovi":[{"kolona":"Grad","odnos":"=","vrednost":"Kragujevac"}]}
+Z	rasporedi radnike po sektorima, koliko kojih	{"operacija":"broj","kolona":"","uslovi":[],"grupisi_po":"Sektor"}
+Z	prosek godina po gradu	{"operacija":"prosek","kolona":"Godine","uslovi":[],"grupisi_po":"Grad"}
+Z	top 3 najbolje placena	{"operacija":"najveci","kolona":"Plata","uslovi":[],"limit":3}
+Z	kolko ljudi ima platu preko 120 hiljada	{"operacija":"broj","kolona":"","uslovi":[{"kolona":"Plata","odnos":">","vrednost":"120000"}]}
+Z	koliko je ukupno isplaceno plata u logistici	{"operacija":"zbir","kolona":"Plata","uslovi":[{"kolona":"Sektor","odnos":"=","vrednost":"Logistika"}]}
+Z	ko je najmladji u prodaji	{"operacija":"najmanji","kolona":"Godine","uslovi":[{"kolona":"Sektor","odnos":"=","vrednost":"Prodaja"}]}
+Z	u kom gradu je najveca prosecna plata	{"operacija":"prosek","kolona":"Plata","uslovi":[],"grupisi_po":"Grad","redosled":"opadajuci"}
+Z	izlistaj sve iz novog sada	{"operacija":"spisak","kolona":"","uslovi":[{"kolona":"Grad","odnos":"=","vrednost":"Novi Sad"}]}
+Z	koliko radnika nema bonus	{"operacija":"broj","kolona":"","uslovi":[{"kolona":"Bonus","odnos":"=","vrednost":"0"}]}
+Z	napravi mi kafu	NEPOZNATO
+F	kolko smo para uzeli od alfe	{"operacija":"zbir","kolona":"Ukupno","uslovi":[{"kolona":"Kupac","odnos":"=","vrednost":"Alfa d.o.o."}]}
+F	koja faktura je najveca	{"operacija":"najveci","kolona":"Ukupno","uslovi":[]}
+F	kolko faktura jos nije placeno	{"operacija":"broj","kolona":"","uslovi":[{"kolona":"Status","odnos":"=","vrednost":"Neplaćeno"}]}
+F	prosecna vrednost fakture za elektroniku	{"operacija":"prosek","kolona":"Ukupno","uslovi":[{"kolona":"Kategorija","odnos":"=","vrednost":"Elektronika"}]}
+F	koliko komada tonera smo prodali	{"operacija":"zbir","kolona":"Količina","uslovi":[{"kolona":"Proizvod","odnos":"=","vrednost":"Toner"}]}
+F	ko nam je najbolji kupac	{"operacija":"zbir","kolona":"Ukupno","uslovi":[],"grupisi_po":"Kupac","redosled":"opadajuci"}
+F	kolko je ukupno neplaceno	{"operacija":"zbir","kolona":"Ukupno","uslovi":[{"kolona":"Status","odnos":"=","vrednost":"Neplaćeno"}]}
+F	broj faktura po kategoriji	{"operacija":"broj","kolona":"","uslovi":[],"grupisi_po":"Kategorija"}
+F	najmanje laptopova na jednoj fakturi	{"operacija":"najmanji","kolona":"Količina","uslovi":[{"kolona":"Proizvod","odnos":"=","vrednost":"Laptop"}]}
+F	koliko kosta jedan monitor	{"operacija":"prosek","kolona":"Cena po komadu","uslovi":[{"kolona":"Proizvod","odnos":"=","vrednost":"Monitor"}]}
+S	koji student ima najbolji prosek	{"operacija":"najveci","kolona":"Prosečna ocena","uslovi":[]}
+S	kolko studenata ima informatika	{"operacija":"broj","kolona":"","uslovi":[{"kolona":"Smer","odnos":"=","vrednost":"Informatika"}]}
+S	prosek ocena na turizmu	{"operacija":"prosek","kolona":"Prosečna ocena","uslovi":[{"kolona":"Smer","odnos":"=","vrednost":"Turizam"}]}
+S	kolko ih je iz cacka	{"operacija":"broj","kolona":"","uslovi":[{"kolona":"Mesto rođenja","odnos":"=","vrednost":"Čačak"}]}
+S	koliko je brucosa	{"operacija":"broj","kolona":"","uslovi":[{"kolona":"Godina studija","odnos":"=","vrednost":"1"}]}
+S	ko ima najmanje espb bodova	{"operacija":"najmanji","kolona":"ESPB","uslovi":[]}
+S	prosecan broj espb po smeru	{"operacija":"prosek","kolona":"ESPB","uslovi":[],"grupisi_po":"Smer"}
+S	studenti sa prosekom preko 9	{"operacija":"spisak","kolona":"","uslovi":[{"kolona":"Prosečna ocena","odnos":">","vrednost":"9"}]}
+S	napisi pesmu o studentima	NEPOZNATO
+M	koliko imamo silikona na stanju	{"operacija":"zbir","kolona":"Kol.","uslovi":[{"kolona":"Naziv art.","odnos":"=","vrednost":"Silikon"}]}
+M	koji artikal je najskuplji	{"operacija":"najveci","kolona":"Jed. cena","uslovi":[]}
+M	koliko artikala nabavljamo od promonta	{"operacija":"broj","kolona":"","uslovi":[{"kolona":"Dobavljač","odnos":"=","vrednost":"ProMont"}]}
+M	ukupna kolicina za hemiju	{"operacija":"zbir","kolona":"Kol.","uslovi":[{"kolona":"Kat.","odnos":"=","vrednost":"Hemija"}]}
+M	prosecna cena alata	{"operacija":"prosek","kolona":"Jed. cena","uslovi":[{"kolona":"Kat.","odnos":"=","vrednost":"Alat"}]}
+M	cega ima najmanje u magacinu	{"operacija":"najmanji","kolona":"Kol.","uslovi":[]}
+M	kolko artikala ima po kategoriji	{"operacija":"broj","kolona":"","uslovi":[],"grupisi_po":"Kat."}
+N	kolko kosta najjeftiniji stan	{"operacija":"najmanji","kolona":"Cena (EUR)","uslovi":[{"kolona":"Tip","odnos":"=","vrednost":"Stan"}]}
+N	prosecna kvadratura kuca	{"operacija":"prosek","kolona":"Kvadratura","uslovi":[{"kolona":"Tip","odnos":"=","vrednost":"Kuća"}]}
+N	kolko nekretnina ima u bg	{"operacija":"broj","kolona":"","uslovi":[{"kolona":"Grad","odnos":"=","vrednost":"Beograd"}]}
+N	najveca kuca	{"operacija":"najveci","kolona":"Kvadratura","uslovi":[{"kolona":"Tip","odnos":"=","vrednost":"Kuća"}]}
+N	prosecna cena po gradovima	{"operacija":"prosek","kolona":"Cena (EUR)","uslovi":[],"grupisi_po":"Grad"}
+N	kolko ima garsonjera	{"operacija":"broj","kolona":"","uslovi":[{"kolona":"Tip","odnos":"=","vrednost":"Garsonjera"}]}
+N	najstarija zgrada	{"operacija":"najmanji","kolona":"Godina izgradnje","uslovi":[]}
+N	koliko stanova ima preko 100 kvadrata	{"operacija":"broj","kolona":"","uslovi":[{"kolona":"Tip","odnos":"=","vrednost":"Stan"},{"kolona":"Kvadratura","odnos":">","vrednost":"100"}]}
+A	koji auto je najjeftiniji	{"operacija":"najmanji","kolona":"Cena","uslovi":[]}
+A	kolko ima dizelasa	{"operacija":"broj","kolona":"","uslovi":[{"kolona":"Gorivo","odnos":"=","vrednost":"Dizel"}]}
+A	prosecna cena golfa	{"operacija":"prosek","kolona":"Cena","uslovi":[{"kolona":"Model","odnos":"=","vrednost":"Golf"}]}
+A	najjaci auto	{"operacija":"najveci","kolona":"Snaga (KS)","uslovi":[]}
+A	kolko ima skoda	{"operacija":"broj","kolona":"","uslovi":[{"kolona":"Marka","odnos":"=","vrednost":"Škoda"}]}
+A	auto sa najmanje kilometara	{"operacija":"najmanji","kolona":"Kilometraža","uslovi":[]}
+A	prosecna kilometraza po marki	{"operacija":"prosek","kolona":"Kilometraža","uslovi":[],"grupisi_po":"Marka"}
+A	kolko kosta najskuplji bmw	{"operacija":"najveci","kolona":"Cena","uslovi":[{"kolona":"Marka","odnos":"=","vrednost":"BMW"}]}
+A	ima li neki auto na gas	{"operacija":"broj","kolona":"","uslovi":[{"kolona":"Gorivo","odnos":"=","vrednost":"Benzin + gas"}]}
+A	koje je vreme sutra	NEPOZNATO
+A	koliko automobila je novije od 2018	{"operacija":"broj","kolona":"","uslovi":[{"kolona":"Godište","odnos":">","vrednost":"2018"}]}

@@ -51,6 +51,18 @@ final class LearningController {
         boolean refuseWhileBusy();
 
         void saveModelQuietly();
+
+        // Novi model (Qwen) koji moze da ponudi drugo tumacenje kad je odgovor Zorke netacan; null kad nije izabran
+        default String alternativeModel() {
+            return null;
+        }
+
+        default void askAlternative(String input) {
+        }
+
+        // Korisnikova ocena odgovora (Da = true, Ne ili "Nije dobro?" = false) - prozor je koristi za prepise od Qwen-a
+        default void verdict(String input, boolean correct) {
+        }
     }
 
     private final Host host;
@@ -83,6 +95,31 @@ final class LearningController {
         askFeedback(input, intent, interpretation, ask);
     }
 
+    // Odgovor novog modela (Qwen, vidi paket llm): "Da" cuva pitanje i komandu kao primer koji ce model ubuduce videti,
+    // "Ne" brise taj primer i trazi odgovor od Zorke 2.0. Ne dira model namere (Qwen ne odlucuje o nameri).
+    void askQwenFeedback(String modelName, Runnable onCorrect, Runnable onWrong) {
+        if (!Platform.isFxApplicationThread()) {
+            Platform.runLater(() -> askQwenFeedback(modelName, onCorrect, onWrong));
+            return;
+        }
+        Label question = host.assistantText("Da li je odgovor tačan?");
+        Button yes = feedbackButton("Da");
+        Button no = feedbackButton("Ne");
+        VBox box = new VBox(10, question, new HBox(8, yes, no));
+        yes.setOnAction(e -> {
+            onCorrect.run();
+            box.getChildren().setAll(host.assistantText("Hvala - " + modelName + " će ovaj primer koristiti ubuduće."));
+        });
+        no.setOnAction(e -> {
+            if (host.refuseWhileBusy()) {
+                return;
+            }
+            box.getChildren().setAll(host.assistantText("Zapamćeno - " + modelName + " ovaj primer više neće koristiti."));
+            onWrong.run();
+        });
+        host.addAssistantCard(box);
+    }
+
     private String describeForLog(Intent intent) {
         ParsedQuery parsed = host.lastInterpretation();
         return parsed == null ? intent.name() : parsed.withAction(intent, parsed.destination()).toLogString();
@@ -94,7 +131,10 @@ final class LearningController {
             Button wrong = feedbackButton("Nije dobro?");
             VBox box = new VBox(10, wrong);
             box.setFillWidth(false);
-            wrong.setOnAction(e -> askWhyFailed(box, input, intent, interpretation));
+            wrong.setOnAction(e -> {
+                host.verdict(input, false);
+                askWhyFailed(box, input, intent, interpretation);
+            });
             host.addAssistantCard(box);
             return;
         }
@@ -108,10 +148,14 @@ final class LearningController {
             if (host.refuseWhileBusy()) {
                 return;
             }
+            host.verdict(input, true);
             String result = learnLesson(input, intent, "DA", null, "", interpretation);
             box.getChildren().setAll(host.assistantText(result != null ? result : "Hvala - zapamćeno je da je ovo bilo tačno."));
         });
-        no.setOnAction(e -> askWhyFailed(box, input, intent, interpretation));
+        no.setOnAction(e -> {
+            host.verdict(input, false);
+            askWhyFailed(box, input, intent, interpretation);
+        });
         host.addAssistantCard(box);
     }
 
@@ -181,6 +225,19 @@ final class LearningController {
         Button wrongFill = feedbackButton("Pogrešno popunjeno");
         Button other = feedbackButton("Drugo");
         VBox options = new VBox(6, wrongData, wrongFill, other);
+        String alternative = host.alternativeModel();
+        if (alternative != null) {
+            // Zorka je odgovorila pogresno (npr. "bg" nije prepoznat kao Beograd) - isto pitanje dobija Qwen
+            Button ask = feedbackButton("Netačan odgovor - pitaj " + alternative);
+            options.getChildren().add(0, ask);
+            ask.setOnAction(e -> {
+                if (host.refuseWhileBusy()) {
+                    return;
+                }
+                finishFeedback(box, input, intent, "Netačan odgovor", "pitan " + alternative, null, interpretation);
+                host.askAlternative(input);
+            });
+        }
         options.setFillWidth(false);
         box.getChildren().setAll(question, options);
         host.scrollChatToBottom();

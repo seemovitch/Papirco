@@ -138,6 +138,31 @@ public class AppWindow extends Application {
     private final ModelArchive modelArchive = new ModelArchive();
     private ModelArchive.ModelEntry currentModelEntry;
 
+    // Novi modeli (Hugo mini, Zorka 3.0, Zorka MEGA): motor Zorke 2.0 + lokalni Qwen preko llama.cpp (paket llm).
+    // Qwen dobija samo pitanja koja Zorka 2.0 ne razume i vraca komandu; racuna uvek Papirco. activeTier je null dok je
+    // izabran klasicni model (ili dok se Qwen jos pokrece).
+    private final llm.LlmServer llmServer = new llm.LlmServer();
+    private final llm.LlmAssistant llmAssistant =
+            new llm.LlmAssistant(llmServer, new llm.LlmClient(java.time.Duration.ofSeconds(120)), qwenExamples());
+    private volatile llm.LlmTier activeTier;
+    // Zorka 3.0: sazetak i pitanja o tekstu Word/PDF dokumenta, sa proverom protiv dokumenta (llm.DocumentAssistant)
+    private final llm.DocumentAssistant docAssistant =
+            new llm.DocumentAssistant(llmServer, new llm.LlmClient(java.time.Duration.ofSeconds(300)));
+    // Dokle je stigao Qwen za tekuci zahtev (0 nista, 1 prepis poslat Zorki, 2 komanda) i originalni tekst zahteva -
+    // postavljaju se na pocetku zahteva (submitPrompt, askAlternative), ne u processPrompt, jer se prepis obradjuje
+    // istim processPrompt-om. pendingRewrite = {original, prepis, JSON prepisa} za potvrdu korisnika.
+    private volatile int qwenStage;
+    private volatile String qwenOriginal;
+    private volatile String[] pendingRewrite;
+    private static llm.QwenExamples qwenExamples;
+
+    private static synchronized llm.QwenExamples qwenExamples() {
+        if (qwenExamples == null) {
+            qwenExamples = new llm.QwenExamples();
+        }
+        return qwenExamples;
+    }
+
     private DocumentData currentDocument;
     private Document.DocumentType currentDocumentType;
     private String currentDocumentFileName;
@@ -178,6 +203,29 @@ public class AppWindow extends Application {
         @Override
         public ParsedQuery lastInterpretation() {
             return lastInterpretation;
+        }
+
+        @Override
+        public String alternativeModel() {
+            llm.LlmTier tier = activeTier;
+            return tier != null && currentDocument != null && llmServer.running(tier) ? tier.displayName() : null;
+        }
+
+        @Override
+        public void verdict(String input, boolean correct) {
+            rewriteVerdict(input, correct);
+        }
+
+        @Override
+        public void askAlternative(String input) {
+            llm.LlmTier tier = activeTier;
+            runInBackground(() -> {
+                qwenStage = 0;
+                qwenOriginal = input;
+                if (!tryQwen(input, false)) {
+                    log((tier != null ? tier.displayName() : "Qwen") + " ni ovo pitanje ne razume - " + UNSURE_REPLY);
+                }
+            });
         }
 
         @Override
@@ -1630,18 +1678,28 @@ public class AppWindow extends Application {
         for (ModelArchive.ModelEntry entry : availableModels) {
             modelMenu.getItems().add(entry.name());
         }
-        modelMenu.setValue(currentModelEntry.name());
+        // novi modeli (Qwen) idu posle klasicnih, sa potrebnom memorijom u nazivu
+        for (llm.LlmTier tier : llm.LlmTier.values()) {
+            modelMenu.getItems().add(tier.menuLabel());
+        }
+        modelMenu.setValue(currentMenuName());
         modelMenu.valueProperty().addListener((obs, oldName, newName) -> {
             if (newName == null || newName.equals(oldName)) {
                 return;
             }
             // model se ne menja dok pozadinska nit radi sa njim - izbor se vraca na stari
-            if (busy && !newName.equals(currentModelEntry.name())) {
+            if (busy && !newName.equals(currentMenuName())) {
                 refuseWhileBusy();
-                Platform.runLater(() -> modelMenu.setValue(currentModelEntry.name()));
+                Platform.runLater(() -> modelMenu.setValue(currentMenuName()));
                 return;
             }
-            switchModel(newName, availableModels);
+            llm.LlmTier tier = llm.LlmTier.fromName(newName);
+            if (tier == null) {
+                stopLlm();
+                switchModel(newName, availableModels);
+            } else {
+                selectTier(tier, modelMenu, availableModels);
+            }
         });
 
         HBox studioChip = new HBox(6, chipDot, modelMenu);
@@ -1693,7 +1751,11 @@ public class AppWindow extends Application {
         }
         promptField.clear();
         logUser(input);
-        runInBackground(() -> processPrompt(input));
+        runInBackground(() -> {
+            qwenStage = 0;
+            qwenOriginal = input;
+            processPrompt(input);
+        });
     }
 
     // Obrada prompta - radi na pozadinskoj niti (vidi runInBackground); sve sto dira prozor ide preko log/ui/onFx
@@ -1715,6 +1777,12 @@ public class AppWindow extends Application {
                 log(learned);
                 return;
             }
+        }
+
+        // Zorka 3.0: "Sažmi dokument", "Šta piše u ovom ugovoru?" - Zorka ne ume da sazima; radi Qwen, uz proveru brojeva
+        if (documentModelReady() && llm.DocumentAssistant.isSummaryRequest(input)) {
+            summarizeDocument();
+            return;
         }
 
         // "Spoji ove dokumente u eksel" - od modela Zorka 1.1; spaja prikacene POPUNJENE obrasce (.docx) u jedan Excel.
@@ -1787,12 +1855,12 @@ public class AppWindow extends Application {
                 log(UNSURE_REPLY);
                 return;
             }
-            log("Namera: " + predicted + "   Entiteti: " + entities);
+            utils.AppLog.info("Namera: " + predicted + "   Entiteti: " + entities);
             log("(Nijedan dokument nije učitan - prevuci ili odaberi jedan gore.)");
             return;
         }
 
-        log("Namera: " + predicted + "   Entiteti: " + entities);
+        utils.AppLog.info("Namera: " + predicted + "   Entiteti: " + entities); // u cetu samo konacan odgovor
         lastActionUnsure = false;
         runAction(input, predicted, route, formMode);
         if (!lastActionUnsure) {
@@ -1806,9 +1874,190 @@ public class AppWindow extends Application {
         return !model.referencesData(currentDocument, query) && model.extractEntities(query).isEmpty();
     }
 
-    private void replyUnsure() {
+    // Zorka 2.0 ne razume pitanje: uz novi model (Hugo mini / Zorka 3.0 / Zorka MEGA) pitanje dobija Qwen, koji vraca
+    // komandu nad tabelom, a Papirco racuna odgovor; bez njega (ili kad ni on ne razume) - "Nisam siguran..."
+    private void replyUnsure(String query) {
         lastActionUnsure = true;
+        if (tryQwen(query, false)) {
+            return;
+        }
         log(UNSURE_REPLY);
+    }
+
+    // Pitanje za Qwen (Hugo mini / Zorka 3.0 / Zorka MEGA): true kad je on dao odgovor (ispisan, uz pitanje "Da li je
+    // odgovor tacan?"). Podrazumevano Qwen dobija pitanje tek kad Zorka 2.0 kaze "Nisam siguran" (ili kad korisnik na
+    // njen odgovor klikne "Netacan odgovor - pitaj ...") - izmereno (agent.QwenEval): Hugo mini PRVI je bio losiji od
+    // Zorke na postojecim skupovima (34/40, 19/30, 14/20), a Zorka prva pa Hugo mini bolja na slobodnim pitanjima (47/60
+    // naspram 45/60) bez gubitka (40/40, 29/30, 19/20). -Dpapirco.llm.strategy=qwen-first: Qwen prvi (tabele bez paketa
+    // konteksta) - za vece modele, kad merenje pokaze da su bolji od Zorke.
+    //
+    // Qwen koristi Zorkine funkcije, u dva koraka (svaki najvise jednom po zahtevu - qwenStage):
+    //  1. PREPIS: Qwen prepise zahtev jasnim srpskim, recima iz tabele/obrasca ("kolko zaradjuju u bg" -> "Kolika je
+    //     prosecna Plata za Beograd?") i bira akciju (pitanje, izvoz, popuni_obrazac, dopuna_tabele, nepoznato); prepis
+    //     se obradjuje kao obican prompt - Zorka tada koristi SVE sto ume (analitika, kontekst izbora, obrasci, izvoz,
+    //     dopuna tabele, naucena imena). "nepoznato" -> "Nisam siguran...".
+    //  2. KOMANDA: ako Zorka ni prepis ne razume, Qwen daje komandu nad tabelom koju racuna llm.CommandExecutor.
+    private boolean tryQwen(String query, boolean plainTablesOnly) {
+        llm.LlmTier tier = activeTier;
+        if (qwenStage >= 2 || tier == null || currentDocument == null || !llmServer.running(tier)) {
+            return false;
+        }
+        if (plainTablesOnly && (!"qwen-first".equals(System.getProperty("papirco.llm.strategy"))
+                || hasContextPack(currentDocument))) {
+            return false;
+        }
+        String original = qwenOriginal != null ? qwenOriginal : query;
+        // Zorka 3.0, dokument bez tabela (ugovor, zapisnik, pravilnik): pitanje o tekstu, odgovor uz citat iz dokumenta
+        if (qwenStage < 2 && documentModelReady() && currentDocument.getTables().isEmpty()) {
+            qwenStage = 2;
+            return answerFromText(tier, original);
+        }
+        if (qwenStage == 0) {
+            qwenStage = 1;
+            try {
+                String formName = currentFormTemplate != null && currentFormPath != null ? formBaseName(currentFormPath) : null;
+                List<String> formFields = currentFormTemplate != null ? currentFormTemplate.getFields() : null;
+                llm.LlmAssistant.Rewrite rw = llmAssistant.rewrite(currentDocument, formName, formFields, original);
+                if (rw != null && rw.unknown()) {
+                    return false;
+                }
+                if (rw != null && !normalizedEquals(rw.request(), original)) {
+                    utils.AppLog.info(tier.displayName() + " prepis: " + rw.action() + " | " + rw.request());
+                    pendingRewrite = new String[]{original, rw.request(),
+                            llm.Json.write(java.util.Map.of("akcija", rw.action(), "zahtev", rw.request()))};
+                    processPrompt(rw.request());
+                    lastActionUnsure = true; // Zorka je vec pitala za svoj odgovor; ovde se ne pita jos jednom
+                    return true;
+                }
+            } catch (IOException | RuntimeException e) {
+                log(utils.AppLog.warning(tier.displayName() + " nije odgovorio", e));
+                return false;
+            }
+        }
+        qwenStage = 2;
+        return qwenCommand(tier, original);
+    }
+
+    // Izabran model sa dokumentima (Zorka 3.0 / MEGA), pokrenut, i ucitan dokument sa dovoljno teksta
+    private boolean documentModelReady() {
+        llm.LlmTier tier = activeTier;
+        return tier != null && tier.documents() && currentDocument != null && currentDocument.getText() != null
+                && currentDocument.getText().strip().length() >= llm.DocumentAssistant.MIN_TEXT && llmServer.running(tier);
+    }
+
+    private void summarizeDocument() {
+        llm.LlmTier tier = activeTier;
+        lastActionUnsure = true;
+        try {
+            String summary = docAssistant.summarize(currentDocument.getText(), tier.contextTokens());
+            log(summary != null ? summary : UNSURE_REPLY);
+            utils.AppLog.info(tier.displayName() + " sažetak dokumenta: " + (summary != null ? summary.length() + " znakova" : "nema"));
+        } catch (IOException | RuntimeException e) {
+            log(utils.AppLog.warning(tier.displayName() + " nije napravio sažetak", e));
+        }
+    }
+
+    // Odgovor iz teksta dokumenta - prikazuje se samo odgovor; citat (recenica iz dokumenta) ide u dnevnik
+    private boolean answerFromText(llm.LlmTier tier, String question) {
+        try {
+            llm.DocumentAssistant.TextAnswer a = docAssistant.ask(currentDocument.getText(), question, tier.contextTokens());
+            if (a == null) {
+                return false;
+            }
+            lastActionUnsure = true;
+            utils.AppLog.info(tier.displayName() + " odgovor iz dokumenta, citat: " + a.quote());
+            log(a.answer());
+            return true;
+        } catch (IOException | RuntimeException e) {
+            log(utils.AppLog.warning(tier.displayName() + " nije odgovorio", e));
+            return false;
+        }
+    }
+
+    private static boolean normalizedEquals(String a, String b) {
+        java.util.function.Function<String, String> n = s -> utils.grammarUtils.normalizeForMatch(s)
+                .toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", " ").trim();
+        return n.apply(a).equals(n.apply(b));
+    }
+
+    // Korisnik je potvrdio ("Da") odgovor Zorke na prepis koji je dao Qwen - prepis postaje primer za Qwen
+    private void rewriteVerdict(String input, boolean correct) {
+        String[] p = pendingRewrite;
+        if (p == null || !p[1].equals(input) || currentDocument == null) {
+            return;
+        }
+        llm.LlmAssistant.pickTableHeaders(currentDocument, p[0]).ifPresent(h -> qwenExamples().record(h, p[0], p[2], correct));
+        pendingRewrite = null;
+    }
+
+    private boolean qwenCommand(llm.LlmTier tier, String query) {
+        try {
+            llm.LlmAssistant.Result r = llmAssistant.answer(currentDocument, query);
+            if (r == null) {
+                return false;
+            }
+            lastActionUnsure = true; // ne pita i "Da li je ovo bilo uspesno?" za nameru - Qwen ne odlucuje o nameri
+            utils.AppLog.info(tier.displayName() + " tumačenje: " + r.answer().description());
+            log(r.answer().text());
+            utils.AppLog.info(tier.displayName() + " komanda: " + r.command());
+            learning.askQwenFeedback(tier.displayName(),
+                    () -> qwenExamples().record(r.headers(), query, r.command(), true),
+                    () -> {
+                        qwenExamples().record(r.headers(), query, r.command(), false);
+                        runInBackground(() -> {
+                            handleExtraction(query, false);
+                        });
+                    });
+            return true;
+        } catch (IOException | RuntimeException e) {
+            log(utils.AppLog.warning(tier.displayName() + " nije odgovorio", e));
+            return false;
+        }
+    }
+
+    private boolean hasContextPack(DocumentData data) {
+        for (TableData t : data.getTables()) {
+            if (t.getHeaders() != null && !model.dataContext().activePacks(t.getHeaders()).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String currentMenuName() {
+        llm.LlmTier tier = activeTier;
+        return tier != null ? tier.menuLabel() : currentModelEntry.name();
+    }
+
+    // Izbor novog modela: motor je najnovija klasicna verzija (Zorka 2.0, sa svim naucenim), a Qwen se pokrece u
+    // pozadini. Kad model nije instaliran, korisnik dobija tacno sta da preuzme i gde da stavi, a izbor se vraca.
+    private void selectTier(llm.LlmTier tier, ComboBox<String> menu, List<ModelArchive.ModelEntry> models) {
+        if (!llmServer.available(tier)) {
+            log(llmServer.missingDescription(tier));
+            Platform.runLater(() -> menu.setValue(currentMenuName()));
+            return;
+        }
+        activeTier = null;
+        switchModel(modelArchive.latest().name(), models);
+        runInBackground(() -> {
+            log("Pokrećem " + tier.displayName() + " (" + tier.baseModel() + ") - prvo učitavanje može da traje i minut…");
+            try {
+                llmServer.start(tier);
+                activeTier = tier;
+                log(tier.displayName() + " je spreman. Pitanja koja Zorka 2.0 ne razume dobija Qwen model, a računa i dalje Papirco - tačno.");
+            } catch (IOException e) {
+                log(utils.AppLog.userMessage("pokretanju modela " + tier.displayName(), e));
+                ui(() -> menu.setValue(currentModelEntry.name()));
+            }
+        });
+    }
+
+    // Gasi Qwen server (u pozadini - gasenje ume da potraje par sekundi)
+    private void stopLlm() {
+        activeTier = null;
+        Thread t = new Thread(llmServer::stop, "papirco-llm-stop");
+        t.setDaemon(true);
+        t.start();
     }
 
     // Da li je bar jedan od datih .docx fajlova prepoznat POPUNJEN primerak poznatog obrasca
@@ -1850,19 +2099,36 @@ public class AppWindow extends Application {
             return;
         }
         if (unsureAbout(input)) {
-            replyUnsure();
+            replyUnsure(input);
             return;
         }
 
         Map<String, String> results = extractor.process(currentDocument, input);
-        logResults(results);
+        // nista nije pronadjeno za popunjavanje - uz novi model zahtev dobija Qwen (prepis za Zorku); kad i on kaze da zahtev
+        // nema veze sa podacima ("napravi mi kafu"), odgovor je "Nisam siguran..." umesto "obrazac nije napravljen"
+        if (activeTier != null && results.values().stream().allMatch(v -> v == null || v.isBlank())) {
+            replyUnsure(input);
+            return;
+        }
         try {
             Path folder = new Filler().fill(results, exportSubject(input));
-            log(folder != null ? "Obrazac popunjen, rezultati sačuvani u: " + folder : "Ništa nije pronađeno - obrazac nije napravljen.");
+            // jedna konacna poruka: "Pronađeno: 3 reda; Popunjeno, sačuvano u: ..."
+            boolean nothing = results.values().stream().allMatch(v -> v == null || v.isBlank());
+            log(folder == null || nothing ? "Ništa nije pronađeno - obrazac nije napravljen."
+                    : "Pronađeno: " + foundRows(AnswerText.rowCount(results)) + "; Popunjeno, sačuvano u: " + folder);
         } catch (IOException e) {
             log(utils.AppLog.userMessage("upisu na Desktop", e));
         }
     }
+    // "1 red", "3 reda", "12 redova"
+    private static String foundRows(int n) {
+        return String.format(Locale.ROOT, "%,d", n).replace(',', '.') + " " + AnswerText.rows(n);
+    }
+
+    private static String foundPersons(int n) {
+        return String.format(Locale.ROOT, "%,d", n).replace(',', '.') + " " + AnswerText.persons(n);
+    }
+
     private boolean isExcelType(Document.DocumentType type) {
         return type == Document.DocumentType.xlsx || type == Document.DocumentType.xls;
     }
@@ -1918,6 +2184,11 @@ public class AppWindow extends Application {
     // slucaja). Inace pita korisnika da li zeli rezultat pretrage u cetu ili kao novi Excel fajl (samo sa
     // kolonama koje su stvarno koriscene u upitu, ne cela originalna tabela).
     private void handleExtraction(String input) {
+        handleExtraction(input, true);
+    }
+
+    // allowQwen=false: odgovor Zorke 2.0 posle "Ne" na odgovor Qwen-a
+    private void handleExtraction(String input, boolean allowQwen) {
         // Ako prompt IZRICITO kaze odrediste ("... u excel", "... u word"), to je nedvosmislen znak da je
         // ovo IZVOZ pretrage, ne nova izjava o podacima - "opipavanje" da li recenica daje NOVE podatke
         // (fillExcelData) ima smisla SAMO kad odrediste NIJE receno (npr. "Marko Markovic je iz Beograda"
@@ -1936,23 +2207,48 @@ public class AppWindow extends Application {
         PromptRouter.ResultDestination destination = PromptRouter.resultDestination(input);
         String query = destination == PromptRouter.ResultDestination.CHAT && !hasDestinationPhrase(input)
                 ? input : PromptRouter.stripDestination(input);
+        // Novi modeli (Faza 2): pitanje o obicnoj tabeli prvo dobija Qwen; kad on ne razume ili komanda ne odgovara
+        // podacima, odgovara Zorka 2.0 kao i do sada. Tabele sa paketom konteksta (izbori) ostaju Zorki.
+        if (allowQwen && destination == PromptRouter.ResultDestination.CHAT && tryQwen(query, true)) {
+            return;
+        }
+        // Zorka 3.0, dokument bez tabela (ugovor, zapisnik...): odgovara samo Qwen iz teksta, uz proveru citata. Izmereno
+        // (agent.DocEval): Zorkina pretraga teksta 29/51, Qwen sam 49/51 bez ijednog pogresnog odgovora, a Zorka posle
+        // Qwen-ovog "nema u dokumentu" samo dodaje pogresne redove (46/51) - zato tada "Nisam siguran..."
+        if (allowQwen && destination == PromptRouter.ResultDestination.CHAT && documentModelReady()
+                && currentDocument.getTables().isEmpty()) {
+            qwenStage = 2;
+            if (!answerFromText(activeTier, query)) {
+                lastActionUnsure = true;
+                log(UNSURE_REPLY);
+            }
+            return;
+        }
         // "Ko je pobedio na izborima?" ne pominje nijednu vrednost ni kolonu, ali analitika zna odgovor
         if (!analytic && unsureAbout(query)) {
-            replyUnsure();
+            replyUnsure(query);
             return;
         }
         model.clearLastInterpretation();
         switch (destination) {
             case EXCEL -> exportExtractionToExcel(query);
             case WORD -> exportExtractionToWord(query);
-            default -> logResults(extractor.process(currentDocument, query));
+            default -> {
+                Map<String, String> results = extractor.process(currentDocument, query);
+                // "Nista nije pronadjeno" je takodje odustajanje Zorke - pitanje tada dobija Qwen (ako je izabran novi model)
+                boolean nothing = results.values().stream().allMatch(v -> v == null || v.isBlank());
+                if (nothing && tryQwen(query, false)) {
+                    return;
+                }
+                logResults(results);
+            }
         }
         // Tumacenje cele recenice (uslovi, opseg, agregat, kolone) - u dnevnik uvek, korisniku od Zorke 1.6
         ParsedQuery parsed = model.lastInterpretation();
         if (parsed != null) {
             lastInterpretation = parsed.withAction(null, destination.name());
             if (modelAtLeast(1, 6) && !parsed.isEmpty()) {
-                log("Shvatio sam: " + lastInterpretation.describe());
+                utils.AppLog.info("Tumačenje: " + lastInterpretation.describe()); // u cetu samo konacan odgovor
             }
         }
     }
@@ -1993,7 +2289,7 @@ public class AppWindow extends Application {
         }
         try {
             Path file = new Filler().exportWord(table.headers(), table.rows(), exportSubject(input), "izvod");
-            log(file != null ? "Word fajl sačuvan u: " + file : "Ništa nije pronađeno - Word fajl nije napravljen.");
+            log(file != null ? "Pronađeno: " + foundRows(table.rows().size()) + "; Sačuvano u Word: " + file : "Ništa nije pronađeno - Word fajl nije napravljen.");
         } catch (IOException e) {
             log(utils.AppLog.userMessage("upisu Word fajla", e));
         }
@@ -2006,7 +2302,7 @@ public class AppWindow extends Application {
         }
         try {
             Path file = new Filler().exportExcel(table.headers(), table.rows(), exportSubject(input), "izvod");
-            log(file != null ? "Excel fajl sačuvan u: " + file : "Ništa nije pronađeno - Excel fajl nije napravljen.");
+            log(file != null ? "Pronađeno: " + foundRows(table.rows().size()) + "; Sačuvano u Excel: " + file : "Ništa nije pronađeno - Excel fajl nije napravljen.");
         } catch (IOException e) {
             log(utils.AppLog.userMessage("upisu Excel fajla", e));
         }
@@ -2192,19 +2488,9 @@ public class AppWindow extends Application {
     // Upisuje vec razresene vrednosti (jedna mapa polje->vrednost po osobi) u ucitani sablon i cuva fajlove
     private void fillResolved(List<Map<String, String>> resolvedFieldsList) {
         try {
-            log("Pronađeno osoba za popunjavanje: " + resolvedFieldsList.size());
-            // Vrednosti koje ce se STVARNO upisati u polja (prvih nekoliko obrazaca)
+            // vrednosti koje ce biti upisane idu u dnevnik; u cetu je samo konacna poruka
             for (int i = 0; i < Math.min(resolvedFieldsList.size(), 3); i++) {
-                List<String> parts = new ArrayList<>();
-                for (Map.Entry<String, String> e : resolvedFieldsList.get(i).entrySet()) {
-                    if (e.getValue() != null && !e.getValue().isBlank()) {
-                        parts.add(e.getKey() + " = " + e.getValue().replace("\n", " / "));
-                    }
-                }
-                log("  " + (i + 1) + ". " + String.join(" | ", parts));
-            }
-            if (resolvedFieldsList.size() > 3) {
-                log("  ... i još " + (resolvedFieldsList.size() - 3));
+                utils.AppLog.info("Popunjavanje " + (i + 1) + ": " + resolvedFieldsList.get(i));
             }
             // Veliki broj fajlova odjednom ("za sve") trazi potvrdu - inace jedan nespretan prompt zatrpa Desktop
             if (resolvedFieldsList.size() > MAX_FORMS_WITHOUT_CONFIRM) {
@@ -2226,14 +2512,16 @@ public class AppWindow extends Application {
             List<String> skippedFields = currentFormTemplate.getFields().stream()
                     .filter(f -> resolvedFieldsList.stream().noneMatch(r -> r.get(f) != null && !r.get(f).isBlank()))
                     .toList();
-            if (!resolvedFieldsList.isEmpty() && !skippedFields.isEmpty()) {
-                log("Preskočena polja (nema odgovarajuće kolone u bazi ni ukucane vrednosti):\n" + bulletList(skippedFields, 30));
-            }
             boolean isPdf = currentFormPath.toLowerCase(Locale.ROOT).endsWith(".pdf");
             Path folder = isPdf
                     ? new Filler().fillPdfFormForAll(currentFormPath, resolvedFieldsList)
                     : new Filler().fillDocxTemplateForAll(currentFormPath, resolvedFieldsList);
-            log(folder != null ? "Šablon(i) popunjeni i sačuvani u: " + folder : "Nijedno polje sablona nije moglo da se popuni.");
+            // jedna konacna poruka: "Pronađeno: 3 osobe; Popunjeno, sačuvano u: ..." (+ polja koja su ostala prazna)
+            String empty = !resolvedFieldsList.isEmpty() && !skippedFields.isEmpty()
+                    ? " (prazna polja: " + String.join(", ", skippedFields.stream().limit(8).toList())
+                    + (skippedFields.size() > 8 ? ", …" : "") + ")" : "";
+            log(folder != null ? "Pronađeno: " + foundPersons(resolvedFieldsList.size()) + "; Popunjeno, sačuvano u: " + folder + empty
+                    : "Nijedno polje šablona nije moglo da se popuni.");
         } catch (IOException e) {
             log(utils.AppLog.userMessage("popunjavanju sablona", e));
         }
@@ -2324,21 +2612,10 @@ public class AppWindow extends Application {
         return sb.toString();
     }
 
+    // U cetu samo konacan odgovor ("Pronađeno: 5 osoba", "Ukupno Plata (Sektor = Logistika): 911.000"...), bez spiska
+    // redova i entiteta - vidi AnswerText; ceo spisak ide u Excel/Word ("... u excel")
     private void logResults(Map<String, String> results) {
-        StringBuilder sb = new StringBuilder();
-        for (Map.Entry<String, String> entry : results.entrySet()) {
-            if (entry.getValue() == null || entry.getValue().isBlank()) {
-                continue;
-            }
-            if (sb.length() > 0) {
-                sb.append("\n");
-            }
-            sb.append("\"").append(entry.getKey()).append("\":");
-            for (String row : entry.getValue().split(";\\s*")) {
-                sb.append("\n  - ").append(row.trim());
-            }
-        }
-        log(sb.length() > 0 ? sb.toString() : "Ništa nije pronađeno.");
+        log(AnswerText.summarize(results));
     }
 
     private void saveModelQuietly() {

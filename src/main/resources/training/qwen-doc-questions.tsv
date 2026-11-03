@@ -1,0 +1,53 @@
+# Zorka 3.0: pitanja o tekstu dokumenata (training/qwen-docs/*.txt). Kolone: dokument, pitanje, ocekivano ("a && b" -
+# odgovor mora sadrzati sve) ili NEPOZNATO (odgovora nema u dokumentu - tacno je reci "Nisam siguran"). Pokretanje: agent.DocEval
+ugovor	kolika je kirija	450
+ugovor	koliki je depozit	900
+ugovor	do kad traje zakup	28. februara 2026
+ugovor	ko je zakupac	Jelena Marković
+ugovor	koliko je veliki stan	54
+ugovor	do kog dana u mesecu se placa zakupnina	5
+ugovor	koliki je otkazni rok	30
+ugovor	ko placa struju i vodu	zakupac
+ugovor	u kom roku se vraca depozit	15
+ugovor	koliko primeraka ugovora ima	2|dva
+ugovor	da li je dozvoljen ljubimac u stanu	saglasnost
+ugovor	koliko kosta parking mesto	NEPOZNATO
+ugovor	koji je broj telefona zakupodavca	NEPOZNATO
+zapisnik	kad je odrzan sastanak	14. april
+zapisnik	ko je predsedavao sastanku	Milan Jovanović
+zapisnik	koliko je dokumenata skenirano	18.500
+zapisnik	koliki je budzet za nabavku	1.200.000
+zapisnik	ko je zaduzen za nabavku	Nenad Ilić
+zapisnik	koliko zaposlenih ide na obuku	25
+zapisnik	kada je sledeci sastanak	12. maj
+zapisnik	ko nije bio na sastanku	Bojan Savić
+zapisnik	do kada treba zavrsiti skeniranje	30. juna
+zapisnik	koliko skenera se nabavlja	dva|2
+zapisnik	ko je sastavio zapisnik	Ivana Stojković
+zapisnik	koliko je kostao prethodni server	NEPOZNATO
+zapisnik	koja firma je dobila tender	NEPOZNATO
+pravilnik	koliko traje radni dan	8
+pravilnik	koliko dugo traje pauza	30
+pravilnik	koliko dana godisnjeg odmora imam	20
+pravilnik	koliko najvise prekovremenih sati nedeljno	8
+pravilnik	koliko se placa prekovremeni rad	26
+pravilnik	koliko dana mogu da radim od kuce	2
+pravilnik	kada stupa na snagu pravilnik	1. januara 2025
+pravilnik	ko je doneo pravilnik	Zoran Mitrović
+pravilnik	koliko ranije se trazi godisnji odmor	15
+pravilnik	koliko dana placenog odsustva ima	5
+pravilnik	da li se radi subotom	ponedeljka do petka|ne
+pravilnik	kolika je minimalna zarada	NEPOZNATO
+pravilnik	koliko dana bolovanja se placa	NEPOZNATO
+ponuda	kolika je ukupna vrednost ponude sa pdv	1.200.000
+ponuda	koliko racunara se nudi	10
+ponuda	kolika je cena jednog monitora	16.500
+ponuda	koliko traje garancija na stampac	12
+ponuda	koji je rok isporuke	10
+ponuda	do kada vazi ponuda	31. marta 2025
+ponuda	ko je kontakt osoba	Marija Lukić
+ponuda	koliki je pdv	200.000
+ponuda	za koju skolu je ponuda	Vuk Karadžić
+ponuda	koji je rok placanja	30
+ponuda	koliko kosta projektor	NEPOZNATO
+ponuda	koliko kosta dostava	NEPOZNATO

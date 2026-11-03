@@ -19,6 +19,7 @@ regex/deklinacione gramatike, **bez** eksternog LLM-a ili API poziva.
 | Zorka 1.8 | sopstveni vektori reči (kolona po značenju za agregate, glasanje po sličnim rečenicama) | 7d |
 | Zorka 1.9 | analitička pitanja uz kontekst podataka: brojanje, procenti, izlaznost, grupe, sortiranje, pobede, rang liste; pamti o kome je reč i uči nova imena iz razgovora | 7e |
 | **Zorka 2.0** (podrazumevana) | sama zaključuje šta kolone znače u **bilo kojoj** tabeli (iz naziva i vrednosti + opšti rečnik), pa analitička pitanja rade i bez paketa konteksta | 7f |
+| Zorka 3.0 (Qwen3 4B, odeljak 7l) | sažetak i pitanja o tekstu Word/PDF dokumenata uz proveru citata; bolje razumevanje slobodnih pitanja | 7l |
 
 Svaka verzija nasleđuje sve iz prethodnih. Pored toga, za sve verzije važe ubrzanje pretrage (~10×) i podela koda
 na manje klase (odeljak 7c). Tačnost na zlatnim skupovima (upiti koje model nije video u treningu):
@@ -39,7 +40,7 @@ JavaFX 21.0.8 (GUI).
 - **GUI (JavaFX):** pokreni `ui.Launcher` (posebna start-klasa koja zaobilazi "JavaFX runtime components are
   missing" grešku kad se pokreće direktno iz IDE-a bez modularnog classpath-a).
 - **CLI:** pokreni `Main` za interaktivni rad u konzoli (`/file <putanja>`, `/form <putanja>`, `/nauci ...`, `/exit`, prompt).
-- **Testovi:** `mvn test` (78 JUnit testova, vidi "Provera tačnosti"); isto se pokreće automatski na GitHub-u (Windows i Linux) pri svakom push-u — `.github/workflows/tests.yml`.
+- **Testovi:** `mvn test` (106 JUnit testova, vidi "Provera tačnosti"); isto se pokreće automatski na GitHub-u (Windows i Linux) pri svakom push-u — `.github/workflows/tests.yml`.
 - **Ponovno pravljenje vektora reči** (posle izmene `resources/training/domain-text.txt` ili korpusa):
   `java agent.VectorTrainer src/main/resources/vectors/papirco-vectors.bin` (~6 s, uvek isti rezultat za isti tekst).
 - **Lokalni fajlovi** (nastaju pri radu, nisu u git-u): `models/local/` (naučeno stanje modela), `learning-log.tsv`
@@ -493,8 +494,8 @@ Sve posebne komande (ne obični prompt) počinju sa `/`, isto kao slash-komande 
 ### 7a. Dnevnik učenja i regresioni test ("Zorka 1.6")
 - **Strukturirano tumačenje upita** (`agent.ParsedQuery`): pretraga je podeljena na dva koraka — *tumačenje*
   (`TableQuery.planTable`: uslovi kolona = vrednost, negacija, brojni opseg, agregat, kolone za prikaz, pre čitanja ijednog
-  reda) i *izvršavanje* (`TableQuery.executePlan`). Tumačenje cele rečenice se prikazuje ispod odgovora, npr.
-  `Shvatio sam: prosek kolone „Plata“ · uslovi: Grad = Beograd · rezultat: u Excel`, i upisuje u dnevnik.
+  reda) i *izvršavanje* (`TableQuery.executePlan`). Tumačenje cele rečenice (npr. `prosek kolone „Plata“ · uslovi: Grad = Beograd ·
+  rezultat: u Excel`) se upisuje u dnevnik učenja i u `logs/`; u četu je od odeljka 7k samo konačan odgovor.
 - **Dnevnik učenja** (`learning-log.tsv`, lokalno, otvara se u Excelu; `agent.LearningLog`): svaki odgovor na "Da li je
   ovo bilo uspešno odrađeno?" je jedan red — vreme, model, upit, prikazana namera, Da/Ne, ispravna namera, razlog,
   tumačenje i status (`AKTIVNO` = lekcija, `BELESKA` = samo zabeleženo, `ODBIJENO` = odbio regresioni test,
@@ -743,6 +744,165 @@ umesto "red"); izborna pitanja 62/62; zlatni skup namere 48/50; analitička pita
   `Host` interfejsa, kao `LearningController`. Ponašanje je isto (provereno u pravom prozoru: istorija se obnavlja sa
   diska, paneli i dugmad su na mestu).
 
+### 7h. Novi modeli na Qwen-u — Faza 1 (osnova)
+Tri nova modela u meniju modela, posle klasičnih: **Hugo mini** (Qwen3 1.7B ili 0.6B, 4 GB RAM), **Zorka 3.0**
+(Qwen3 4B, 8 GB RAM) i **Zorka MEGA** (Qwen3 8B ili 14B, 16 GB RAM). Sve je besplatno i za komercijalnu upotrebu:
+Qwen3 (Apache 2.0) radi lokalno preko llama.cpp servera (MIT), bez interneta.
+
+- **Kako radi:** motor je Zorka 2.0 (sa svim naučenim). Pitanje koje Zorka 2.0 ne razume (gde bi rekla "Nisam
+  siguran…") dobija Qwen, ali on **ne računa** — vraća samo komandu nad tabelom (`llm.TableCommand`: operacija prosek /
+  zbir / najveći / najmanji / broj / spisak, kolona, uslovi, grupisanje, redosled, limit). Komandu izvršava Papirco
+  (`llm.CommandExecutor`), pa su brojevi uvek tačni bez obzira na veličinu modela. Nazivi kolona su JSON šemom
+  zaključani na zaglavlja tabele (llama.cpp tada ne može da izmisli kolonu); neispravan odgovor se ponavlja jednom sa
+  razlogom, a "nepoznato" ili drugi neuspeh daje "Nisam siguran da mogu to da uradim.". Odgovor počinje sa
+  "Shvatio sam (Hugo mini): …", a komanda ide u dnevnik (od odeljka 7k samo u dnevnik).
+- **Instalacija modela** (nisu u git-u, `/llm/` je u `.gitignore`): u folder `llm/` (u instaliranoj aplikaciji
+  `%LOCALAPPDATA%\Papirco\llm`) raspakuj Windows arhivu llama.cpp servera (`llama-server.exe` sa `.dll` fajlovima, sa
+  GitHub stranice ggml-org/llama.cpp → Releases), a Qwen3 model u GGUF formatu (npr. Q4_K_M) sačuvaj kao
+  `llm/models/hugo-mini.gguf`, `zorka-3.0.gguf` ili `zorka-mega.gguf`. Izbor modela koji nije instaliran ispisuje tačno
+  šta nedostaje i gde, a izbor se vraća na prethodni. Server se pokreće pri izboru (samo na 127.0.0.1, slobodan port,
+  dnevnik u `logs/llama-server.log`) i gasi pri izboru klasičnog modela ili zatvaranju aplikacije.
+- **Razvoj bez preuzimanja:** `PAPIRCO_LLM_URL=http://127.0.0.1:8080` (ili `-Dpapirco.llm.url=...`) koristi već
+  pokrenut OpenAI-kompatibilan server umesto da ga pokreće.
+- **Provereno:** 13 novih testova (`llm.CommandExecutorTest`, `llm.LlmAssistantTest` — sa lažnim llama.cpp serverom
+  istog HTTP oblika: šema kolona, isključeno "razmišljanje", ponovni pokušaj, padežni oblik vrednosti "Novom Sadu" →
+  "Novi Sad"), ukupno 91/91; u pravom prozoru: meni sa novim modelima, poruka za neinstaliran model, pitanje na koje
+  Zorka 2.0 kaže "Nisam siguran" ("kakav je raspored zaposlenih") dobija tačan odgovor preko Qwen puta, povratak na
+  Zorku 2.0 gasi server. Pravi Qwen model je isproban u Fazi 2 (odeljak 7i).
+
+### 7i. Novi modeli na Qwen-u — Faza 2 (Hugo mini, izmereno sa pravim Qwen3 1.7B)
+**Hugo mini** = Zorka 2.0 + Qwen3-1.7B (`Qwen3-1.7B-Q8_0.gguf` sa zvanične Qwen stranice na Hugging Face, Apache 2.0)
+preko llama.cpp b12069 (Vulkan izdanje, MIT). Na RTX 3060 Ti odgovor stiže za **~0,8 s**; samo na procesoru (Ryzen 5
+3500X, 6 jezgara) ~14 s — zato se preporučuje Vulkan izdanje: koristi grafičku karticu kad je ima, inače procesor.
+
+**Merenje** (`agent.QwenEval`, novi skup `training/qwen-free-questions.tsv`: 60 slobodno napisanih pitanja — bez
+kvačica, sleng, "bg", greške u kucanju, 3 pitanja van tabele — nad šest test tabela; tačan odgovor se računa iz tačne
+komande; pravilo: novi model ne sme biti lošiji od Zorke 2.0 ni na jednom postojećem skupu):
+
+| Skup | Zorka 2.0 | Hugo mini prvi, pa Zorka | **Zorka prva, pa Hugo mini** (podrazumevano) |
+|---|---|---|---|
+| `qwen-free-questions.tsv` (60) | 45/60 | 44/60 | **47/60** |
+| `auto-questions.tsv` (40) | 40/40 | 34/40 | **40/40** |
+| `auto-heldout.tsv` (30) | 29/30 | 19/30 | **29/30** |
+| `auto-heldout2.tsv` (20) | 19/20 | 15/20 | **19/20** |
+
+Prvo merenje (Hugo mini prvi, bez ispravki): 38/60, 30/40, 16/30 — model od 1,7 milijardi parametara nije dovoljno
+pouzdan da odlučuje pre Zorke. Zato je **podrazumevano Zorka prva**: Qwen dobija pitanje kad Zorka 2.0 kaže "Nisam
+siguran" ili "Ništa nije pronađeno", i kad korisnik na odgovor Zorke klikne **Ne → "Netačan odgovor - pitaj Hugo mini"**
+(tako se popravlja i slučaj kad Zorka sigurno odgovori pogrešno: "kolko u proseku zaradjuju ljudi iz bg-a" → Zorka:
+prosek Bonusa; Hugo mini: prosek plate u Beogradu 134.857,14 — provereno u pravom prozoru sa pravim modelom).
+`-Dpapirco.llm.strategy=qwen-first` pušta Qwen prvi (samo tabele bez paketa konteksta) — za veće modele (Zorka 3.0,
+MEGA), kad merenje pokaže da su bolji od Zorke.
+
+- **Komanda se proverava protiv podataka** (`LlmAssistant.groundingProblem`): vrednost iz uslova mora da postoji u
+  koloni (uz padeže), brojevi se porede samo u brojčanoj koloni, prosek/zbir traže brojčanu kolonu. Inače drugi pokušaj
+  dobija razlog i spisak postojećih vrednosti ("„bg” ne postoji u koloni „Grad” (postojeće: Beograd, Novi Sad, Niš…)").
+  Kolone sa najviše 15 različitih vrednosti se u opisu tabele navode cele.
+- **Ispravke čestih grešaka malog modela** (izmerene, `LlmAssistant.repair` / `addMentionedValue`): "prosek po
+  gradovima" → model nabroji sve gradove kao uslove (ne odgovara nijednom redu) → postaje grupisanje po toj koloni;
+  "!=" bez reči odricanja u pitanju ("od Tehnomarketa") → "="; zaboravljen uslov ("kolko ima garsonjera" → kolona Tip
+  bez uslova) → dodaje se vrednost iz pitanja kad se poklapa sa tačno jednom vrednošću kolone.
+- **Uči iz potvrda bez treniranja** (`llm.QwenExamples`, fajl `llm-primeri.tsv`): posle odgovora Qwen-a asistent pita
+  "Da li je odgovor tačan?". "Da" čuva pitanje i (ispravljenu) komandu; sledeći put, nad tabelom sa bar pola istih
+  kolona, do 4 najsličnija potvrđena pitanja idu modelu kao primeri. "Ne" briše primer i prikazuje odgovor Zorke 2.0.
+- **Poznata ograničenja Hugo mini:** meša najveći/najmanji kod slenga ("najmatoriji" → najmanje godine) i ponekad bira
+  pogrešnu kolonu (Min. zaliha umesto Kol.); tumačenje je u dnevniku (`logs/`), a pogrešan odgovor se ispravlja sa
+  "Ne". Veći modeli (Zorka 3.0 = Qwen3 4B, MEGA = 8B) su sledeći korak.
+- **Ispravljena greška otkrivena pravim modelom:** server je pokretan u folderu `llm/` sa relativnom putanjom modela, pa
+  ga nije nalazio — sada se predaju apsolutne putanje.
+- 6 novih testova (`llm.QwenPhase2Test`), ukupno 97/97.
+
+### 7j. Qwen koristi Zorkine funkcije
+Qwen više ne radi pored Zorke, nego **kroz nju**: kad Zorka odustane ("Nisam siguran", "Ništa nije pronađeno",
+popunjavanje bez rezultata) ili korisnik klikne "Netačan odgovor - pitaj Hugo mini", Qwen **prepiše zahtev** jasnim
+srpskim, sa nazivima kolona i vrednostima iz tabele (i poljima učitanog obrasca), i izabere akciju (`pitanje`, `izvoz`,
+`popuni_obrazac`, `dopuna_tabele`, `nepoznato`) — `LlmAssistant.rewrite`. Prepis se obrađuje kao običan prompt, pa Zorka
+koristi **sve** svoje funkcije: analitiku, kontekst izbora, obrasce, izvoz u Excel/Word, dopunu tabele, naučena imena.
+Prepis ide u dnevnik (`logs/`), a u četu je samo Zorkin konačan odgovor (odeljak 7k). Tek ako Zorka ni
+prepis ne razume, Qwen daje komandu nad tabelom (odeljak 7i). "nepoznato" ("napravi mi kafu") → "Nisam siguran da mogu to
+da uradim.". Kad korisnik potvrdi ("Da") Zorkin odgovor na prepis, prepis se čuva kao primer za Qwen (`llm-primeri.tsv`),
+a "Ne" ga briše.
+
+Izmereno sa pravim Qwen3 1.7B (`agent.QwenEval`, Z = Zorka sama, ZK = Zorka pa Qwen komanda, **ZPK = Zorka pa Qwen
+prepis za Zorku pa komanda** — podrazumevano, PZK = Qwen prepis za svaki zahtev pre Zorke):
+
+| Skup | Z | ZK | **ZPK** | PZK |
+|---|---|---|---|---|
+| `qwen-free-questions.tsv` | 45/60 | 47/60 | **48/60** | 47/60 |
+| `auto-questions.tsv` | 40/40 | 40/40 | **40/40** | 39/40 |
+| `auto-heldout.tsv` | 29/30 | 29/30 | **29/30** | 25/30 |
+| `auto-heldout2.tsv` | 19/20 | 19/20 | **19/20** | 18/20 |
+
+Prosečno ~0,3 s po pitanju (RTX 3060 Ti). Kad Qwen koristi Zorkine funkcije, i "Qwen prvi" je mnogo bolji nego sa
+sopstvenim komandama (25/30 naspram 19/30), ali i dalje lošiji od Zorke na postojećim skupovima — zato ostaje ZPK.
+Primer: "ko je najmatoriji u firmi" — Zorka odustane, Hugo mini prepiše u "Ko je najstariji u firmi?", Zorka odgovori
+tačno (Dušan Krstić, 62); ranije je Hugo mini sopstvenom komandom dao najmlađeg. Provereno u pravom prozoru sa pravim
+modelom: taj primer, "bg" preko dugmeta "Netačan odgovor - pitaj Hugo mini" (134857,14) i "napravi mi kafu" → "Nisam
+siguran…". Uputstvo modelu ne sadrži gotove primere pitanja iz drugih tabela — mali model ih je prepisivao ("ima li neki
+auto na gas" → "Ko ima najveću platu?"); primeri se prave iz kolona učitane tabele.
+Nije provereno u prozoru: `popuni_obrazac` i `dopuna_tabele` preko prepisa (rade kroz isti processPrompt, ali bez merenja).
+
+### 7k. Samo konačan odgovor u četu
+Ranije je četu prethodila linija "Namera: AGGREGATE_QUERY   Entiteti: [...]", odgovor je bio spisak pronađenih redova,
+a ispod "Shvatio sam: …". Sada asistent piše **samo konačan odgovor** (`ui.AnswerText` pravi ga od rezultata modela):
+
+| Zahtev | Odgovor u četu |
+|---|---|
+| "Koliko radnika ima u Novom Sadu?" | Pronađeno: 10 zaposlenih (Grad = Novi Sad) |
+| "kolko nas ima u nisu" (pretraga redova) | Pronađeno: 5 osoba |
+| "Ko ima najveću platu?" | Najveća vrednost (Plata): Kristina Gajić - 179.000 |
+| "Koliko ukupno zarađuju u logistici?" | Ukupno Plata (Sektor = Logistika): 911.000 |
+| "Prosečna plata po sektorima" | Prosek Plata po Sektor: 1. Finansije - 150.500, 2. Marketing - 130.000 … (svaka grupa u svom redu) |
+| "rasporedi radnike po sektorima" | Sektor: Prodaja (10), Logistika (9), Finansije (8), Marketing (3) |
+| "izdvoj sve iz beograda u excel" | Pronađeno: 7 redova; Sačuvano u Excel: … |
+| popunjavanje obrasca iz baze | Pronađeno: 3 osobe; Popunjeno, sačuvano u: … (prazna polja: …) |
+| zahtev van podataka | Nisam siguran da mogu to da uradim. |
+
+Brojevi u odgovoru dobijaju tačku za hiljade (godine i kratki brojevi ne); ceo spisak i dalje ide u Excel/Word ("… u
+excel"). Namera, entiteti, tumačenje upita, prepis koji je dao Qwen i vrednosti upisane u obrazac idu u dnevnik
+(`logs/`, dnevnik učenja). Isti stil imaju i odgovori Qwen komande ("Pronađeno: 2 reda", "Najveća vrednost (Godine):
+Dušan, Krstić - 62"). Provereno na svih 150 pitanja iz test skupova i 12 izbornih pitanja (RIK.xlsx), i u pravom
+prozoru sa pravim Qwen modelom; merenje (odeljak 7j) je isto: 48/60, 40/40, 29/30, 19/20. 4 nova testa
+(`ui.AnswerTextTest`), ukupno 102/102.
+
+### 7l. Zorka 3.0 — Faza 3 (Qwen3 4B, dokumenti)
+**Zorka 3.0** = Zorka 2.0 + Qwen3-4B (`Qwen3-4B-Q4_K_M.gguf`, zvanična Qwen stranica na Hugging Face, Apache 2.0, 2,5 GB,
+`llm/models/zorka-3.0.gguf`). Pored svega što radi Hugo mini (odeljci 7i–7j), Zorka 3.0 radi sa **tekstom Word/PDF
+dokumenata** (`llm.DocumentAssistant`), uz proveru protiv dokumenta da ništa ne izmisli:
+
+- **Sažetak** ("sažmi ovaj ugovor", "šta piše u ovom dokumentu", "o čemu se radi"): 3–5 rečenica — strane, iznosi,
+  datumi, rokovi. Svaki broj iz sažetka mora postojati u dokumentu; inače drugi pokušaj sa razlogom, a rečenice sa brojem
+  kog i dalje nema se izbacuju. Dugačak dokument se sažima po delovima, pa se delovi spoje.
+- **Pitanje o tekstu** ("koliko košta dodatna izmena"): model vraća odgovor **i doslovnu rečenicu iz dokumenta** na kojoj
+  se zasniva; Papirco proverava da ta rečenica zaista postoji u dokumentu (bez obzira na kvačice i interpunkciju) i da su
+  svi brojevi iz odgovora u njoj. Ako ne — "Nisam siguran da mogu to da uradim.". U četu je samo odgovor ("5.000
+  dinara"), citat ide u dnevnik. Dugačak dokument: modelu idu samo pasusi najsličniji pitanju.
+- Kod dokumenta bez tabela odgovara samo Zorka 3.0 (Zorkina pretraga teksta tu vraća pogrešne redove); tabele i
+  obrasci rade kao kod Hugo mini (Zorka prva, pa prepis za Zorku, pa komanda). Hugo mini nema rad sa dokumentima.
+
+**Merenje** (`agent.DocEval`; 5 dokumenata u `training/qwen-docs/`: ugovor o zakupu, zapisnik, pravilnik, ponuda, ugovor
+o delu; Z = Zorkina pretraga teksta, Q = Zorka 3.0, ZQ = Zorka pa 3.0, QZ = 3.0 pa Zorka):
+
+| Skup | Z | **Q** | ZQ | QZ |
+|---|---|---|---|---|
+| `qwen-doc-questions.tsv` (51, od toga 8 bez odgovora u tekstu) | 29/51 | **49/51**, 0 pogrešnih | 33/51 | 46/51 |
+| `qwen-doc-heldout.tsv` (16, **novi dokument, pokrenut jednom, ništa podešavano**) | 9/16 | **15/16**, 1 pogrešan | 11/16 | 15/16 |
+| sažeci (5) | — | **5/5** sa svim činjenicama, **5/5** bez izmišljenih brojeva | — | — |
+
+Uputstvo za pitanja je podešeno na prvom skupu (sinonimi "kirija = zakupnina", uslovi u odgovoru, "bolovanje nije
+plaćeno odsustvo"), zato je pošten broj drugi skup. Jedini pogrešan odgovor: "koliko para dobija dizajner" → 40.000
+(prva rata) umesto 96.000 (cela naknada) — citat je stvaran, pa ga provera ne hvata. ~0,8–0,9 s po pitanju, ~3 s po
+sažetku (RTX 3060 Ti).
+
+Tabele (`agent.QwenEval`, kao 7j): Zorka 3.0 u podrazumevanom redu (Zorka prva) **51/60** na slobodnim pitanjima (Hugo
+mini 48/60, Zorka 2.0 45/60), bez gubitka (40/40, 29/30, 19/20); "Qwen prvi" je i sa 4B lošiji na postojećim skupovima
+(35/40, 25/30, 17/20), pa i za Zorku 3.0 ostaje Zorka prva.
+
+Provereno u pravom prozoru sa pravim modelom i pravim .docx ugovorom: sažetak, tri pitanja (5.000 dinara; do 20.
+oktobra 2025; naručilac plaća porez), PIB izvođača (nema ga u ugovoru) → "Nisam siguran…", zatim Excel tabela u istoj
+sesiji ("kolko nas ima u nisu" → 5 osoba, "ko je najmatoriji u firmi" → Dušan Krstić, 62). Novi testovi:
+`llm.DocumentAssistantTest` (4), ukupno 106/106.
+
 ### 8. GUI (JavaFX)
 - **Gornja traka** (fiksna dok se čet skroluje): logo, **Izvezi razgovor** (čet u `.txt`) i **Podešavanja**
   (modal).
@@ -770,8 +930,8 @@ umesto "red"); izborna pitanja 62/62; zlatni skup namere 48/50; analitička pita
   samo kad je nesiguran; inače prikazuje samo dugme "Nije dobro?", vidi odeljak 7b). "Da" uči taj primer; "Ne" pita
   zašto ("Podaci nisu ispravno uneseni", "Pogrešno popunjeno", "Drugo" + slobodan tekst). "Pogrešno popunjeno" uči
   nameru koju korisnik izabere; svi odgovori se beleže u dnevnik učenja `learning-log.tsv` (lokalno, vidi odeljak 7a).
-- **"Shvatio sam: …"** (od Zorke 1.6) — ispod odgovora na pitanje o podacima asistent ispiše kako je razumeo upit
-  (uslovi, opseg, agregat, kolone, odredište).
+- **Samo konačan odgovor** (odeljak 7k) — u četu nema linija "Namera: … Entiteti: …" ni "Shvatio sam: …" ni spiska
+  pronađenih redova; tumačenje upita ide u dnevnik učenja i u `logs/`.
 - **Podešavanja:** slajder veličine teksta poruka asistenta (14–17 px; menja samo slova u porukama, ne veličinu polja);
   pamti se u `settings.dat`. Prazna polja učitanog šablona se ispisuju kao lista, jedno ispod drugog.
 - **Kartica "Popuni formular"** — dok je aktivan model "Zorka 1.1" ili noviji (meni modela dole levo), prevlačenje ili izbor
@@ -826,7 +986,8 @@ kućice, tekst koji se dodaje ispod naslova) — do sada jedini način da se tak
 | `form` | `Filler` (popunjavanje `.docx`/`.pdf`/budžet `.xlsx`, izvoz Excela, izlazni folderi), `PdfTemplateFields` (mapa polja, šabloni vrednosti, nazivi polja i nadimci za ugrađene PDF šablone), `DocxFormTemplates` (položaj polja u Word/Excel obrascima), `DocxFormFiller` (upis u Word obrasce), `DocxFormReader` (obrnuto — čitanje vrednosti nazad iz već popunjenog Word obrasca, "Zorka 1.1"), `DocumentStructureScanner` (spisak blokova praznog dokumenta sa predlogom vrste polja, za Uređivač šablona), `TemplateArchive`/`CustomTemplateCodec`/`CustomTemplatePackage` (registar, (de)serijalizacija i `.papirco-template` pakovanje sopstvenih šablona), `RuntimeTemplateRegistry` (sopstveni šablon prepoznat u tekućoj sesiji) |
 | `parser`, `service` | Čitanje Excel/Word/PDF u `DocumentData` (tabele + tekst); veliki `.xlsx` (od 1 MB) se čita u toku, red po red |
 | `model` | `Document`, `DocumentData`, `TableData`, `TextData`, `FormTemplate` (polja, šabloni vrednosti, nazivi polja) |
-| `utils` | `AppLog` (dnevnik grešaka u `logs/`, razumljive poruke sa oznakom greške), `grammarUtils` (ćirilica↔latinica, dijakritici, padeži), `NameNormalizer` (ime/prezime u nominativ), `docUtils` |
+| `llm` | Novi modeli na Qwen-u (odeljak 7h): `LlmTier` (Hugo mini, Zorka 3.0, Zorka MEGA), `LlmServer` (pokretanje/gašenje llama.cpp servera), `LlmClient` (HTTP, JSON šema), `LlmAssistant` (opis tabele i primeri za model), `TableCommand` (komanda i šema), `CommandExecutor` (tačno računanje), `Json` |
+| `utils` | `AppPaths` (gde se čuvaju lokalni fajlovi: projekat ili `%LOCALAPPDATA%\Papirco`), `AppLog` (dnevnik grešaka u `logs/`, razumljive poruke sa oznakom greške), `grammarUtils` (ćirilica↔latinica, dijakritici, padeži), `NameNormalizer` (ime/prezime u nominativ), `docUtils` |
 | `resources` | `vectors/` (sopstveni vektori reči), `training/` (korpus, domenski tekst, razvojni i zlatni skupovi), `templates/` (ugrađeni PDF šabloni), `fonts/` (Liberation Sans), `ui/` (CSS, logo, ikonice) |
 
 ## Provera tačnosti
@@ -837,7 +998,7 @@ repozitorijumu su JUnit testovi (`src/test/java`, pokretanje `mvn test`) za čit
 srpskom/nemačkom jeziku sistema), prepoznavanje spajanja i glagola popunjavanja, prompt koji asistent ne ume da
 izvrši, Excel obrazac budžeta i bezbedan uvoz šablona, tumačenje upita (`ParsedQuery`), dnevnik učenja
 (uvoz starog `feedback.tsv`, zaboravljanje), regresioni test i prag tačnosti na zlatnom skupu, obeležja Zorke 1.7 i
-karantin, keš i brza provera poređenja, sopstveni vektori reči, analitička pitanja i kontekst podataka, značenje kolona bez paketa konteksta, format modela, čitanje velikog Excel-a i poruke o greškama (78 testova).
+karantin, keš i brza provera poređenja, sopstveni vektori reči, analitička pitanja i kontekst podataka, značenje kolona bez paketa konteksta, format modela, čitanje velikog Excel-a i poruke o greškama, novi modeli na Qwen-u, konačan odgovor u četu, dokumenti (106 testova).
 
 - **Nalog za uplatu** (`trening_uplatnica.xlsx`, 100 redova): 9 načina pisanja prompta × 100 redova (nominativ,
   padež, bez dijakritika, `Nalog_Za_Uplatu`, prezime pa ime, VELIKA SLOVA…) — namera, prepoznavanje šablona,

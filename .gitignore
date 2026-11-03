@@ -57,3 +57,7 @@ bin/
 /kontekst.tsv
 /kontekst.tsv.tmp
 /logs/
+
+# lokalni jezicki modeli (llama.cpp server i Qwen .gguf fajlovi, vise GB) - vidi llm.LlmServer
+/llm/
+/llm-primeri.tsv

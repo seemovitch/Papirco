@@ -1,0 +1,7 @@
+# Zorka 3.0: sazetak dokumenta mora da pomene ove cinjenice (kolone: dokument, cinjenice odvojene sa " && ";
+# "a|b" = bilo koja), a svi brojevi iz sazetka moraju postojati u dokumentu. Pokretanje: agent.DocEval
+ugovor	zakup && Petrovi && Markovi && 450 && 900
+zapisnik	14. april|14.04 && skenir && 1.200.000|1200000 && obuk
+pravilnik	40 && 20 && 30 && Alfa Trade
+ponuda	Tehno Servis && Vuk Karadžić && 1.200.000|1200000 && 10
+ugovor-o-delu	Zeleni Niš && Kostić && 96.000|96000 && 20. oktobra|20.10
