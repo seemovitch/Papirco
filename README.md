@@ -50,7 +50,15 @@ JavaFX 21.0.8 (GUI).
 - **Windows instaler:** `installer\build-installer.cmd [verzija] [putanja do mvn.cmd] [-SkipTests]` (npr.
   `installer\build-installer.cmd 3.0 "C:\alati\maven\bin\mvn.cmd" -SkipTests`) pravi `target\installer\PapircoSetup.exe`
   (~88 MB): Maven (testovi, jar, biblioteke) → `jlink` (sopstvena Java, samo potrebni moduli) → `jpackage` (`Papirco.exe`,
-  korisniku ne treba instalirana Java) → IExpress (deo Windows-a) pakuje sve u jedan setup. jlink i jpackage pokreće
+  korisniku ne treba instalirana Java) → **instalacioni program u izgledu Papirco-a** (`installer\setup\PapircoSetup.cs`,
+  preveden C# kompajlerom koji je deo Windows-a, .NET Framework 4: tamni prozor bez okvira sa senkom, logo i ikonica,
+  zlatna dugmad, izbor foldera, prečica na radnoj površini po izboru, sopstvena traka napretka, ekran "Papirco je
+  instaliran" sa "Pokreni Papirco"; ikonica Papirco-a i na samom `PapircoSetup.exe`). Ako C# kompajlera nema, pravi se
+  jednostavniji IExpress paket. Program za uklanjanje je **kopija istog fajla** (`Uninstall.exe /uninstall` u folderu
+  programa): zaseban nepotpisan `Uninstall.exe` je Smart App Control (uključen na ovom računaru) blokirao, pa Papirco ne bi
+  mogao da se ukloni; kopija instalera dobija istu odluku kao instaler koji je već smeo da se pokrene. Uklanjanje pita da
+  li da obriše i naučeno (podrazumevano ne), a folder programa briše posle izlaska. Tiho: `PapircoSetup.exe /quiet
+  [/dir:folder]`, `Uninstall.exe /uninstall /quiet`. jlink i jpackage pokreće
   `cmd`, ne PowerShell skript: na ovom računaru zaštita Windows-a ne dozvoljava programu koga je pokrenuo PowerShell skript
   (`-File`) da upiše `ucrtbase.dll` (AccessDeniedException; isti jlink iz cmd-a, bash-a ili `powershell -Command` radi).
   Gde to ne smeta, ide i sve iz PowerShell-a: `installer\build-installer.ps1` (podrazumevano `-Stage all`). Licence
@@ -59,7 +67,11 @@ JavaFX 21.0.8 (GUI).
   aplikacije" (deinstalacija pita da li da obriše i naučeno). Instalirana aplikacija čuva lokalne fajlove iz spiska
   iznad u `%LOCALAPPDATA%\Papirco` (`utils.AppPaths`) i tamo pri pokretanju kopira fabričke modele; pokrenuta iz
   projekta radi kao i do sada, u radnom direktorijumu. Fajl nije digitalno potpisan, pa Windows pri prvom pokretanju
-  upozorava ("Više informacija" → "Ipak pokreni"). Tiha instalacija/deinstalacija: `install.ps1 -Quiet` / `uninstall.ps1 -Quiet`.
+  upozorava ("Više informacija" → "Ipak pokreni"); uz uključen Smart App Control nepotpisan program može i da bude
+  blokiran - za prodaju je potreban sertifikat za potpisivanje koda.
+  Provereno: instalacija kroz prozor u probni folder (svi ekrani, prečice, unos 3.0, pokrenut instalirani Papirco), tiha
+  instalacija i tiho uklanjanje (folder, unos i prečice uklonjeni); prava instalacija 2.0 na ovom računaru je posle
+  provere vraćena tačno kako je bila.
 
 **Arhiva modela** (`agent.ModelArchive`) — naučeno stanje (intenti/entiteti/aliasi) čuva se kao verzija u `models/`,
 popisana u `models/models.txt` (naziv verzije → `.bin` fajl → vreme). Prva verzija se zove

@@ -113,7 +113,31 @@ $installText = $installText -replace "\`$version = '[^']*'", "`$version = '$Vers
     [IO.File]::ReadAllText((Join-Path $here 'uninstall.ps1'), [Text.Encoding]::UTF8), $utf8Bom)
 Copy-Item (Join-Path $here 'install.cmd') $payload -Force
 
-Step 'IExpress: PapircoSetup.exe'
+# Instalacioni program u izgledu Papirco-a (installer\setup\PapircoSetup.cs): tamni prozor, logo, zlatna dugmad, sopstvena
+# traka napretka, ikonica Papirco-a na .exe fajlu i isti takav Uninstall.exe. Prevodi ga C# kompajler koji je deo Windows-a
+# (.NET Framework 4). Ako ga nema, pravi se jednostavniji IExpress paket (ispod).
+$setup = Join-Path $build 'PapircoSetup.exe'
+if (Test-Path $setup) { Remove-Item $setup -Force }
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if (Test-Path $csc) {
+    Step 'Instalacioni program (izgled Papirco-a): PapircoSetup.exe'
+    $ui = Join-Path $root 'src\main\resources\ui'
+    $versionFile = Join-Path $build 'version.txt'
+    [IO.File]::WriteAllText($versionFile, $Version, [Text.Encoding]::ASCII)
+    # program za uklanjanje je kopija istog fajla (instaler ga kopira u folder programa i pokrece sa /uninstall), da bi ga
+    # Smart App Control / SmartScreen tretirali isto kao instaler koji je vec smeo da se pokrene
+    $common = @('/nologo', '/target:winexe', '/codepage:65001', '/optimize', "/win32icon:$ico",
+        '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll',
+        "/resource:$(Join-Path $ui 'papirco-logo.png'),logo.png", "/resource:$(Join-Path $ui 'ikonica-256.png'),icon.png",
+        "/resource:$versionFile,version.txt")
+    $source = Join-Path $here 'setup\PapircoSetup.cs'
+    Run $csc ($common + @("/resource:$zip,Papirco.zip", "/out:$setup", $source))
+    Write-Host ''
+    Write-Host ("Gotovo: {0} ({1:N1} MB)" -f $setup, ((Get-Item $setup).Length / 1MB)) -ForegroundColor Green
+    exit 0
+}
+
+Step 'IExpress: PapircoSetup.exe (nema C# kompajlera - jednostavniji paket)'
 # IExpress ne podnosi duge putanje - koristi se kratak (8.3) oblik foldera
 $short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($build).ShortPath
 $sed = @"
@@ -163,8 +187,6 @@ SourceFiles0=$short\payload\
 "@
 $sedFile = Join-Path $build 'papirco.sed'
 [IO.File]::WriteAllText($sedFile, $sed, [Text.Encoding]::Default)
-$setup = Join-Path $build 'PapircoSetup.exe'
-if (Test-Path $setup) { Remove-Item $setup -Force }
 $p = Start-Process (Join-Path $env:SystemRoot 'System32\iexpress.exe') -ArgumentList "/N /Q $short\papirco.sed" -Wait -PassThru
 if ($p.ExitCode -ne 0 -or -not (Test-Path $setup)) { throw "IExpress nije uspeo (izlazni kod $($p.ExitCode))" }
 
