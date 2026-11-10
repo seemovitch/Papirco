@@ -668,3 +668,40 @@
     -fx-pref-width: 16;
     -fx-pref-height: 16;
 }
+/* Linija napretka iznad polja za prompt (ui.ProgressLine): sta Papirco radi i koliko je gotovo */
+.progress-line {
+    -fx-padding: 0 2 0 2;
+}
+
+.progress-task {
+    -fx-text-fill: #daa35c;
+    -fx-font-size: 12.5px;
+    -fx-font-weight: bold;
+}
+
+.progress-counts {
+    -fx-text-fill: rgba(255, 255, 255, 0.85);
+    -fx-font-size: 12px;
+}
+
+.progress-time {
+    -fx-text-fill: rgba(255, 255, 255, 0.55);
+    -fx-font-size: 12px;
+}
+
+.progress-bar-line {
+    -fx-pref-height: 6px;
+}
+
+.progress-bar-line > .track {
+    -fx-background-color: rgba(255, 255, 255, 0.10);
+    -fx-background-radius: 3px;
+    -fx-background-insets: 0;
+}
+
+.progress-bar-line > .bar {
+    -fx-background-color: #daa35c;
+    -fx-background-radius: 3px;
+    -fx-background-insets: 0;
+    -fx-padding: 3px;
+}

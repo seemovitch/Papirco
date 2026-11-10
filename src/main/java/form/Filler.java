@@ -39,6 +39,20 @@ public class Filler {
 
     private static final int MAX_FILE_NAME_LENGTH = 80;
 
+    // napredak popunjavanja vise obrazaca (gotovo, ukupno) - za liniju napretka u prozoru; null = bez javljanja
+    private java.util.function.BiConsumer<Integer, Integer> progress;
+
+    public Filler withProgress(java.util.function.BiConsumer<Integer, Integer> listener) {
+        this.progress = listener;
+        return this;
+    }
+
+    private void reportProgress(int done, int total) {
+        if (progress != null) {
+            progress.accept(done, total);
+        }
+    }
+
     // Predlozi koji u srpskom OBAVEZNO traze genitiv (npr. "iz Beograda", ne "iz Beograd") - ako labela
     // neposredno pre praznog polja zavrsava jednim od njih, upisana vrednost se prvo deklinira u genitiv
     private static final Pattern GENITIVE_PREPOSITION_BEFORE_BLANK = Pattern.compile("\\b(iz|od|do|kod|bez|posle)\\s*$", Pattern.CASE_INSENSITIVE);
@@ -233,7 +247,9 @@ public class Filler {
     public Path fillDocxTemplateForAllTo(String templatePath, List<Map<String, String>> allFieldValues, Path folder) throws IOException {
         boolean wroteAny = false;
         int count = 0;
+        int index = 0;
         for (Map<String, String> fieldValues : allFieldValues) {
+            reportProgress(index++, allFieldValues.size());
             byte[] filled = fillDocxBytes(templatePath, fieldValues);
             if (filled == null) {
                 continue;
@@ -306,7 +322,9 @@ public class Filler {
     public Path fillPdfFormForAll(String templatePath, List<Map<String, String>> allFieldValues, Path folder) throws IOException {
         boolean wroteAny = false;
         int count = 0;
+        int index = 0;
         for (Map<String, String> fieldValues : allFieldValues) {
+            reportProgress(index++, allFieldValues.size());
             byte[] filled = fillPdfBytes(templatePath, fieldValues);
             if (filled == null) {
                 continue;

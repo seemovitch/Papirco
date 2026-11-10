@@ -363,6 +363,8 @@ public class AppWindow extends Application {
     private boolean soundEnabled = false;
     // Ceo tekst razgovora (obican tekst, ne UI cvorovi) - koristi se za izvoz u .txt preko gornje trake
     private final List<String> chatTranscript = new ArrayList<>();
+    // Linija napretka iznad polja za prompt (vidi ProgressLine)
+    private final ProgressLine progress = new ProgressLine();
 
     private final List<Label> assistantTexts = new ArrayList<>();
     private int assistantFontSize = MIN_FONT_SIZE;
@@ -853,6 +855,7 @@ public class AppWindow extends Application {
         try {
             Document.DocumentType type = docUtils.determineType(file.getName());
             Document document = new Document(file.getName(), file.getAbsolutePath(), type);
+            progress.phase("Učitavam " + file.getName() + "…");
             currentDocument = new DocumentService().parse(document);
             currentDocumentType = type;
             currentDocumentFileName = file.getName();
@@ -982,7 +985,9 @@ public class AppWindow extends Application {
             List<TableData> tables = new ArrayList<>();
             StringBuilder text = new StringBuilder();
             Document.DocumentType lastType = null;
+            int loaded = 0;
             for (File file : attachedDocuments) {
+                progress.step("Učitavam " + file.getName(), loaded++, attachedDocuments.size());
                 Document.DocumentType type = docUtils.determineType(file.getName());
                 DocumentData parsed = new DocumentService().parse(new Document(file.getName(), file.getAbsolutePath(), type));
                 tables.addAll(parsed.getTables());
@@ -1191,7 +1196,9 @@ public class AppWindow extends Application {
             form.DocxFormTemplates.Definition def = null;
             List<Map<String, String>> rows = new ArrayList<>();
 
+            int readForms = 0;
             for (File f : files) {
+                progress.step("Čitam popunjene obrasce", readForms++, files.size());
                 try (InputStream in = Files.newInputStream(f.toPath());
                      org.apache.poi.xwpf.usermodel.XWPFDocument filledDoc = new org.apache.poi.xwpf.usermodel.XWPFDocument(in)) {
                     String key = form.DocxFormReader.detectTemplate(filledDoc);
@@ -1740,7 +1747,8 @@ public class AppWindow extends Application {
         HBox actionRow = new HBox(studioChip, spacer, sendButton);
         actionRow.setAlignment(Pos.CENTER_LEFT);
 
-        VBox container = new VBox(12, promptField, actionRow);
+        // linija napretka (vidljiva samo dok Papirco radi) - sta radi i koliko je gotovo
+        VBox container = new VBox(12, progress, promptField, actionRow);
         container.getStyleClass().add("prompt-container");
         container.setPadding(new Insets(14, 16, 14, 16));
 
@@ -1783,6 +1791,7 @@ public class AppWindow extends Application {
         runInBackground(() -> {
             qwenStage = 0;
             qwenOriginal = input;
+            progress.phase(ASSISTANT_NAME + " obrađuje zahtev…");
             processPrompt(forZorka(input));
         });
     }
@@ -1948,6 +1957,7 @@ public class AppWindow extends Application {
             if (attachedDocuments.size() > 1) {
                 Map<String, agent.WordCounter.Count> perFile = new LinkedHashMap<>();
                 for (File f : attachedDocuments) {
+                    progress.step("Brojim reč „" + term + "”", perFile.size(), attachedDocuments.size());
                     Document.DocumentType type = docUtils.determineType(f.getName());
                     DocumentData d = new DocumentService().parse(new Document(f.getName(), f.getAbsolutePath(), type));
                     perFile.put(f.getName(), agent.WordCounter.count(d, term, type != Document.DocumentType.pdf));
@@ -2012,6 +2022,7 @@ public class AppWindow extends Application {
             try {
                 String formName = currentFormTemplate != null && currentFormPath != null ? formBaseName(currentFormPath) : null;
                 List<String> formFields = currentFormTemplate != null ? currentFormTemplate.getFields() : null;
+                progress.phase(tier.displayName() + " prepisuje zahtev za Zorku…");
                 llm.LlmAssistant.Rewrite rw = llmAssistant.rewrite(currentDocument, formName, formFields, original);
                 if (rw != null && rw.unknown()) {
                     return false;
@@ -2020,6 +2031,7 @@ public class AppWindow extends Application {
                     utils.AppLog.info(tier.displayName() + " prepis: " + rw.action() + " | " + rw.request());
                     pendingRewrite = new String[]{original, rw.request(),
                             llm.Json.write(java.util.Map.of("akcija", rw.action(), "zahtev", rw.request()))};
+                    progress.phase(ASSISTANT_NAME + " obrađuje prepisan zahtev…");
                     processPrompt(rw.request());
                     lastActionUnsure = true; // Zorka je vec pitala za svoj odgovor; ovde se ne pita jos jednom
                     return true;
@@ -2050,7 +2062,9 @@ public class AppWindow extends Application {
     private boolean compareFiles(String input) {
         try {
             List<llm.MegaAssistant.NamedTable> files = new ArrayList<>();
+            int read = 0;
             for (File f : attachedDocuments) {
+                progress.step("Čitam fajlove za poređenje", read++, attachedDocuments.size());
                 DocumentData d = new DocumentService().parse(new Document(f.getName(), f.getAbsolutePath(),
                         docUtils.determineType(f.getName())));
                 if (!d.getTables().isEmpty()) {
@@ -2060,6 +2074,7 @@ public class AppWindow extends Application {
             if (files.size() < 2) {
                 return false;
             }
+            progress.phase(activeTier.displayName() + " poredi " + files.size() + " fajla…");
             String result = megaAssistant.compare(files, input);
             lastActionUnsure = true;
             log(result != null ? result : UNSURE_REPLY);
@@ -2075,6 +2090,7 @@ public class AppWindow extends Application {
         llm.LlmTier tier = activeTier;
         lastActionUnsure = true;
         try {
+            progress.phase(tier.displayName() + " piše tekst…");
             llm.MegaAssistant.Written w = megaAssistant.write(currentDocument, input, tier.contextTokens());
             if (w == null) {
                 log(UNSURE_REPLY);
@@ -2092,6 +2108,7 @@ public class AppWindow extends Application {
     private boolean runPlan(String input) {
         List<String> steps;
         try {
+            progress.phase(activeTier.displayName() + " deli zahtev na korake…");
             steps = megaAssistant.plan(currentDocument, input);
         } catch (IOException | RuntimeException e) {
             log(utils.AppLog.warning(activeTier.displayName() + " nije razložio zahtev", e));
@@ -2103,7 +2120,9 @@ public class AppWindow extends Application {
         utils.AppLog.info(activeTier.displayName() + " koraci: " + steps);
         inPlan = true;
         try {
-            for (String step : steps) {
+            for (int i = 0; i < steps.size(); i++) {
+                String step = steps.get(i);
+                progress.step("Korak " + (i + 1) + ": " + step, i, steps.size());
                 qwenStage = 0;
                 qwenOriginal = step;
                 processPrompt(step);
@@ -2119,6 +2138,7 @@ public class AppWindow extends Application {
         llm.LlmTier tier = activeTier;
         lastActionUnsure = true;
         try {
+            progress.phase(tier.displayName() + " pravi sažetak dokumenta…");
             String summary = docAssistant.summarize(currentDocument.getText(), tier.contextTokens());
             log(summary != null ? summary : UNSURE_REPLY);
             utils.AppLog.info(tier.displayName() + " sažetak dokumenta: " + (summary != null ? summary.length() + " znakova" : "nema"));
@@ -2130,6 +2150,7 @@ public class AppWindow extends Application {
     // Odgovor iz teksta dokumenta - prikazuje se samo odgovor; citat (recenica iz dokumenta) ide u dnevnik
     private boolean answerFromText(llm.LlmTier tier, String question) {
         try {
+            progress.phase(tier.displayName() + " traži odgovor u dokumentu…");
             llm.DocumentAssistant.TextAnswer a = docAssistant.ask(currentDocument.getText(), question, tier.contextTokens());
             if (a == null) {
                 return false;
@@ -2162,6 +2183,7 @@ public class AppWindow extends Application {
 
     private boolean qwenCommand(llm.LlmTier tier, String query) {
         try {
+            progress.phase(tier.displayName() + " pravi komandu nad tabelom…");
             llm.LlmAssistant.Result r = llmAssistant.answer(currentDocument, query);
             if (r == null) {
                 return false;
@@ -2282,6 +2304,9 @@ public class AppWindow extends Application {
                             bar.setProgress(frac);
                             status.setText(status.getText().replaceFirst(" - \\d.*$", "") + " - " + txt);
                         });
+                        // linija napretka: procenat u hiljaditim delovima (tacno i za fajlove od vise GB)
+                        AppWindow.this.progress.percent("Preuzimam " + tier.displayName() + " (" + llm.ModelCatalog.size(done) + " od "
+                                + llm.ModelCatalog.size(all) + ")", frac);
                     }
                 };
                 java.util.function.Consumer<String> say = s -> Platform.runLater(() -> {
@@ -2332,7 +2357,9 @@ public class AppWindow extends Application {
     private void startTier(llm.LlmTier tier, ComboBox<String> menu) {
             log("Pokrećem " + tier.displayName() + " (" + tier.baseModel() + ") - prvo učitavanje može da traje i minut…");
             try {
+                progress.phase("Pokrećem " + tier.displayName() + "…");
                 llmServer.start(tier);
+                progress.phase("Merim brzinu modela " + tier.displayName() + "…");
                 activeTier = tier;
                 log(tier.displayName() + " je spreman. Pitanja koja Zorka 2.0 ne razume dobija Qwen model, a računa i dalje Papirco - tačno.");
                 // bez graficke kartice veliki model je desetinama puta sporiji (izmereno: MEGA ~3,7 tok/s na procesoru)
@@ -2585,6 +2612,7 @@ public class AppWindow extends Application {
             return;
         }
         try {
+            progress.phase("Pravim Word fajl (" + table.rows().size() + " redova)…");
             Path file = new Filler().exportWord(table.headers(), table.rows(), exportSubject(input), "izvod");
             log(file != null ? "Pronađeno: " + foundRows(table.rows().size()) + "; Sačuvano u Word: " + file : "Ništa nije pronađeno - Word fajl nije napravljen.");
         } catch (IOException e) {
@@ -2598,6 +2626,7 @@ public class AppWindow extends Application {
             return;
         }
         try {
+            progress.phase("Pravim Excel fajl (" + table.rows().size() + " redova)…");
             Path file = new Filler().exportExcel(table.headers(), table.rows(), exportSubject(input), "izvod");
             log(file != null ? "Pronađeno: " + foundRows(table.rows().size()) + "; Sačuvano u Excel: " + file : "Ništa nije pronađeno - Excel fajl nije napravljen.");
         } catch (IOException e) {
@@ -2810,9 +2839,10 @@ public class AppWindow extends Application {
                     .filter(f -> resolvedFieldsList.stream().noneMatch(r -> r.get(f) != null && !r.get(f).isBlank()))
                     .toList();
             boolean isPdf = currentFormPath.toLowerCase(Locale.ROOT).endsWith(".pdf");
+            Filler filler = new Filler().withProgress((done, all) -> progress.step("Popunjavam obrasce", done, all));
             Path folder = isPdf
-                    ? new Filler().fillPdfFormForAll(currentFormPath, resolvedFieldsList)
-                    : new Filler().fillDocxTemplateForAll(currentFormPath, resolvedFieldsList);
+                    ? filler.fillPdfFormForAll(currentFormPath, resolvedFieldsList)
+                    : filler.fillDocxTemplateForAll(currentFormPath, resolvedFieldsList);
             // jedna konacna poruka: "Pronađeno: 3 osobe; Popunjeno, sačuvano u: ..." (+ polja koja su ostala prazna)
             String empty = !resolvedFieldsList.isEmpty() && !skippedFields.isEmpty()
                     ? " (prazna polja: " + String.join(", ", skippedFields.stream().limit(8).toList())
@@ -2993,12 +3023,14 @@ public class AppWindow extends Application {
             return false;
         }
         setBusy(true);
+        progress.start("Radim…");
         worker.submit(() -> {
             try {
                 task.run();
             } catch (Throwable t) {
                 log(utils.AppLog.userMessage("obradi zahteva", t));
             } finally {
+                progress.finish();
                 ui(() -> setBusy(false));
             }
         });
