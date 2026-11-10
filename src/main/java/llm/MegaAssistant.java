@@ -230,7 +230,7 @@ public final class MegaAssistant {
         if (facts == null || facts.isBlank()) {
             return null;
         }
-        String system = "Ti si deo programa Papirco. Napiši na srpskom jeziku ono što korisnik traži (izveštaj, dopis, pismo, "
+        String system = "Ti si deo programa Papirco. Napiši na " + utils.I18n.answerLanguage() + " jeziku ono što korisnik traži (izveštaj, dopis, pismo, "
                 + "odgovor...), poslovnim stilom, kratko i jasno. Koristi SAMO činjenice ispod: ne dodaj imena, datume, iznose ni "
                 + "brojeve kojih tamo nema; brojeve prepiši tačno. Gde nedostaje podatak (potpis, datum, adresa), stavi oznaku u "
                 + "uglastim zagradama, npr. [Ime i prezime]. naslov: kratak naslov dokumenta.\n\nČINJENICE:\n" + facts;

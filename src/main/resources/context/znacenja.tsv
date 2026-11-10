@@ -19,7 +19,7 @@ bonus|bonusi|nagrada|stimulacija|premija	MERA	bonus|nagrada|stimulacija|premija
 plata|plate|zarada|bonus|sektor|odeljenje|radno mesto|pozicija|staz|zaposlenja|datum zaposlenja	RED	zaposleni|zaposlenih|zaposlena|radnik|radnika|radnici|radnica|ljudi|ljudima|osoba|osobe	zaposlenih
 
 # --- osobe ---
-godine|starost|uzrast|broj godina|godine starosti	MERA	godine|godina|starost|starosti|uzrast	prosek
+godine|starost|uzrast|broj godina|godine starosti	MERA	godine|godina|starost|starosti|uzrast|years|age	prosek
 godine|starost|uzrast|broj godina|godine starosti	VISE	najstariji|najstarija|najstarije|najstarijeg|najstarijih
 godine|starost|uzrast|broj godina|godine starosti	MANJE	najmladji|najmladja|najmladje|najmladjeg|najmladjih
 staz|radni staz|godine staza	MERA	staz|staza|iskustvo|iskustva	prosek
@@ -67,3 +67,51 @@ kilometraza|predjeni kilometri|kilometri|km|predjeno	MERA	kilometraza|kilometraz
 snaga|snaga motora|ks|kw|konjskih snaga	MERA	snaga|snage|snagu|konja|konjskih snaga|ks|kw	prosek
 snaga|snaga motora|ks|kw|konjskih snaga	VISE	najjaci|najjaca|najjace|najsnazniji|najsnaznija|najsnaznije
 snaga|snaga motora|ks|kw|konjskih snaga	MANJE	najslabiji|najslabija|najslabije
+
+# --- engleski nazivi kolona (Papirco na engleskom, vidi agent.EnglishPrompt): fraze su engleske, uz srpske reci
+#     koje EnglishPrompt daje za opste reci ("best" -> "najbolji") ---
+salary|salaries|wage|wages|pay|earnings|income|gross salary|net salary	MERA	salary|salaries|wage|wages|pay|paid|earn|earns|earned|earning|earnings|income|makes|plata|zarada|zaradjuje	prosek
+salary|salaries|wage|wages|pay|earnings|income	VISE	best paid|highest paid|top paid|best-paid|highest-paid|najplaceniji
+salary|salaries|wage|wages|pay|earnings|income	MANJE	worst paid|lowest paid|least paid|lowest-paid
+bonus|bonuses|reward|premium	MERA	bonus|bonuses|reward|rewards|premium
+salary|wage|bonus|department|position|job title|hire date|hired|employee|employee id|seniority	RED	employees|employee|workers|worker|people|person|persons|staff|zaposleni|zaposlenih|ljudi	employees
+age|years|years old|age years	MERA	age|ages|years|old|years old	prosek
+age|years|years old|age years	VISE	oldest|older|najstariji|najstarija
+age|years|years old|age years	MANJE	youngest|younger|najmladji|najmladja
+seniority|experience|years of service	MERA	seniority|experience|years of service	prosek
+seniority|experience|years of service	VISE	most experienced|longest serving
+city|town|place|location|municipality|residence	GRUPA	city|cities|town|towns|place|places|location|locations
+department|division|unit|sector|team	GRUPA	department|departments|division|divisions|unit|units|sector|sectors|team|teams
+position|job title|role|title|function	GRUPA	position|positions|job title|role|roles|title
+price|prices|unit price|price per unit|selling price|cost|unit cost|purchase price	MERA	price|prices|cost|costs|costing|priced	prosek
+price|prices|unit price|price per unit|selling price|cost|unit cost|purchase price	VISE	most expensive|priciest|expensive|najskuplji
+price|prices|unit price|price per unit|selling price|cost|unit cost|purchase price	MANJE	cheapest|least expensive|cheap|najjeftiniji
+quantity|qty|pieces|amount in stock|stock|in stock|units	MERA	quantity|quantities|qty|pieces|piece|units|sold|sells|selling|in stock|stock
+total|amount|total amount|value|total value|revenue|turnover|sales amount|invoice amount|sum|due|amount due	MERA	revenue|revenues|turnover|amount|amounts|value|values|spent|spend|spends|spending|brings|brought|owe|owes|owed|income|takings
+total|amount|total amount|value|total value|revenue|turnover|invoice amount	VELICINA	size
+customer|client|customers|clients|buyer|company|customer name	GRUPA	customer|customers|client|clients|buyer|buyers|company|companies
+supplier|suppliers|vendor|vendors|manufacturer|provider	GRUPA	supplier|suppliers|vendor|vendors|manufacturer|manufacturers|provider
+category|categories|type|kind|group|product group|cat	GRUPA	category|categories|type|types|kind|kinds|group|groups
+product|item|goods|service|item name|product name	GRUPA	product|products|item|items|goods|service|services
+status|payment status|paid	GRUPA	status|statuses
+invoice|invoices|invoice number|invoice no|invoice amount	RED	invoice|invoices|bill|bills|receipt|receipts	invoices
+item|items|item name|product name|item code|product code	RED	item|items|article|articles|product|products|piece|pieces	items
+order|orders|order number|order no	RED	order|orders	orders
+payment|payments|payment number|payer	RED	payment|payments	payments
+grade|grades|average grade|gpa|grade average|mark|marks	MERA	grade|grades|average|gpa|mark|marks|score	prosek
+grade|grades|average grade|gpa|grade average|mark|marks	VISE	best|top|highest grade|best student|najbolji
+grade|grades|average grade|gpa|grade average|mark|marks	MANJE	worst|weakest|lowest grade|najlosiji
+ects|points|credits|credit points|ects points	MERA	ects|points|point|credits|credit|credit points
+major|program|study program|course|class|field of study	GRUPA	major|majors|program|programs|programme|course|courses|class|classes
+student id|student number|index|grade|average grade|ects|major|year of study|study program	RED	student|students|pupil|pupils	students
+year built|year of construction|construction year|built|year made|model year|year of manufacture	MERA	year built|built|construction|manufactured|made
+year built|year of construction|construction year|built|year made|model year|year of manufacture	VISE	newest|latest|most recent|najnoviji
+year built|year of construction|construction year|built|year made|model year|year of manufacture	MANJE	oldest|najstariji
+area|surface|size|square meters|m2|sqm|square feet|sq ft|floor area	MERA	area|surface|square meters|m2|sqm|square feet	prosek
+area|surface|size|square meters|m2|sqm|floor area	VISE	most spacious|largest|biggest
+area|surface|size|square meters|m2|sqm|floor area	VELICINA	size
+rooms|number of rooms|bedrooms	MERA	rooms|room|bedrooms|bedroom	prosek
+mileage|kilometers|kilometres|km|miles|odometer|distance	MERA	mileage|kilometers|kilometres|km|miles|driven	prosek
+power|horsepower|hp|kw|engine power	MERA	power|horsepower|hp|kw	prosek
+power|horsepower|hp|kw|engine power	VISE	most powerful|strongest
+power|horsepower|hp|kw|engine power	MANJE	least powerful|weakest

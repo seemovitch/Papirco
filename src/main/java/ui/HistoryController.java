@@ -196,7 +196,7 @@ final class HistoryController {
             return;
         }
         Alert confirm = new Alert(AlertType.CONFIRMATION);
-        confirm.setTitle("Brisanje istorije");
+        confirm.setTitle(utils.I18n.t("Brisanje istorije"));
         confirm.setHeaderText(null);
         confirm.setContentText("Obrisati celu istoriju fajlova (" + historyEntries.size() + ")?\nOvo se ne može poništiti. "
                 + "Sami fajlovi na disku i trenutno učitani dokumenti ostaju netaknuti.");

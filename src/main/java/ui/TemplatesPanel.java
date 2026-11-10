@@ -159,8 +159,8 @@ final class TemplatesPanel {
     // "Popuni formular", isto kao za ugradjene.
     private void chooseUserTemplates() {
         FileChooser chooser = new FileChooser();
-        chooser.setTitle("Dodaj šablone");
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Šabloni (Word, PDF, Excel)", "*.docx", "*.doc", "*.pdf", "*.xlsx", "*.xls"));
+        chooser.setTitle(utils.I18n.t("Dodaj šablone"));
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(utils.I18n.t("Šabloni (Word, PDF, Excel)"), "*.docx", "*.doc", "*.pdf", "*.xlsx", "*.xls"));
         List<File> files = chooser.showOpenMultipleDialog(host.window());
         if (files == null || files.isEmpty()) {
             return;
@@ -329,10 +329,10 @@ final class TemplatesPanel {
     private void exportCustomTemplate(TemplateArchive.TemplateEntry entry) {
         TemplateArchive archive = new TemplateArchive();
         FileChooser chooser = new FileChooser();
-        chooser.setTitle("Izvezi šablon");
+        chooser.setTitle(utils.I18n.t("Izvezi šablon"));
         chooser.setInitialDirectory(new Filler().resolveDesktop().toFile());
         chooser.setInitialFileName(entry.name() + " - šablon.papirco-template");
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Papirco šablon", "*.papirco-template"));
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(utils.I18n.t("Papirco šablon"), "*.papirco-template"));
         File target = chooser.showSaveDialog(host.window());
         if (target == null) {
             return;
@@ -349,8 +349,8 @@ final class TemplatesPanel {
     // registruje ga pod njegovim sopstvenim nazivom (iz template.properties) i odmah ga dodaje u panel
     private void importCustomTemplate() {
         FileChooser chooser = new FileChooser();
-        chooser.setTitle("Uvezi šablon");
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Papirco šablon", "*.papirco-template"));
+        chooser.setTitle(utils.I18n.t("Uvezi šablon"));
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(utils.I18n.t("Papirco šablon"), "*.papirco-template"));
         File picked = chooser.showOpenDialog(host.window());
         if (picked == null) {
             return;

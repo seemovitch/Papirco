@@ -39,25 +39,32 @@ public final class ColumnSense {
             Map.entry("dat", "datum"), Map.entry("min", "minimalna"), Map.entry("max", "maksimalna"),
             Map.entry("sif", "sifra"), Map.entry("kom", "komad"), Map.entry("vr", "vrednost"), Map.entry("cen", "cena"),
             Map.entry("dob", "dobavljac"), Map.entry("naz", "naziv"), Map.entry("pros", "prosecna"),
-            Map.entry("izn", "iznos"), Map.entry("mag", "magacin"), Map.entry("proiz", "proizvod"));
+            Map.entry("izn", "iznos"), Map.entry("mag", "magacin"), Map.entry("proiz", "proizvod"),
+            // engleske skracenice (Papirco na engleskom)
+            Map.entry("qty", "quantity"), Map.entry("cat", "category"), Map.entry("amt", "amount"), Map.entry("avg", "average"),
+            Map.entry("pcs", "pieces"), Map.entry("desc", "description"), Map.entry("no", "number"), Map.entry("num", "number"));
 
     // Reci koje ne nose znacenje kolone (ne postaju fraze): "Naziv artikla" -> "artikla", "Ukupno" -> nista
     private static final Set<String> GENERIC = Set.of("naziv", "ime", "prezime", "broj", "sifra", "id", "oznaka", "kod",
             "i", "po", "u", "za", "od", "na", "sa", "ukupno", "ukupna", "ukupan", "prosecna", "prosecan", "prosecno",
             "prosek", "jedinicna", "minimalna", "maksimalna", "datum", "rsd", "din", "dinara", "eur", "evra", "kom", "komad", "komadu",
-            "komada");
+            "komada",
+            "name", "number", "code", "the", "of", "per", "in", "total", "average", "unit", "date", "usd", "gbp", "pcs", "pieces");
 
     // Reci koje smeju da stoje uz kljuc recnika: "Cena PO KOMADU", "JED. cena", "PROSECNA ocena", "Plata (RSD)"
     private static final Set<String> FILLER = Set.of("po", "u", "za", "od", "sa", "na", "i", "komadu", "komad",
             "jedinicna", "ukupna", "ukupno", "ukupan", "prosecna", "prosecan", "prosek", "neto", "bruto", "mesecna",
             "mesecno", "godisnja", "godisnje", "rsd", "din", "dinara", "eur", "evra", "naziv", "broj", "stanju", "iznos",
             "osnovna", "trenutna", "trenutno",
+            "per", "unit", "total", "average", "of", "the", "in", "net", "gross", "monthly", "annual", "yearly", "usd", "gbp", "name",
+            "number", "amount", "current", "base",
             // jedinice mere u nazivu: "Snaga (KS)", "Kvadratura (m2)", "Masa kg"
             "ks", "kw", "km", "m2", "kg", "cm", "mm", "l");
 
     // Reci u nazivu koje znace sifru/broj dokumenta - takva kolona se ne sabira i ne prosecuje
     private static final Set<String> ID_WORDS = Set.of("id", "sifra", "indeks", "indeksa", "jmbg", "pib", "maticni",
-            "telefon", "oznaka", "kod", "sifre", "racuna", "fakture", "porudzbine", "ugovora", "dokumenta", "registracija");
+            "telefon", "oznaka", "kod", "sifre", "racuna", "fakture", "porudzbine", "ugovora", "dokumenta", "registracija",
+            "code", "sku", "invoice", "order", "phone", "contract", "document", "registration", "account");
 
     private static final Pattern DATE = Pattern.compile("\\d{1,2}[./-]\\d{1,2}[./-]\\d{2,4}\\.?|\\d{4}-\\d{2}-\\d{2}.*");
 
@@ -123,7 +130,8 @@ public final class ColumnSense {
         // kolona sa nazivom reda: tekst skoro bez ponavljanja, pre svega "Ime"/"Naziv"; inace sifra (broj fakture)
         int label = -1;
         for (int c = 0; c < headers.size() && label < 0; c++) {
-            if (roles[c] == Role.NAZIV && hws.get(c).stream().anyMatch(w -> w.equals("ime") || w.equals("naziv") || w.equals("prezime"))) {
+            if (roles[c] == Role.NAZIV && hws.get(c).stream().anyMatch(w -> w.equals("ime") || w.equals("naziv") || w.equals("prezime")
+                    || w.equals("name") || w.equals("surname"))) {
                 label = c;
             }
         }

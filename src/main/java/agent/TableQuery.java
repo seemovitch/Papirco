@@ -1192,7 +1192,8 @@ final class TableQuery {
     }
 
     private static final Set<String> IDENTIFIER_HEADER_WORDS = Set.of("id", "rbr", "redni", "sifra", "kod", "model",
-            "poziv", "postanski", "telefon", "tel", "jmbg", "pib", "zip", "indeks");
+            "poziv", "postanski", "telefon", "tel", "jmbg", "pib", "zip", "indeks",
+            "code", "sku", "phone", "postal", "no");
 
     // Header kolone koja nosi oznaku/sifru (ne kolicinu): "ID", "Postanski broj", "Sifra placanja", "Model"...
     private boolean isIdentifierHeader(String header) {

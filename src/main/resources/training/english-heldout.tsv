@@ -1,0 +1,53 @@
+# English held-out: napisano PRE prevodioca (agent.EnglishPrompt) i ne koristi se za podesavanje - meri se samo
+# (pitanja iz auto-heldout.tsv i auto-heldout2.tsv, slobodno napisana na engleskom, nad tabelama "ZE", "FE", ...).
+# tabela<TAB>pitanje<TAB>ocekivano (delovi odvojeni sa " && ")
+ZE	Who is the best paid worker?	Kristina && 179000
+ZE	Who gets the smallest salary?	Ana && 88000
+ZE	How many people work in logistics?	9
+ZE	How many employees are from Kragujevac?	8
+ZE	Average salary per city	Belgrade && 134857,14
+ZE	Which department has the lowest average salary?	Logistics && 101222,22
+ZE	How much do employees in finance earn in total?	1204000
+ZE	How many employees are over 50 years old?	9
+ZE	How many workers didn't get a bonus?	4
+ZE	Average age by department	Finance && 46,13
+ZE	Rank departments by average salary	Finance && 150500
+ZE	What is the total salary in marketing?	390000
+FE	Which customer spent the least?	Delta && 718000
+FE	How many invoices does customer Alfa have?	9
+FE	How much does Beta Trade owe?	665000
+FE	What is the total unpaid amount?	1711400
+FE	Which category brings the most revenue?	Electronics && 4925000
+FE	Revenue per customer	Omega && 1525700
+FE	How many laptops were sold?	43
+FE	Which invoice has the biggest amount?	F-2024-003 && 760000
+SE	How many students are there in economics?	12
+SE	Which major has the best average?	Management && 9,26
+SE	How many students are in the first year?	11
+SE	Best student in computer science	Nemanja && 9,64
+SE	Average ECTS points per major	Management && 129
+ME	Which item has the fewest pieces?	Hammer && 11
+ME	How many items does supplier Hardware Plus have?	8
+ME	Which items are below the minimum stock?	Silicone && Jigsaw && Cable && Switch && Gloves
+ME	Average price by category	Safety && 10750
+ME	Which item from the tools category do we have the most of?	Screwdriver && 379
+NE	Which property is the most expensive?	Vojvode Stepe 32 && 512000
+NE	How many houses are there?	9
+NE	Average price by city	Belgrade && 303150
+NE	How many studios are in Novi Sad?	4
+NE	Which is the biggest house?	Nemanjina 54 && 223
+NE	Total value of all properties in Belgrade	2425200
+NE	How many properties cost more than 300000?	300000 && 7
+NE	Which is the oldest building?	Njegoševa 38 && 1962
+NE	Average area by type	House && 167,89
+NE	Which city has the cheapest properties?	Kragujevac && 137155,56
+AE	Which car is the cheapest?	Fiat && 2500
+AE	Which car has the highest mileage?	291734
+AE	Average price by make	Volkswagen && 14633,33
+AE	How many cars have a diesel engine?	11
+AE	How many cars have more than 200000 km?	200000 && 7
+AE	Which model has the highest average power?	Golf && 150
+AE	Total price of all Skodas	96700
+AE	Newest car	Octavia && 2022
+AE	Sort cars by price	18300
+AE	Average mileage for diesel	145438,55

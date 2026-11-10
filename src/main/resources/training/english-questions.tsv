@@ -1,0 +1,43 @@
+# English (Papirco u engleskom jeziku): ista pitanja kao auto-questions.tsv, napisana na engleskom, nad istim tabelama
+# sa engleskim nazivima kolona i vrednostima (AutoTables "ZE", "FE", ...). Skup za podesavanje prevoda (agent.EnglishPrompt).
+# tabela<TAB>pitanje<TAB>ocekivano (delovi odvojeni sa " && ")
+ZE	Who has the highest salary?	Kristina && 179000
+ZE	Who earns the most?	Kristina && 179000
+ZE	Who has the lowest salary?	Ana && 88000
+ZE	Who is the oldest employee?	62
+ZE	Who is the youngest?	23
+ZE	How many employees work in sales?	10
+ZE	How many workers are there in Novi Sad?	10
+ZE	Average salary by department	Finance && 150500
+ZE	Which department has the highest average salary?	Finance && 150500
+ZE	What is the total of bonuses?	705000
+ZE	What is the average salary?	117966,67
+ZE	How many employees have a salary greater than 150000?	4
+ZE	How many people are older than 50?	9
+ZE	Which city has the highest salaries?	Belgrade
+ZE	Sort employees by salary	Kristina && 179000
+ZE	How many employees from sales work in Novi Sad?	4
+FE	Which customer spent the most?	Omega && 1525700
+FE	How many pieces were sold in total?	583
+FE	Total revenue by category	Electronics && 4925000
+FE	How many invoices are unpaid?	10
+FE	What is the most expensive product?	Laptop && 95000
+FE	What is the cheapest product?	Paper && 650
+FE	How many invoices does Gama Market have?	9
+FE	What is the largest invoice?	F-2024-003 && 760000
+FE	Which product sells the most?	Keyboard && 203
+FE	How many invoices are greater than 200000?	10
+FE	What is the total revenue?	7020450
+SE	Which student has the best average grade?	Milica && 9,86
+SE	Who has the worst average grade?	Mina && 6,56
+SE	Average grade by major	Management && 9,26
+SE	How many students study computer science?	11
+SE	How many students have an average grade above 9?	5
+SE	How many students were born in Belgrade?	9
+SE	Who has the most ECTS points?	Jelena && 228
+ME	Which item has the most in stock?	Screwdriver && 379
+ME	Which item is the cheapest?	Handle && 1100
+ME	How many items are in the tools category?	6
+ME	How many items do we buy from Tehnomarket?	9
+ME	Total quantity by category	Tools && 1159
+ME	What is the average item price?	8004

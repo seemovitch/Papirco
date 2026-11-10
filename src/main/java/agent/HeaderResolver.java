@@ -38,7 +38,7 @@ public final class HeaderResolver {
             new Group(false, "sluzbenik", "sluzbeno", "blagajnik"),
             new Group(false, "opstina", "opstine", "mesto", "grad"),
             new Group(false, "budzet", "sredstva", "finansiranje"),
-            new Group(false, "naziv", "ime"),
+            new Group(false, "naziv", "ime", "name"),
             new Group(false, "akt", "aktivnost", "aktivnosti"),
             new Group(false, "org", "organizacioni", "organizacija", "organizacioni"),
             new Group(false, "ost", "ostali", "ostalo"),
@@ -313,7 +313,7 @@ public final class HeaderResolver {
                 // "Datum uplate"...) - to je verovatno tema pitanja, ne kolona; bira se samo ako je jedini najbolji kandidat
                 boolean generic = coverage < 1 && !rare && covered == 1;
                 // naziv X / ime X je osnovna kolona za X ("program" -> NAZIV_PROGRAMA, a ne CILJ_PROGRAMA)
-                if (hw.get(c).contains("naziv") || hw.get(c).contains("ime")) {
+                if (hw.get(c).contains("naziv") || hw.get(c).contains("ime") || hw.get(c).contains("name")) {
                     coverage += 0.01;
                 }
                 if (score > bestScore || (score == bestScore && (coverage > bestCoverage

@@ -391,6 +391,7 @@ public class AppWindow extends Application {
             }
         });
         loadSettings();
+        I18nUi.install();
         learning.importLegacyFeedback();
         currentModelEntry = modelArchive.latest();
         model = loadOrBootstrapModel(modelArchive.fileToLoad(currentModelEntry));
@@ -657,14 +658,15 @@ public class AppWindow extends Application {
         langLabel.getStyleClass().add("settings-label");
 
         ComboBox<String> langCombo = new ComboBox<>();
-        langCombo.getItems().addAll("Srpski", "English");
-        langCombo.setValue("Srpski");
+        langCombo.getItems().addAll(utils.I18n.Lang.SR.label, utils.I18n.Lang.EN.label);
+        langCombo.setValue(utils.I18n.language().label);
         langCombo.getStyleClass().add("settings-combo");
         langCombo.setMaxWidth(Double.MAX_VALUE);
+        // jezik se menja odmah (ceo prozor, vidi I18nUi) i pamti; na engleskom Papirco razume i engleske zahteve
         langCombo.valueProperty().addListener((obs, oldValue, newValue) -> {
-            if ("English".equals(newValue)) {
-                log("Napomena: engleski jezik trenutno nije podržan - model radi isključivo sa srpskim.");
-                Platform.runLater(() -> langCombo.setValue("Srpski"));
+            if (newValue != null && !newValue.equals(oldValue)) {
+                utils.I18n.setLanguage(utils.I18n.Lang.of(newValue));
+                saveSettings();
             }
         });
 
@@ -879,7 +881,7 @@ public class AppWindow extends Application {
     // ucitanog dokumenta, do najvise MAX_ATTACHED_DOCUMENTS ukupno u ovoj sesiji
     private void chooseDocuments() {
         FileChooser chooser = new FileChooser();
-        chooser.setTitle(unlimitedDocuments() ? "Dodaj dokumente" : "Dodaj dokumente (do " + MAX_ATTACHED_DOCUMENTS + ")");
+        chooser.setTitle(utils.I18n.t(unlimitedDocuments() ? "Dodaj dokumente" : "Dodaj dokumente (do " + MAX_ATTACHED_DOCUMENTS + ")"));
         List<File> files = chooser.showOpenMultipleDialog(promptField.getScene().getWindow());
         if (files != null && !files.isEmpty()) {
             addDocumentFiles(files);
@@ -1100,7 +1102,7 @@ public class AppWindow extends Application {
         addFilesButton.getStyleClass().add("topbar-button");
         addFilesButton.setOnAction(e -> {
             FileChooser chooser = new FileChooser();
-            chooser.setTitle(unlimitedDocuments() ? "Dodaj dokumente" : "Dodaj dokumente (do " + MAX_ATTACHED_DOCUMENTS + ")");
+            chooser.setTitle(utils.I18n.t(unlimitedDocuments() ? "Dodaj dokumente" : "Dodaj dokumente (do " + MAX_ATTACHED_DOCUMENTS + ")"));
             List<File> chosen = chooser.showOpenMultipleDialog(modal);
             if (chosen != null && !chosen.isEmpty()) {
                 addDocumentFiles(chosen, () -> {
@@ -1508,12 +1510,16 @@ public class AppWindow extends Application {
     // Jedan "oblacic" u cetu - poravnat desno za korisnika (bez imena), levo sa imenom/avatarom za AI
     private void addBubble(String text, boolean isUser) {
         String time = LocalTime.now().format(TIME_FORMAT);
-        chatTranscript.add("[" + time + "] " + (isUser ? "Vi" : ASSISTANT_NAME) + ": " + text);
+        chatTranscript.add("[" + time + "] " + (isUser ? (utils.I18n.english() ? "You" : "Vi") : ASSISTANT_NAME) + ": "
+                + (isUser ? text : utils.I18n.message(text)));
         if (!isUser && soundEnabled) {
             java.awt.Toolkit.getDefaultToolkit().beep();
         }
 
         Label bubble = new Label(text);
+        if (isUser) {
+            bubble.getProperties().put(I18nUi.SKIP, Boolean.TRUE); // tekst korisnika se ne prevodi
+        }
         bubble.setWrapText(true);
         bubble.setMaxWidth(480);
         bubble.getStyleClass().addAll("chat-bubble", isUser ? "chat-bubble-user" : "chat-bubble-ai");
@@ -1585,6 +1591,8 @@ public class AppWindow extends Application {
                     if (line.startsWith("assistantFontSize=")) {
                         int v = Integer.parseInt(line.substring("assistantFontSize=".length()).trim());
                         assistantFontSize = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, v));
+                    } else if (line.startsWith("language=")) {
+                        utils.I18n.setLanguage(utils.I18n.Lang.of(line.substring("language=".length()).trim()));
                     }
                 }
             }
@@ -1595,7 +1603,8 @@ public class AppWindow extends Application {
 
     private void saveSettings() {
         try {
-            Files.writeString(SETTINGS_FILE, "assistantFontSize=" + assistantFontSize + System.lineSeparator(), StandardCharsets.UTF_8);
+            Files.writeString(SETTINGS_FILE, "assistantFontSize=" + assistantFontSize + System.lineSeparator()
+                    + "language=" + utils.I18n.language().code + System.lineSeparator(), StandardCharsets.UTF_8);
         } catch (IOException e) {
             log(utils.AppLog.warning("podešavanja nisu sačuvana", e));
         }
@@ -1774,8 +1783,24 @@ public class AppWindow extends Application {
         runInBackground(() -> {
             qwenStage = 0;
             qwenOriginal = input;
-            processPrompt(input);
+            processPrompt(forZorka(input));
         });
+    }
+
+    // Papirco na engleskom: engleski zahtev -> srpski oblik za Zorku (reci iz podataka ostaju); Qwen dobija original
+    private static String forZorka(String input) {
+        if (utils.I18n.english() && agent.EnglishPrompt.looksEnglish(input)) {
+            String sr = agent.EnglishPrompt.toSerbian(input);
+            utils.AppLog.info("Engleski zahtev: " + input + "  ->  " + sr);
+            return sr;
+        }
+        return input;
+    }
+
+    // Reci korisnika za Qwen (pisanje, plan, poredjenje): na engleskom original, ne prevod za Zorku
+    private String userWords(String input) {
+        String o = qwenOriginal;
+        return utils.I18n.english() && o != null && agent.EnglishPrompt.looksEnglish(o) ? o : input;
     }
 
     // Obrada prompta - radi na pozadinskoj niti (vidi runInBackground); sve sto dira prozor ide preko log/ui/onFx
@@ -1812,14 +1837,14 @@ public class AppWindow extends Application {
 
         // Zorka MEGA: poredjenje prikacenih fajlova, pisanje teksta iz podataka, slozen zahtev u vise koraka
         if (megaReady() && !inPlan) {
-            if (attachedDocuments.size() >= 2 && llm.MegaAssistant.isCompare(input) && compareFiles(input)) {
+            if (attachedDocuments.size() >= 2 && llm.MegaAssistant.isCompare(input) && compareFiles(userWords(input))) {
                 return;
             }
             if (llm.MegaAssistant.isWriting(input)) {
-                writeText(input);
+                writeText(userWords(input));
                 return;
             }
-            if (llm.MegaAssistant.isCompound(input) && runPlan(input)) {
+            if (llm.MegaAssistant.isCompound(input) && runPlan(userWords(input))) {
                 return;
             }
         }
@@ -2219,7 +2244,7 @@ public class AppWindow extends Application {
         }
         Alert confirm = new Alert(AlertType.CONFIRMATION);
         confirm.initOwner(primaryStage);
-        confirm.setTitle("Preuzimanje modela");
+        confirm.setTitle(utils.I18n.t("Preuzimanje modela"));
         confirm.setHeaderText(tier.displayName() + " još nije na ovom računaru");
         confirm.setContentText("Za " + tier.displayName() + " treba preuzeti " + llm.ModelCatalog.size(total) + ":\n• "
                 + String.join("\n• ", parts) + "\n\nPreuzima se jednom, sa zvaničnih stranica (GitHub, Hugging Face), uz proveru "
@@ -2275,7 +2300,7 @@ public class AppWindow extends Application {
                     boolean go = onFx(() -> {
                         Alert warn = new Alert(AlertType.CONFIRMATION);
                         warn.initOwner(primaryStage);
-                        warn.setTitle("Preporuka za ovaj računar");
+                        warn.setTitle(utils.I18n.t("Preporuka za ovaj računar"));
                         warn.setHeaderText("Za ovaj računar preporučujem " + recommended.displayName());
                         warn.setContentText("Računar: " + llm.Hardware.describe(hw) + ".\n" + tier.displayName()
                                 + " bez dovoljno jake grafičke kartice radi i desetinama puta sporije (odgovor i do minut). "
@@ -2769,7 +2794,7 @@ public class AppWindow extends Application {
                 int count = resolvedFieldsList.size();
                 boolean proceed = onFx(() -> {
                     Alert confirm = new Alert(AlertType.CONFIRMATION);
-                    confirm.setTitle("Potvrda");
+                    confirm.setTitle(utils.I18n.t("Potvrda"));
                     confirm.setHeaderText(null);
                     confirm.setContentText("Biće napravljeno " + count + " popunjenih fajlova. Nastaviti?");
                     Optional<ButtonType> answer = confirm.showAndWait();
@@ -2860,7 +2885,7 @@ public class AppWindow extends Application {
     private boolean confirmAliasOverwrite(String alias, String existing, String newValue) {
         return onFx(() -> {
             Alert alert = new Alert(AlertType.CONFIRMATION);
-            alert.setTitle("Zamena aliasa");
+            alert.setTitle(utils.I18n.t("Zamena aliasa"));
             alert.setHeaderText(null);
             alert.setContentText("\"" + alias + "\" već znači \"" + existing + "\".\nZameniti sa \"" + newValue + "\"?");
 

@@ -148,6 +148,8 @@ public final class LlmAssistant {
         sb.append("Ti si deo programa Papirco. Asistentkinja Zorka razume zahteve napisane jasnim, pravilnim srpskim jezikom ")
           .append("(sa č, ć, š, ž, đ), u kojima se kolone i vrednosti zovu tačno kako stoje u tabeli. Tvoj posao je da ")
           .append("korisnikov zahtev PREPIŠEŠ tako da ga Zorka razume. Ne odgovaraj na pitanje i ništa ne računaj.\n")
+          .append(utils.I18n.english() ? "Zahtev može biti napisan na engleskom: prepiši ga na srpski, a nazive kolona i "
+                  + "vrednosti ostavi tačno kako stoje u tabeli.\n" : "")
           .append("Pravila:\n")
           .append("- ispravi greške u kucanju, dodaj kvačice, raspiši skraćenice i sleng (bg -> Beograd, ns -> Novi Sad, ")
           .append("kolko -> koliko, matori -> star, lova/pare -> iznos ili plata)\n")
@@ -420,6 +422,7 @@ public final class LlmAssistant {
         sb.append("Ti si deo programa Papirco. Pitanje korisnika o tabeli pretvaraš u JSON komandu, a program zatim sam ")
           .append("računa tačan odgovor - ti ništa ne računaš. Pitanja su na srpskom, često bez kvačica (č, ć, š, ž, đ), ")
           .append("sa skraćenicama (bg = Beograd, ns = Novi Sad), slengom ili greškama u kucanju.\n")
+          .append(utils.I18n.english() ? "Pitanje može biti i na engleskom.\n" : "")
           .append("Pravila:\n")
           .append("- operacija: prosek, zbir, najveci, najmanji, broj (koliko redova), spisak (prikaži redove), ")
           .append("ili nepoznato kad pitanje nije o ovoj tabeli ili ne može da se izrazi komandom.\n")

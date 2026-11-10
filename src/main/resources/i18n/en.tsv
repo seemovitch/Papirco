@@ -1,0 +1,496 @@
+# Papirco na engleskom (vidi utils.I18n): srpski<TAB>engleski
+# - ceo tekst ili deo teksta (delovi se menjaju najduzi prvo, samo cele reci); \s = razmak na pocetku/kraju dela, \n = novi red
+# - "re:" redovi su regularni izrazi (primenjuju se pre delova) za poruke u kojima se menja red reci
+# Imena, brojevi, nazivi kolona i vrednosti iz podataka se ne prevode.
+
+# ===== regularni izrazi =====
+re:^(Reč|Ime) „(.+?)” se u dokumentu pojavljuje jednom	The word “$2” appears once in the document
+re:^(Reč|Ime) „(.+?)” se u dokumentu pojavljuje (\d+) puta	The word “$2” appears $3 times in the document
+re:^Izraz „(.+?)” se u dokumentu pojavljuje jednom	The phrase “$1” appears once in the document
+re:^Izraz „(.+?)” se u dokumentu pojavljuje (\d+) puta	The phrase “$1” appears $2 times in the document
+re:^(Reč|Ime) „(.+?)” se ne pojavljuje u dokumentu	The word “$2” does not appear in the document
+re:^Izraz „(.+?)” se ne pojavljuje u dokumentu	The phrase “$1” does not appear in the document
+re:^(Reč|Ime) „(.+?)” se u prikačenim dokumentima pojavljuje jednom	The word “$2” appears once in the attached documents
+re:^(Reč|Ime) „(.+?)” se u prikačenim dokumentima pojavljuje (\d+) puta	The word “$2” appears $3 times in the attached documents
+re:^Izraz „(.+?)” se u prikačenim dokumentima pojavljuje (\d+) puta	The phrase “$1” appears $2 times in the attached documents
+re:^(Reč|Ime) „(.+?)” se ne pojavljuje u prikačenim dokumentima	The word “$2” does not appear in the attached documents
+re:^Izraz „(.+?)” se ne pojavljuje u prikačenim dokumentima	The phrase “$1” does not appear in the attached documents
+re:\(tačno „	(exactly “
+re:… i još (\d+)	… and $1 more
+re:\(isto još kod (\d+)\)	(same for $1 more)
+re:\(ista vrednost još kod (\d+)	(same value for $1 more
+re:(\d+) reda\b	$1 rows
+re:(\d+) redova\b	$1 rows
+re:\b1 red\b	1 row
+re:(\d+) red\b	$1 rows
+re:„([^”“]*)[”“]	“$1”
+re:^Greška pri (.+?): 	Error while $1:\s
+re:^Dodaj dokumente \(do (\d+)\)$	Add documents (up to $1)
+re:^Može se dodati još samo (\d+) fajl\(ova\) odjednom \(maksimum (\d+)\) - dodati su: 	Only $1 more file(s) can be added at once (maximum $2) - added:\s
+re:^Već je prikačeno najviše (\d+) dokumenta odjednom - otvori prikačene 	At most $1 documents can be attached at once - open the attached\s
+re:^Biće napravljeno (\d+) popunjenih fajlova\. Nastaviti\?$	$1 filled files will be created. Continue?
+re:^Obrisati celu istoriju fajlova \((\d+)\)\?	Delete the whole file history ($1)?
+re:^Spojeno (\d+) popunjenih obrazaca \(	Merged $1 filled forms (
+re:^Za (.+?) treba preuzeti (.+?):	$1 needs a download of $2:
+re:^(.+?) još nije na ovom računaru$	$1 is not on this computer yet
+re:^Za ovaj računar preporučujem (.+)$	For this computer I recommend $1
+re:^Hvala - (.+?) će ovaj primer koristiti ubuduće\.	Thanks - $1 will use this example from now on.
+re:^Zapamćeno - (.+?) ovaj primer više neće koristiti\.	Noted - $1 will not use this example anymore.
+re:^Netačan odgovor - pitaj (.+)$	Wrong answer - ask $1
+re:^(.+?) ni ovo pitanje ne razume - 	$1 doesn't understand this question either -\s
+re:^(.+?) je spreman\. Pitanja koja Zorka 2\.0 ne razume dobija Qwen model, a računa i dalje Papirco - tačno\.	$1 is ready. Questions Zorka 2.0 doesn't understand go to the Qwen model, and Papirco still does the exact calculations.
+re:^Pokrećem (.+?) \(	Starting $1 (
+re:^Preuzimam (.+?) …	Downloading $1 …
+re:^(.+?) nije odgovorio	$1 did not answer
+re:^(.+?) nije uporedio fajlove	$1 did not compare the files
+re:^(.+?) nije napisao tekst	$1 did not write the text
+re:^(.+?) nije razložio zahtev	$1 did not break the request into steps
+re:^(.+?) nije napravio sažetak	$1 did not make a summary
+re:^Ipak preuzeti (.+)$	Download $1 anyway
+re:^Model (.+?) nije učitan, pravi se nov	Model $1 is not loaded, creating a new one
+
+# ===== glavni prozor =====
+AI asistent za dokumente	AI document assistant
+⇩ Izvezi razgovor	⇩ Export conversation
+⚙ Podešavanja	⚙ Settings
+Izvuci informacije	Extract information
+Prevuci Word, PDF ili Excel — ili klikni za pregled	Drop a Word, PDF or Excel file — or click to browse
+Popuni formular	Fill a form
+Prevuci Word ili PDF šablon — ili klikni za pregled	Drop a Word or PDF template — or click to browse
+Napiši prompt...	Write a prompt...
+Pošalji  ↑	Send  ↑
+Pošalji	Send
+Radim…	Working…
+ISTORIJA FAJLOVA	FILE HISTORY
+Obriši sve	Clear all
+Ovde će se pojaviti\nučitani fajlovi.	Loaded files\nwill appear here.
+Šablon	Template
+Ukloni iz istorije	Remove from history
+ČESTI ŠABLONI	COMMON TEMPLATES
+Ovde će se pojaviti\ngotovi PDF i DOCX\nšabloni.	Ready-made PDF and DOCX\ntemplates will\nappear here.
++ Dodaj šablon	+ Add template
++ Novi šablon (uredi)	+ New template (editor)
+Uvezi šablon...	Import template...
+Otvori	Open
+Izbaci	Remove
+Zatvori	Close
+Licence	Licenses
+Drugo	Other
+Da	Yes
+Ne	No
+Otkaži	Cancel
+Potvrda	Confirmation
+Prikačeni fajlovi	Attached files
+Ukloni sve	Remove all
+Dodaj fajlove	Add files
+Dodaj dokumente	Add documents
+Učitano: Više fajlova - klik za prikaz	Loaded: Several files - click to view
+Učitano:\s	Loaded:\s
+Vi	You
+
+# ===== podesavanja =====
+Podešavanja	Settings
+Zvuk pri odgovoru asistenta	Sound when the assistant answers
+Jezik	Language
+Srpski	Serbian
+Veličina teksta poruka asistenta	Assistant message text size
+
+# ===== dobrodoslica =====
+Dobrodošli u Papirco - asistent za dokumente.	Welcome to Papirco - your document assistant.
+Šta mogu:	What I can do:
+• Odgovaram na pitanja o podacima iz Excel, Word i PDF dokumenata ("Ko je iz Beograda?")	• I answer questions about data in Excel, Word and PDF documents ("Who is from Belgrade?")
+• Popunjavam Word i PDF obrasce podacima iz baze ("Napravi uplatnicu za Luku Jovanovića")	• I fill Word and PDF forms with data from a table ("Fill the payment slip for Luka Jovanović")
+• Dodajem i menjam redove u Excel tabeli ("Dodaj Petra Petrovića iz Niša")	• I add and change rows in an Excel table ("Add Petar Petrović from Niš")
+• Spajam više tabela po imenu osobe i (Zorka 1.1) više popunjenih obrazaca u jedan Excel	• I join several tables by person name and (Zorka 1.1) merge several filled forms into one Excel file
+• (Zorka 1.2) Popunjavam obrazac iz podataka ukucanih u prompt: "Popuni uplatnicu sa sledećim podacima: Ime Prezime, Adresa, Mesto; iznos = 300; svrha uplate = Članarina"	• (Zorka 1.2) I fill a form from data typed into the prompt: "Fill the payment slip with the following data: Name Surname, Address, City; amount = 300; purpose = Membership fee"
+• (Zorka 1.3) Isto i za obrasce koje ne poznajem, i sama učim nova imena/mesta iz onoga što upišeš	• (Zorka 1.3) The same for forms I don't know, and I learn new names/places from what you type
+• (Zorka 1.4) Bolje razumem zahteve za spajanje dokumenata i agregatna pitanja ("Prosek plata iz Beograda", "Koja je najveća uplata?"), i prepoznajem mesto i kad je napisano malim slovom ("sve iz beograda")	• (Zorka 1.4) I better understand requests to merge documents and aggregate questions ("Average salary in Belgrade", "What is the largest payment?"), and recognize places even in lowercase ("everything from belgrade")
+• (Zorka 1.5) Uređivač šablona: "+ Novi šablon (uredi)" u panelu Česti šabloni - napravi svoj šablon klikom, bez programiranja, i izvezi/uvezi ga kao .papirco-template fajl	• (Zorka 1.5) Template editor: "+ New template (editor)" in the Common templates panel - build your own template by clicking, no programming, and export/import it as a .papirco-template file
+• (Zorka 1.6) Kažem kako sam razumeo pitanje ("Shvatio sam: prosek kolone „Plata“ · uslovi: Grad = Beograd"), a novu lekciju iz tvog odgovora učim samo ako ne pokvari ono što sam već tačno naučio (/provera, /nauceno, /zaboravi)	• (Zorka 1.6) I tell you how I understood the question ("I understood: average of column “Salary” · conditions: City = Belgrade"), and I learn a new lesson from your answer only if it doesn't break what I already learned correctly (/provera, /nauceno, /zaboravi)
+• (Zorka 1.7) Gledam i parove reči, korene i završetke reči (padeže), pa bolje razumem nove formulacije i prepoznajem imena i mesta koja nikad nisam video; "Da li je ovo bilo uspešno?" pitam samo kad nisam siguran, a nove reči iz popunjenih polja pamtim tek kad ih vidim 3 puta	• (Zorka 1.7) I look at word pairs, word stems and endings, so I understand new phrasings better and recognize names and places I have never seen; I ask "Was this successful?" only when I'm unsure, and I remember new words from filled fields only after seeing them 3 times
+• (Zorka 1.8) Imam sopstvene vektore reči, naučene samo iz teksta ovog projekta: znam da je "zarada" isto što i "plata", pa "prosečna zarada" računam nad kolonom Plata, a kad nisam siguran šta tražiš, pomažu mi rečenice sličnog značenja	• (Zorka 1.8) I have my own word vectors, learned only from this project's text: I know that "earnings" means "salary", so "average earnings" is computed over the Salary column, and when I'm unsure what you want, sentences with similar meaning help me
+• (Zorka 1.9) Odgovaram na analitička pitanja: brojim ("Na koliko mesta je lista_1 dobila između 100 i 300 glasova?"), računam procente i izlaznost, grupišem po opštinama i okruzima, sortiram, pravim rang liste i znam ko je gde pobedio. Znam šta kolone znače (paket konteksta za izborne rezultate), pamtim o kome je bilo reči u prethodnom pitanju, a novo ime naučim kad mi kažeš: "lista_3 je Dragan Đilas"	• (Zorka 1.9) I answer analytical questions: I count ("At how many places did lista_1 get between 100 and 300 votes?"), compute percentages and turnout, group by municipality and district, sort, make rankings and know who won where. I know what the columns mean (a context pack for election results), remember who the previous question was about, and learn a new name when you tell me: "lista_3 is Dragan Đilas"
+• (Zorka 2.0) Sama shvatam šta kolone znače u bilo kojoj tabeli - iz naziva i vrednosti: koja kolona je mera, po kojoj se grupiše, koja je naziv reda, a koja šifra koja se ne sabira. Razumem "ko najviše zarađuje", "najstariji", "najjeftiniji artikal", "koji kupac je potrošio najviše", "koliko faktura nije plaćeno", "na prvoj godini" i skraćenice kao "Kol." i "Jed. cena"	• (Zorka 2.0) I work out what the columns mean in any table - from names and values: which column is a measure, which one to group by, which is the row name and which is a code that is not summed. I understand "who earns the most", "the oldest", "the cheapest item", "which customer spent the most", "how many invoices are unpaid", "in the first year" and abbreviations like "Qty." and "Unit price"
+Kako se koristi: prevuci fajl na karticu (ili klikni na nju), pa piši prompt ispod.	How to use: drop a file on a card (or click it), then type a prompt below. You can write in English.
+Komande: kucaj / da vidiš listu (/nauci, /ocisti, /provera, /nauceno, /zaboravi).	Commands: type / to see the list (/nauci, /ocisti, /provera, /nauceno, /zaboravi).
+
+# ===== dokumenti i fajlovi =====
+Nema još ničega u četu za izvoz.	There is nothing in the chat to export yet.
+Razgovor izvezen u:\s	Conversation exported to:\s
+Izvoz razgovora nije uspeo.	Exporting the conversation failed.
+Dokument učitan:\s	Document loaded:\s
+Učitan dokument\s	Loaded document\s
+\sKB,\s	\sKB,\s
+\sredova)	\srows)
+Napomena: tabela ima\s	Note: the table has\s
+\sredova - radim, ali odgovor može da traje i do 15 sekundi. Za brži rad podeli fajl ili izbaci kolone koje ne koristiš.	\srows - working on it, but the answer may take up to 15 seconds. For faster work, split the file or remove columns you don't use.
+Ti fajlovi su već prikačeni.	Those files are already attached.
+fajlove (klik na karticu "Izvuci informacije") pa ukloni jedan pre dodavanja novog.	files (click the "Extract information" card) and remove one before adding a new one.
+Dokument(a) dodat(o):\s	Document(s) added:\s
+Uklonjen iz upotrebe:\s	Removed from use:\s
+Svi prikačeni dokumenti su uklonjeni.	All attached documents were removed.
+Spajanje više popunjenih obrazaca u jedan Excel zahteva model "Zorka 1.1" ili noviji\s	Merging several filled forms into one Excel file needs model "Zorka 1.1" or newer\s
+(izaberi ga u meniju modela dole levo) - učitan je samo prvi fajl.	(pick it in the model menu at the bottom left) - only the first file was loaded.
+Obrazac nije prepoznat:\s	Form not recognized:\s
+\s(preskočen).	\s(skipped).
+Fajl\s	File\s
+\sje drugačiji obrazac (	\sis a different form (
+) od ostalih (	) than the others (
+) - preskočen.	) - skipped.
+Nema ugrađenog originala za obrazac:\s	There is no built-in original for the form:\s
+\s- preskočen.	\s- skipped.
+Originalni šablon nije pronađen u aplikaciji:\s	The original template was not found in the app:\s
+Nijedan fajl nije mogao da se pročita kao poznat, popunjen obrazac.	No file could be read as a known, filled form.
+popunjenih obrazaca (	filled forms (
+\s(Desktop).	\s(Desktop).
+Nije bilo šta da se izveze.	There was nothing to export.
+Šablon učitan:\s	Template loaded:\s
+Prazna polja (	Empty fields (
+Napomena: šabloni tipa .	Note: templates of type .
+\sse mogu samo učitati i pregledati - popunjavanje je podržano\s	\scan only be loaded and viewed - filling is supported\s
+za .docx i .pdf. Otvori ga u Wordu/Excelu i sačuvaj kao .docx (ili .pdf sa poljima) pa ga učitaj ponovo.	for .docx and .pdf. Open it in Word/Excel and save it as .docx (or a .pdf with fields), then load it again.
+Šablon nije pronađen u aplikaciji:\s	Template not found in the app:\s
+Dodaj u "Izvuci informacije" pojedinačno	Add to "Extract information" separately
+Dodaj u "Izvuci informacije" zajedno	Add to "Extract information" together
+Fajl više ne postoji na disku:\s	The file no longer exists on disk:\s
+Spajanje popunjenih obrazaca u Excel radi samo u modelu "Zorka 1.1" ili novijem - izaberi ga u meniju modela dole levo.	Merging filled forms into Excel only works in model "Zorka 1.1" or newer - pick it in the model menu at the bottom left.
+Nema prikačenih Word (.docx) obrazaca za spajanje - dodaj ih desnim klikom na fajl u istoriji (Dodaj u "Izvuci informacije" zajedno), prevlačenjem na karticu "Izvuci informacije" ili klikom na nju.	There are no attached Word (.docx) forms to merge - add them by right-clicking a file in the history (Add to "Extract information" together), by dropping them on the "Extract information" card, or by clicking it.
+(Nijedan dokument nije učitan - prevuci ili odaberi jedan gore.)	(No document is loaded - drop or pick one above.)
+Sačekaj - još radim na prethodnom zadatku.	Please wait - I'm still working on the previous task.
+Nisam siguran da mogu to da uradim.	I'm not sure I can do that.
+Ništa nije pronađeno.	Nothing found.
+Ništa nije pronađeno - obrazac nije napravljen.	Nothing found - the form was not created.
+Ništa nije pronađeno - Word fajl nije napravljen.	Nothing found - the Word file was not created.
+Ništa nije pronađeno - Excel fajl nije napravljen.	Nothing found - the Excel file was not created.
+; Popunjeno, sačuvano u:\s	; Filled, saved to:\s
+; Sačuvano u Word:\s	; Saved to Word:\s
+; Sačuvano u Excel:\s	; Saved to Excel:\s
+Sačuvano u Word:\s	Saved to Word:\s
+Novi Excel fajl sačuvan u:\s	New Excel file saved to:\s
+Fajl ažuriran (nastavljam rad na istom fajlu):\s	File updated (I keep working on the same file):\s
+Dodat nov red	Added a new row
+Popunjeno prazno polje	Filled an empty field
+\s(nova kolona:\s	\s(new column:\s
+\si drugi	\sand others
+Ovaj šablon (	This template (
+) se ne može popuniti - podržani su .docx i .pdf šabloni.	) cannot be filled - .docx and .pdf templates are supported.
+Ne znam koji obrazac da popunim - pomeni ga (npr. "uplatnicu") ili učitaj šablon u karticu "Popuni formular".	I don't know which form to fill - mention it (e.g. "payment slip") or load a template into the "Fill a form" card.
+U promptu nisam našao vrednosti polja. Primer: Popuni uplatnicu sa sledećim podacima: Ime Prezime, Adresa, Mesto; iznos = 300; svrha uplate = Članarina	I didn't find field values in the prompt. Example: Fill the payment slip with the following data: Name Surname, Address, City; amount = 300; purpose = Membership fee
+Popunjavanje\s	Filling\s
+Otkazano - nijedan fajl nije napravljen.	Cancelled - no file was created.
+\s(prazna polja:\s	\s(empty fields:\s
+Nijedno polje šablona nije moglo da se popuni.	No template field could be filled.
+Podaci	Data
+Brisanje istorije	Clearing history
+Ovo se ne može poništiti.\s	This cannot be undone.\s
+Sami fajlovi na disku i trenutno učitani dokumenti ostaju netaknuti.	The files on disk and the currently loaded documents stay untouched.
+Istorija fajlova je obrisana.	File history was cleared.
+Istorija fajlova nije učitana	File history was not loaded
+
+# ===== ucenje i povratna informacija =====
+Da li je odgovor tačan?	Is the answer correct?
+Nije dobro?	Not right?
+Da li je ovo bilo uspešno odrađeno?	Was this done correctly?
+Hvala - zapamćeno je da je ovo bilo tačno.	Thanks - I noted that this was correct.
+Ovo nisam naučio: model bi posle toga pogrešio na\s	I didn't learn this: afterwards the model would get wrong\s
+\sranije tačnih primera (tačnost\s	\spreviously correct examples (accuracy\s
+" bi postalo\s	" would become\s
+Ako je ipak tako, ispravi i te primere, ili koristi /zaboravi da obrišeš stariju lekciju.	If it really is so, correct those examples too, or use /zaboravi to delete the older lesson.
+Zabeleženo, ali ni posle\s	Noted, but even after\s
+\sponavljanja ovaj upit još ne tumačim kao\s	\srepetitions I still don't read this request as\s
+\s- nadjačava ga pravilo agregatne reči (prosek/zbir/najveći...).	\s- the aggregate-word rule (average/sum/highest...) overrides it.
+\s- ostatak korpusa i dalje jače vuče na drugu stranu; još nekoliko sličnih ispravki će pomoći.	\s- the rest of the corpus still pulls the other way; a few more similar corrections will help.
+Šta nije u redu?	What is wrong?
+Podaci nisu ispravno uneseni	The data was not entered correctly
+Pogrešno popunjeno	Filled incorrectly
+Netačan odgovor	Wrong answer
+Napiši razlog...	Write the reason...
+Šta je ovo trebalo da bude?	What should this have been?
+Razlog je zabeležen.	The reason was noted.
+Naučeno: ovakav upit ubuduće tumačim kao\s	Learned: from now on I read this kind of request as\s
+Hvala na odgovoru.\s	Thanks for the answer.\s
+Upozorenje: povratna informacija nije zabeležena (	Warning: the feedback was not saved (
+Ova komanda radi u modelu "Zorka 1.6" ili novijem - izaberi ga u meniju modela dole levo.	This command works in model "Zorka 1.6" or newer - pick it in the model menu at the bottom left.
+Provera modela "	Model check "
+• zlatni skup (upiti koje nisam video u treningu):\s	• golden set (requests I didn't see in training):\s
+• tvoje lekcije iz dnevnika:\s	• your lessons from the log:\s
+• prepoznavanje imena i mesta (zlatni skup):\s	• recognizing names and places (golden set):\s
+• obeležja: parovi reči, koreni reči, završeci reči (Zorka 1.7)	• features: word pairs, word stems, word endings (Zorka 1.7)
+• vektori reči (Zorka 1.8):\s	• word vectors (Zorka 1.8):\s
+\sreči,\s	\swords,\s
+\sdimenzija, naučeni samo iz teksta projekta	\sdimensions, learned only from the project's text
+• analitika i kontekst (Zorka 1.9): ugrađeni paketi konteksta\s	• analytics and context (Zorka 1.9): built-in context packs\s
+, naučeno u razgovoru:\s	, learned in conversation:\s
+• značenje kolona iz naziva i vrednosti (Zorka 2.0): opšti rečnik\s	• column meaning from names and values (Zorka 2.0): general dictionary\s
+\spravila (context/znacenja.tsv), za svaku tabelu bez paketa konteksta	\srules (context/znacenja.tsv), for every table without a context pack
+Greške:	Errors:
+\s(treba\s	\s(should be\s
+Dnevnik učenja nije moguće pročitati (	The learning log cannot be read (
+Na čekanju (postaju imena/mesta posle\s	Pending (they become names/places after\s
+\sviđenja):\s	\ssightings):\s
+Još nisam ništa naučio iz tvojih odgovora (dnevnik:\s	I haven't learned anything from your answers yet (log:\s
+Naučene lekcije (	Learned lessons (
+), poslednje prve:	), newest first:
+Ceo dnevnik:\s	Whole log:\s
+·  /zaboravi <deo upita> briše lekciju	·  /zaboravi <part of request> deletes a lesson
+Napiši šta da zaboravim:  /zaboravi <deo upita>   (lista: /nauceno)	Write what to forget:  /zaboravi <part of request>   (list: /nauceno)
+Dnevnik učenja nije moguće izmeniti (	The learning log cannot be changed (
+Nema naučene lekcije koja sadrži "	There is no learned lesson containing "
+" (lista: /nauceno).	" (list: /nauceno).
+Zaboravljeno (	Forgotten (
+Model je ponovo napravljen od ugrađenog korpusa i preostalih lekcija.	The model was rebuilt from the built-in corpus and the remaining lessons.
+Napiši: '/nauci <rec>' ili '/nauci <nadimak> = <ispravna vrednost>'.	Write: '/nauci <word>' or '/nauci <nickname> = <correct value>'.
+Format: '/nauci <nadimak> = <ispravna vrednost>'.	Format: '/nauci <nickname> = <correct value>'.
+Zadržano staro značenje: "	Kept the old meaning: "
+Naučeno: prompt koji sadrži "	Learned: a prompt containing "
+" ubuduće spaja prikačene Word obrasce u Excel (radi u modelu Zorka 1.1).	" will from now on merge attached Word forms into Excel (works in model Zorka 1.1).
+Naučeno: "	Learned: "
+" sada znači isto što i "	" now means the same as "
+" će ubuduće biti prepoznato kao entitet.	" will be recognized as an entity from now on.
+Zamena aliasa	Replacing an alias
+" već znači "	" already means "
+".\nZameniti sa "	".\nReplace with "
+Zapamtio sam: „	I remembered: “
+” je kolona\s	” is the column\s
+\s(u procentima).	\s(in percent).
+Nisam uspeo da zapamtim (	I couldn't remember it (
+
+# ===== kosa crta (komande) =====
+nauči novu reč ili nadimak:  /nauci <reč>  ili  /nauci <nadimak> = <vrednost>	learn a new word or nickname:  /nauci <word>  or  /nauci <nickname> = <value>
+obriši ceo razgovor sa ekrana	clear the whole conversation from the screen
+licence komponenti: Qwen3, llama.cpp, font, biblioteke	component licenses: Qwen3, llama.cpp, font, libraries
+tačnost modela na zlatnom skupu i na tvojim lekcijama (Zorka 1.6)	model accuracy on the golden set and on your lessons (Zorka 1.6)
+šta sam naučio iz tvojih odgovora (Zorka 1.6)	what I learned from your answers (Zorka 1.6)
+zaboravi naučenu lekciju:  /zaboravi <deo upita>  (Zorka 1.6)	forget a learned lesson:  /zaboravi <part of request>  (Zorka 1.6)
+
+# ===== licence =====
+Papirco - licence	Papirco - licenses
+(tekst nije pronađen u aplikaciji)	(text not found in the app)
+(tekst nije pročitan:\s	(text could not be read:\s
+
+# ===== sabloni =====
+Uredi šablone	Edit templates
+Novi sablon	New template
+Otvori prazan dokument...	Open a blank document...
+Sačuvaj šablon	Save template
+Dodaj / ažuriraj polje	Add / update field
+Naziv polja (npr. "Ime i prezime")	Field name (e.g. "Full name")
+Regex (opciono, podrazumevano _{3,})	Regex (optional, default _{3,})
+{KOLONA} iz baze (opciono)	{COLUMN} from the table (optional)
+Broj linija:	Number of lines:
+Izabrano:	Selected:
+Blokovi u dokumentu (klikni da izabereš):	Blocks in the document (click to select):
+Polja prepoznata u PDF-u (upiši prijateljski naziv za svako koje želiš da koristiš):	Fields found in the PDF (type a friendly name for each one you want to use):
+Naziv šablona (npr. "Zahtev za uplatu članarine")	Template name (e.g. "Membership fee payment request")
+Nadimci, odvojeni zarezom (npr. "zahtev, uplata članarine")	Nicknames, comma separated (e.g. "request, membership fee")
+Glavno polje (za pretragu/naziv fajla)	Main field (for search/file name)
+Naziv šablona:	Template name:
+Nadimci:	Nicknames:
+Glavno polje:	Main field:
+Word ili PDF	Word or PDF
+Greška pri otvaranju:\s	Error while opening:\s
+Otvoreno:\s	Opened:\s
+\sblokova)	\sblocks)
+\s- nema pravih formularskih polja (skeniran/ravan PDF, nije podržano u ovoj verziji).	\s- no real form fields (scanned/flat PDF, not supported in this version).
+\spolja)	\sfields)
+Izaberi prvo blok iz liste.	First pick a block from the list.
+Izaberi tip polja i unesi naziv pre dodavanja.	Pick a field type and enter a name before adding.
+Polje "	Field "
+" dodato/ažurirano.	" added/updated.
+Prijateljski naziv	Friendly name
+{KOLONA} (opciono)	{COLUMN} (optional)
+Šablon sačuvan:\s	Template saved:\s
+Greška pri čuvanju:\s	Error while saving:\s
+Unesi naziv šablona pre čuvanja.	Enter a template name before saving.
+Otvori prazan dokument pre čuvanja.	Open a blank document before saving.
+Dodaj bar jedno polje pre čuvanja.	Add at least one field before saving.
+Unesi bar jedan prijateljski naziv pre čuvanja.	Enter at least one friendly name before saving.
+Nalog za uplatu	Payment order
+Priznanica – republička taksa i troškovi posebne usluge	Receipt – state fee and special service costs
+Zahtev – informacije od javnog značaja	Request – information of public importance
+Zahtev – informacije o lokaciji	Request – location information
+Prijava na javni konkurs 2025	Application for the 2025 public call
+Predlog programa	Program proposal
+Prijava – učeničke zadruge 2024	Application – student cooperatives 2024
+Predlog projekta – učeničke zadruge 2024	Project proposal – student cooperatives 2024
+Diploma – radnik meseca	Diploma – employee of the month
+Javni poziv – učeničke zadruge 2024 (budžet)	Public call – student cooperatives 2024 (budget)
+\s• Šablon	\s• Template
+\s• Moj šablon (uređeno)	\s• My template (edited)
+\s• Moj šablon	\s• My template
+Dodaj šablone	Add templates
+Šabloni (Word, PDF, Excel)	Templates (Word, PDF, Excel)
+Dodato šablona:\s	Templates added:\s
+Ukloni iz šablona	Remove from templates
+Šablon više ne postoji na disku:\s	The template no longer exists on disk:\s
+Izvezi šablon (za slanje drugima)	Export template (to send to others)
+Izvezi šablon	Export template
+Papirco šablon	Papirco template
+Šablon izvezen u:\s	Template exported to:\s
+Uvezi šablon	Import template
+Fajl nije važeći .papirco-template:\s	The file is not a valid .papirco-template:\s
+Šablon uvezen:\s	Template imported:\s
+
+# ===== Qwen modeli, preuzimanje =====
+Preuzimanje modela	Model download
+Preuzima se jednom, sa zvaničnih stranica (GitHub, Hugging Face), uz proveru\s	It is downloaded once, from the official pages (GitHub, Hugging Face), with a check\s
+ispravnosti fajla. Potrebno je oko\s	that the file is valid. About\s
+\sGB RAM-a. Preuzeti sada?	\sGB of RAM is needed. Download now?
+Pripremam preuzimanje…	Preparing the download…
+\sod\s	\sof\s
+Računar:\s	Computer:\s
+\s-> preporuka\s	\s-> recommended\s
+Preporuka za ovaj računar	Recommendation for this computer
+\sbez dovoljno jake grafičke kartice radi i desetinama puta sporije (odgovor i do minut).\s	\swithout a strong enough graphics card runs tens of times slower (an answer can take a minute).\s
+Preuzimanje nije pokrenuto - preporučeni model za\s	The download was not started - the recommended model for\s
+ovaj računar je\s	this computer is\s
+\s(izaberi ga u meniju modela).	\s(pick it in the model menu).
+Preuzeto i provereno:\s	Downloaded and verified:\s
+Preuzimanje je otkazano - sledeći put se nastavlja od istog mesta.	The download was cancelled - next time it continues from the same point.
+) - prvo učitavanje može da traje i minut…	) - the first load can take a minute…
+\sbrzina:\s	\sspeed:\s
+Napomena:\s	Note:\s
+\sradi bez grafičke kartice (oko\s	\sruns without a graphics card (about\s
+\sreči u sekundi), pa će odgovori kasniti i do minut. Za brži rad izaberi\s	\swords per second), so answers may take up to a minute. For faster work pick\s
+Zorku 3.0 ili Hugo mini.	Zorka 3.0 or Hugo mini.
+\sprepis:\s	\srewrite:\s
+\skoraci:\s	\ssteps:\s
+\ssažetak dokumenta:\s	\sdocument summary:\s
+\sznakova	\scharacters
+\sodgovor iz dokumenta, citat:\s	\sanswer from the document, quote:\s
+\stumačenje:\s	\sinterpretation:\s
+\skomanda:\s	\scommand:\s
+, MIT licenca)	, MIT license)
+, Apache 2.0 licenca)	, Apache 2.0 license)
+\sjoš nije instaliran. Nedostaje:	\sis not installed yet. Missing:
+llama.cpp server se ugasio pri pokretanju (izlazni kod\s	llama.cpp server stopped while starting (exit code\s
+prekinuto čekanje na llama.cpp server	stopped waiting for the llama.cpp server
+llama.cpp server nije spreman (	llama.cpp server is not ready (
+\s- detalji u\s	\s- details in\s
+preuzimanje je prekinuto	the download was interrupted
+server je vratio\s	the server returned\s
+preuzimanje otkazano	download cancelled
+: veza je stala (	: the connection stalled (
+\ss bez podataka) - pokušaj ponovo,\s	\ss without data) - try again,\s
+preuzimanje se nastavlja od istog mesta	the download continues from the same point
+: preuzimanje je prekinuto (	: the download was interrupted (
+) - pokušaj ponovo,\s	) - try again,\s
+nastavlja se od istog mesta	it continues from the same point
+: preuzeto\s	: downloaded\s
+\sbajtova - pokušaj ponovo	\sbytes - try again
+: fajl nije ispravan (SHA-256 se ne poklapa) - obrisan je, pokušaj ponovo	: the file is not valid (SHA-256 does not match) - it was deleted, try again
+RAM nepoznat	RAM unknown
+, bez grafičke kartice	, no graphics card
+Qwen3 1.7B (ili 0.6B)	Qwen3 1.7B (or 0.6B)
+
+# ===== greske =====
+. Detalji su u\s	. Details are in\s
+\s(oznaka\s	\s(code\s
+Upozorenje:\s	Warning:\s
+, oznaka\s	, code\s
+nepoznat uzrok	unknown cause
+fajl ne postoji (	the file does not exist (
+nema prava pristupa fajlu (	no permission to access the file (
+fajl ne postoji ili je otvoren u drugom programu	the file does not exist or is open in another program
+nema dovoljno memorije za ovaj fajl	not enough memory for this file
+neočekivana greška u programu	unexpected error in the program
+brojanju reči	counting words
+izvozu razgovora	exporting the conversation
+izvozu šablona	exporting the template
+obradi zahteva	processing the request
+otvaranju fajla	opening the file
+otvaranju šablona	opening the template
+pokretanju modela	starting the model
+popunjavanju sablona	filling the template
+preuzimanju modela	downloading the model
+radu programa (nit	running the program (thread
+spajanju obrazaca	merging forms
+upisu Excel fajla	writing the Excel file
+upisu Word fajla	writing the Word file
+upisu na Desktop	writing to the Desktop
+uvozu šablona	importing the template
+učenju	learning
+učitavanju dokumenta	loading the document
+učitavanju modela	loading the model
+učitavanju prikačenih dokumenata	loading the attached documents
+učitavanju šablona	loading the template
+čitanju	reading
+istorija fajlova nije sačuvana	the file history was not saved
+lista sopstvenih šablona nije sačuvana	the list of your templates was not saved
+model nije sačuvan	the model was not saved
+podešavanja nisu sačuvana	the settings were not saved
+
+# ===== odgovori Zorke =====
+Pronađeno:\s	Found:\s
+Rang lista	Ranking
+Najveća vrednost kolone „	Highest value of column “
+Najmanja vrednost kolone „	Lowest value of column “
+Prosek kolone „	Average of column “
+Zbir kolone „	Sum of column “
+Najveća vrednost	Highest value
+Najmanja vrednost	Lowest value
+Najvećih\s	Top\s
+Najmanjih\s	Bottom\s
+\spo koloni „	\sby column “
+, po koloni „	, by column “
+\skolone „	\sof column “
+Kolona „	Column “
+” nema brojeve u redovima koji odgovaraju uslovima.	” has no numbers in the rows that match the conditions.
+Nijedan red ne odgovara uslovima.	No row matches the conditions.
+Broj redova	Number of rows
+najveća vrednost	highest value
+najmanja vrednost	lowest value
+broj redova	number of rows
+spisak redova	list of rows
+rastuće	ascending
+opadajuće	descending
+, najviše\s	, at most\s
+, gde je\s	, where\s
+\sgde je\s	\swhere\s
+\sveće od\s	\sgreater than\s
+\smanje od\s	\sless than\s
+\sviše od\s	\smore than\s
+\sjednako\s	\sequal to\s
+\ssadrži\s	\scontains\s
+(prazno)	(empty)
+\s(iz\s	\s(from\s
+Sortirano po\s	Sorted by\s
+(od najveće)	(highest first)
+(od najmanje)	(lowest first)
+(od najvećeg)	(highest first)
+(od najmanjeg)	(lowest first)
+, ukupno\s	, total\s
+Prosek\s	Average\s
+Prosek:\s	Average:\s
+prosek:\s	average:\s
+prosečna\s	average\s
+prosečno\s	average\s
+Ukupno\s	Total\s
+Ukupno:\s	Total:\s
+Zbir\s	Sum\s
+Broj\s	Number of\s
+Procenat\s	Percentage\s
+Izlaznost	Turnout
+Izostavljeno	Omitted
+\spo\s	\sby\s
+\s(od\s	\s(of\s
+, vidi spisak	, see the list
+\svidi spisak	\ssee the list
+\suslovi:\s	\sconditions:\s
+zaposlenih	employees
+zaposleni	employees
+studenata	students
+faktura	invoices
+artikala	items
+redova	rows
+reda	rows
+\s(od najveće)	\s(highest first)
+\s(od najmanje)	\s(lowest first)
+\s(od najvećeg)	\s(highest first)
+\s(od najmanjeg)	\s(lowest first)
+
+# ===== ciscenje posle prevoda =====
+post:\b([Aa])verage: (?=\p{Lu})	$1verage\s
+post:\b([Aa])verage [Aa]verage\b	$1verage
+post:\bwhere (.+?) (greater|less|more) than\b	where $1 is $2 than
+post:\bwhere (.+?) equal to\b	where $1 is equal to

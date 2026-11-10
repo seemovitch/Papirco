@@ -64,7 +64,7 @@ public final class DocumentAssistant {
         String system = "Ti si deo programa Papirco. Odgovaraš na pitanje o dokumentu SAMO na osnovu teksta dokumenta ispod.\n"
                 + "- pitanje može koristiti druge reči nego dokument (kirija = zakupnina, plata = zarada, pauza = odmor u toku rada, "
                 + "firma = društvo) - traži po značenju\n"
-                + "- odgovor: kratak odgovor na srpskom, jedna rečenica, sa uslovima i izuzecima ako ih tekst navodi "
+                + "- odgovor: kratak odgovor na " + utils.I18n.answerLanguage() + ", jedna rečenica, sa uslovima i izuzecima ako ih tekst navodi "
                 + "(npr. \"Ne, osim uz pismenu saglasnost\"); kad rečenica govori o više stvari, uzmi broj koji se odnosi baš na "
                 + "ono što je pitano\n"
                 + "- citat: rečenica iz dokumenta na kojoj se odgovor zasniva, prepisana DOSLOVNO (isto kao u tekstu)\n"
@@ -168,7 +168,7 @@ public final class DocumentAssistant {
     }
 
     private String summarizeChecked(String url, String part, String whole, String task) throws IOException {
-        String system = "Ti si deo programa Papirco. " + task + " na srpskom jeziku, u 3 do 5 rečenica: o čemu se radi, ko su "
+        String system = "Ti si deo programa Papirco. " + task + " na " + utils.I18n.answerLanguage() + " jeziku, u 3 do 5 rečenica: o čemu se radi, ko su "
                 + "strane ili učesnici, važni iznosi, datumi i rokovi. Koristi SAMO podatke iz teksta - ništa ne dodaj i ne "
                 + "pogađaj; brojeve, iznose i datume prepiši tačno kako stoje u tekstu.\n\nTEKST:\n" + part;
         String problem = null;

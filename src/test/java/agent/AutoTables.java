@@ -17,7 +17,49 @@ final class AutoTables {
             "Radović", "Gajić", "Antić", "Filipović"};
 
     static DocumentData doc(String id) {
+        if (id.length() == 2 && id.endsWith("E")) {
+            return new DocumentData(new ArrayList<>(List.of(english(table(id.substring(0, 1))))), "");
+        }
         return new DocumentData(new ArrayList<>(List.of(table(id))), "");
+    }
+
+    // Iste tabele na engleskom (nazivi kolona i vrednosti) - za engleski jezik aplikacije: "ZE", "FE", ...
+    static final Map<String, String> EN = new HashMap<>();
+    static {
+        String[] pairs = {
+                "Ime", "Name", "Prezime", "Surname", "Sektor", "Department", "Grad", "City", "Datum zaposlenja", "Hire date",
+                "Godine", "Age", "Plata", "Salary", "Prodaja", "Sales", "Finansije", "Finance", "Logistika", "Logistics",
+                "Beograd", "Belgrade", "Broj fakture", "Invoice number", "Kupac", "Customer", "Proizvod", "Product",
+                "Kategorija", "Category", "Količina", "Quantity", "Cena po komadu", "Unit price", "Ukupno", "Total", "Datum", "Date",
+                "Miš", "Mouse", "Tastatura", "Keyboard", "Stolica", "Chair", "Sto", "Desk", "Papir A4", "Paper A4",
+                "Elektronika", "Electronics", "Oprema", "Accessories", "Nameštaj", "Furniture", "Potrošni materijal", "Supplies",
+                "Plaćeno", "Paid", "Neplaćeno", "Unpaid", "Broj indeksa", "Student ID", "Ime i prezime", "Full name", "Smer", "Major",
+                "Godina studija", "Year of study", "Prosečna ocena", "Average grade", "ESPB", "ECTS", "Mesto rođenja", "Place of birth",
+                "Informatika", "Computer Science", "Menadžment", "Management", "Turizam", "Tourism", "Ekonomija", "Economics",
+                "Adresa", "Address", "Tip", "Type", "Kvadratura", "Area", "Broj soba", "Rooms", "Sprat", "Floor", "Cena (EUR)", "Price (EUR)",
+                "Godina izgradnje", "Year built", "Stan", "Apartment", "Kuća", "House", "Garsonjera", "Studio",
+                "Marka", "Make", "Godište", "Year", "Kilometraža", "Mileage", "Gorivo", "Fuel", "Snaga (KS)", "Power (HP)", "Cena", "Price",
+                "Dizel", "Diesel", "Benzin", "Petrol", "Benzin + gas", "Petrol + LPG",
+                "Šifra", "Code", "Naziv art.", "Item name", "Kat.", "Cat.", "Kol.", "Qty", "Jed. cena", "Unit price", "Dobavljač", "Supplier",
+                "Min. zaliha", "Min. stock", "Vijak M6", "Screw M6", "Vijak M8", "Screw M8", "Šarka", "Hinge", "Ručka", "Handle",
+                "Lepak za drvo", "Wood glue", "Silikon", "Silicone", "Boja bela", "White paint", "Lak", "Varnish", "Brusni papir", "Sandpaper",
+                "Čekić", "Hammer", "Odvijač", "Screwdriver", "Klešta", "Pliers", "Metar", "Tape measure", "Bušilica", "Drill",
+                "Brusilica", "Grinder", "Ubodna testera", "Jigsaw", "Kabl 3x1.5", "Cable 3x1.5", "Utičnica", "Socket", "Prekidač", "Switch",
+                "Sijalica LED", "LED bulb", "Rukavice", "Gloves", "Naočare", "Goggles", "Maska", "Mask", "Kaciga", "Helmet",
+                "Merdevine", "Ladder", "Okov", "Hardware", "Hemija", "Chemicals", "Alat", "Tools", "Mašine", "Machines",
+                "Elektro", "Electrical", "Zaštita", "Safety", "Gvožđara Plus", "Hardware Plus"};
+        for (int i = 0; i < pairs.length; i += 2) {
+            EN.put(pairs[i], pairs[i + 1]);
+        }
+    }
+
+    static TableData english(TableData t) {
+        List<String> h = t.getHeaders().stream().map(c -> EN.getOrDefault(c, c)).toList();
+        List<List<String>> rows = new ArrayList<>();
+        for (List<String> row : t.getRows()) {
+            rows.add(row.stream().map(c -> EN.getOrDefault(c, c)).toList());
+        }
+        return new TableData(h, rows);
     }
 
     static TableData table(String id) {

@@ -190,7 +190,7 @@ public final class TemplateEditorWindow {
 
     private void onOpenClicked() {
         FileChooser chooser = new FileChooser();
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Word ili PDF", "*.docx", "*.pdf"));
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(utils.I18n.t("Word ili PDF"), "*.docx", "*.pdf"));
         File picked = chooser.showOpenDialog(stage);
         if (picked == null) {
             return;
