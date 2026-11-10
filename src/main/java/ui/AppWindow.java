@@ -1799,6 +1799,11 @@ public class AppWindow extends Application {
             }
         }
 
+        // Zorka 2.0+: "Koliko puta se rec Grand pojavljuje u dokumentu?" - tacan broj pojavljivanja (agent.WordCounter)
+        if (modelAtLeast(2, 0) && countWords(input)) {
+            return;
+        }
+
         // Zorka 3.0: "Sažmi dokument", "Šta piše u ovom ugovoru?" - Zorka ne ume da sazima; radi Qwen, uz proveru brojeva
         if (documentModelReady() && llm.DocumentAssistant.isSummaryRequest(input)) {
             summarizeDocument();
@@ -1900,6 +1905,37 @@ public class AppWindow extends Application {
         if (!lastActionUnsure) {
             learning.askFeedback(input, predicted);
         }
+    }
+
+    // Broj pojavljivanja reci/izraza; false - prompt nije takav zahtev. PDF tekst vec sadrzi svoje tabele (ne broje se dvaput)
+    private boolean countWords(String input) {
+        String term = agent.WordCounter.term(input);
+        if (term == null) {
+            return false;
+        }
+        lastActionUnsure = true;
+        utils.AppLog.info("Namera: brojanje reci   Trazeno: " + term);
+        if (currentDocument == null) {
+            log("(Nijedan dokument nije učitan - prevuci ili odaberi jedan gore.)");
+            return true;
+        }
+        try {
+            if (attachedDocuments.size() > 1) {
+                Map<String, agent.WordCounter.Count> perFile = new LinkedHashMap<>();
+                for (File f : attachedDocuments) {
+                    Document.DocumentType type = docUtils.determineType(f.getName());
+                    DocumentData d = new DocumentService().parse(new Document(f.getName(), f.getAbsolutePath(), type));
+                    perFile.put(f.getName(), agent.WordCounter.count(d, term, type != Document.DocumentType.pdf));
+                }
+                log(agent.WordCounter.answerFiles(term, perFile));
+            } else {
+                log(agent.WordCounter.answer(agent.WordCounter.count(currentDocument, term,
+                        currentDocumentType != Document.DocumentType.pdf), null));
+            }
+        } catch (Exception e) {
+            log(utils.AppLog.userMessage("brojanju reči", e));
+        }
+        return true;
     }
 
     // Prompt ne pominje nista iz ucitanih podataka (ni vrednost, ni kolonu, ni rec iz teksta) niti ime/mesto - tada
