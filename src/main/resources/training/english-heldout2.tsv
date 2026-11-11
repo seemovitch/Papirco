@@ -1,0 +1,15 @@
+# English, third set written after the 11.11.2026 fixes, before the first run; answers computed from the rows
+# First run (11.11.2026): 11/13 - missed "oldest car" and "newer than 2015"; after fixes 13/13
+ZE	How many employees are younger than 30?	8
+ZE	How many employees have no bonus?	4
+ZE	How much do employees in sales earn in total?	1034000
+ZE	How many people work in marketing?	3
+ZE	Who is the lowest paid in logistics?	Ana && 88000
+FE	How much does Gama Market owe?	214000
+FE	How many invoices does Gama Market have?	9
+ME	Which items are under the minimum stock?	Silicone && Jigsaw && Cable && Switch && Gloves
+NE	What is the total value of properties in Novi Sad?	1320400
+NE	How many properties in Belgrade have more than 3 rooms?	4
+SE	How many students are in the second year?	6
+AE	What is the oldest car?	Punto && 2005
+AE	How many cars are newer than 2015?	13

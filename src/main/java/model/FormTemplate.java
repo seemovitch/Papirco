@@ -13,6 +13,19 @@ public class FormTemplate {
 
     // Prazno polje u dokumentu je niz od 3+ donje crte (npr. "ради у фирми______________")
     public static final Pattern BLANK = Pattern.compile("_{3,}");
+    // Imenovano polje u sablonu, nazvano po koloni baze: [/*IME*/], {{IME}}, «IME», <<IME>> (Word "mail merge" sabloni)
+    public static final Pattern PLACEHOLDER = Pattern.compile(
+            "\\[/\\*\\s*([^*\\]]{1,60}?)\\s*\\*/]|\\{\\{\\s*([^{}]{1,60}?)\\s*}}|«\\s*([^«»]{1,60}?)\\s*»|<<\\s*([^<>]{1,60}?)\\s*>>");
+
+    // Naziv polja iz imenovanog polja: "DATUM_ZAPOSLENJA" -> "datum zaposlenja" (poredi se sa kolonom "Datum zaposlenja")
+    public static String placeholderLabel(Matcher m) {
+        for (int g = 1; g <= m.groupCount(); g++) {
+            if (m.group(g) != null) {
+                return m.group(g).replace('_', ' ').replaceAll("\\s+", " ").trim().toLowerCase(java.util.Locale.ROOT);
+            }
+        }
+        return "";
+    }
 
     private String name;
     private List<String> fields;
@@ -94,6 +107,14 @@ public class FormTemplate {
     public static FormTemplate detectBlanks(String name, String text) {
         List<String> fields = new ArrayList<>();
         if (text != null) {
+            // imenovana polja ([/*IME*/]...) prvo - njihov naziv je naziv kolone
+            Matcher named = PLACEHOLDER.matcher(text);
+            while (named.find()) {
+                String label = placeholderLabel(named);
+                if (!label.isEmpty() && !fields.contains(label)) {
+                    fields.add(label);
+                }
+            }
             for (String line : text.split("\\r?\\n")) {
                 Matcher matcher = BLANK.matcher(line);
                 int labelStart = 0;

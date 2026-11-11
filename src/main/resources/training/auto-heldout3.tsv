@@ -1,0 +1,19 @@
+# Zorka 2.0 - treci skup napisan posle ispravki od 11.11.2026, pre prvog pokretanja; odgovori racunati direktno iz redova
+# Prvo pokretanje (11.11.2026): 15/17 - promasaji "pre 1990" i "novije od 2015"; posle ispravki 17/17
+Z	Koliko zaposlenih je mlađe od 30 godina?	8
+Z	Koliko radnika nema bonus?	4
+Z	Koliko ukupno zarađuju zaposleni u prodaji?	1034000
+Z	Koliko zaposlenih radi u marketingu?	3
+Z	Ko je najslabije plaćen u logistici?	Ana && 88000
+F	Koliko duguje Alfa d.o.o.?	168400
+F	Koliko ukupno duguju kupci?	1711400
+F	Koliko faktura ima kupac Gama Market?	9
+M	Kojih artikala ima manje od minimalne zalihe?	Silikon && Ubodna && Kabl && Prekidač && Rukavice
+M	Kog artikla iz kategorije hemija ima najmanje?	Silikon && 16
+N	Kolika je ukupna vrednost nekretnina u Novom Sadu?	1320400
+N	Koliko nekretnina je izgrađeno pre 1990?	13
+N	Koliko nekretnina u Beogradu ima više od 3 sobe?	4
+S	Koliko studenata je na drugoj godini?	6
+S	Koliko studenata informatike je na trećoj godini?	2
+A	Koji je najstariji automobil?	Punto && 2005
+A	Koliko automobila je novije od 2015?	13

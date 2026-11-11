@@ -228,6 +228,11 @@ final class AnswerText {
         if (!h.isEmpty()) {
             h = Character.toUpperCase(h.charAt(0)) + h.substring(1);
         }
+        // recenica iz teksta dokumenta ostaje kako pise - PIB, postanski broj i broj racuna nisu iznosi za "1.000"
+        if (h.matches("(?s).*[.!?)]$") && h.split("\\s+").length >= 6 && !h.startsWith("Pronađeno")
+                && !h.matches("^(Najveća|Najmanja|Prosek|Ukupno|Sortirano|Broj|Zbir)\\b.*")) {
+            return h;
+        }
         return pretty(h);
     }
 

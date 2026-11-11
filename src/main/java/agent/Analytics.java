@@ -213,14 +213,22 @@ final class Analytics {
         // pozicije prideva iz konteksta ("NAJSKUPLJI proizvod") - uvode grupu kao "najveci"
         final Set<Integer> adjectives = new HashSet<>();
 
+        // reci napisane velikim slovima ("IT", "HR") - skracenice od dva slova koje mogu biti vrednost kolone
+        final Set<Integer> acronyms = new HashSet<>();
+
         Words(String query) {
-            String norm = grammarUtils.normalizeForMatch(query == null ? "" : query).toLowerCase(Locale.ROOT);
+            String cased = grammarUtils.normalizeForMatch(query == null ? "" : query);
+            String norm = cased.toLowerCase(Locale.ROOT);
             Matcher m = Pattern.compile("[\\p{L}\\p{N}]+|/").matcher(norm);
             boolean slash = false;
             while (m.find()) {
                 if (m.group().equals("/")) {
                     slash = true;
                 } else {
+                    if (cased.length() == norm.length() && m.group().length() >= 2
+                            && cased.substring(m.start(), m.end()).chars().allMatch(Character::isUpperCase)) {
+                        acronyms.add(w.size());
+                    }
                     w.add(m.group());
                     afterSlash.add(slash);
                     slash = false;
@@ -394,7 +402,10 @@ final class Analytics {
                 int limit = Math.max(1, (int) Math.floor(wordsByValue.size() * (wordsByValue.size() <= 50 ? 0.25 : 0.05)));
                 Map<String, List<String>> out = new LinkedHashMap<>();
                 wordsByValue.forEach((v, ws) -> {
-                    List<String> keep = ws.stream().filter(w -> w.length() >= 3 && df.get(w) <= limit && !w.chars().allMatch(Character::isDigit)).toList();
+                    // vrednost od jedne kratke reci ("IT", "HR") se prepoznaje cela
+                    boolean shortValue = ws.size() == 1 && ws.get(0).length() == 2;
+                    List<String> keep = ws.stream().filter(w -> (w.length() >= 3 || shortValue) && df.get(w) <= limit
+                            && !w.chars().allMatch(Character::isDigit)).toList();
                     if (!keep.isEmpty()) {
                         out.put(v, keep);
                     }
@@ -427,6 +438,10 @@ final class Analytics {
             TableInfo info = info(table);
             List<DataContext.Concept> concepts = conceptsFor(info);
             Plan plan = plan(info, concepts, query);
+            Result limited = plan == null ? limitRows(info, concepts, query) : null;
+            if (limited != null) {
+                return grammarUtils.isCyrillic(query) ? limited : latin(limited);
+            }
             if (plan != null) {
                 Result result = execute(info, concepts, plan);
                 // odgovor na pismu pitanja: latinicno pitanje nad cirilicnim podacima dobija latinicu
@@ -444,7 +459,7 @@ final class Analytics {
         for (TableData table : data.getTables()) {
             if (table.getHeaders() != null && !table.getHeaders().isEmpty() && !table.getRows().isEmpty()) {
                 TableInfo info = info(table);
-                if (plan(info, conceptsFor(info), query) != null) {
+                if (plan(info, conceptsFor(info), query) != null || limitRows(info, conceptsFor(info), query) != null) {
                     return true;
                 }
             }
@@ -519,6 +534,7 @@ final class Analytics {
         // 2) Red i grupe: "U KOM OKRUGU", "PO OPSTINAMA", "ZA SVAKO BIRACKO MESTO", "NA KOLIKO MESTA"
         List<int[]> groupHits = new ArrayList<>(); // {pozicija, kolona ili ROWS}
         int countUnit = Integer.MIN_VALUE;
+        int countPos = Integer.MAX_VALUE; // "koliko INVOICES customer Alfa" - broji se rec najbliza reci "koliko"
         boolean namedUnit = false; // broji se red imenovan u kontekstu ("koliko FAKTURA") - njegova velicina je poznata
         for (DataContext.Concept c : concepts) {
             if (c.kind() != DataContext.Kind.RED && c.kind() != DataContext.Kind.GRUPA) {
@@ -532,8 +548,11 @@ final class Analytics {
                     }
                     q.use(h, phrase.size());
                     if (q.countAt(h)) {
-                        countUnit = target;
-                        namedUnit = c.kind() == DataContext.Kind.RED;
+                        if (h < countPos) {
+                            countUnit = target;
+                            countPos = h;
+                            namedUnit = c.kind() == DataContext.Kind.RED;
+                        }
                     } else if (q.triggeredAt(h)) {
                         groupHits.add(new int[]{h, target});
                     }
@@ -661,6 +680,50 @@ final class Analytics {
             if (n > 0) {
                 range = new TableQuery.RangeCondition((double) n, (double) n, false, false);
             }
+        }
+        // "Koliko radnika NIJE DOBILO bonus", "bez bonusa": mera pomenuta uz negaciju = 0
+        if (range == null && auto && conceptMeasure != null && bestPos > 0) {
+            for (int k = bestPos - 1; k >= Math.max(0, bestPos - 3); k--) {
+                if (!q.used[k] && NEGATION.contains(q.w.get(k))) {
+                    range = new TableQuery.RangeCondition(0.0, 0.0, false, false);
+                    break;
+                }
+            }
+        }
+        if (auto && !hasContext) {
+            // "Koliko duguje Beta Trade": zbir neplacenih (kolona sa vrednoscu "Neplaćeno"), mera je velicina reda (iznos)
+            if (DEBT.matcher(text).find()) {
+                int[] unpaid = unpaidValue(info);
+                DataContext.Concept size = concepts.stream().filter(c -> c.kind() == DataContext.Kind.VELICINA).findFirst().orElse(null);
+                if (unpaid != null && size != null && info.column(size.target()) >= 0) {
+                    String value = info.rows.get(unpaid[1]).get(unpaid[0]);
+                    filters.put(unpaid[0], new LinkedHashSet<>(List.of(value)));
+                    int col = info.column(size.target());
+                    conceptMeasure = new Measure(col, -1, null, info.headers.get(col));
+                    total = true;
+                }
+            }
+            // "Ukupna VREDNOST svih nekretnina": bez kolone iznosa vrednost je cena
+            if (conceptMeasure == null && subject < 0 && VALUE_WORD.matcher(text).find()) {
+                int col = conceptColumn(info, concepts, DataContext.Kind.MERA, "cena", "price");
+                if (col >= 0) {
+                    conceptMeasure = new Measure(col, -1, null, info.headers.get(col));
+                }
+            }
+            // "Kog artikla iz kategorije alat IMA najvise": kolicina
+            if (conceptMeasure == null && subject < 0 && (max || min) && HAVE.matcher(text).find()) {
+                int col = conceptColumn(info, concepts, DataContext.Kind.MERA, "kolicina", "quantity");
+                if (col >= 0) {
+                    conceptMeasure = new Measure(col, -1, null, info.headers.get(col));
+                }
+            }
+        }
+        // "Koliko zaposleni u finansijama zaradjuju UKUPNO": zbir mere, ne broj ljudi
+        boolean sumNotCount = countUnit != Integer.MIN_VALUE && conceptMeasure != null && range == null
+                && (TOTAL_EXPLICIT.matcher(text).find() || DEBT.matcher(text).find());
+        if (sumNotCount) {
+            countUnit = Integer.MIN_VALUE;
+            total = true;
         }
 
         // Subjekt koji nije pomenut ("U kom okrugu je DOBIO najvise glasova?") - iz prethodnog pitanja. Ne kad pitanje
@@ -868,7 +931,123 @@ final class Analytics {
     }
 
     // Redni broj recju ("prvoj" -> 1, "trecem" -> 3), inace 0
+    private static final Set<String> NEGATION = Set.of("nije", "nisu", "nema", "nemaju", "bez", "nisam", "nismo");
+    private static final Pattern DEBT = Pattern.compile("\\b(duguj\\w*|dug|duga|dugovanj\\w*|dugovao|dugovali|owe|owes|owed|owing)\\b");
+    private static final Pattern VALUE_WORD = Pattern.compile("\\b(vrednost\\w*|value|values|worth)\\b");
+    private static final Pattern HAVE = Pattern.compile("\\b(ima|imamo|imate|imaju|have|has)\\b");
+    private static final Set<String> UNPAID = Set.of("neplaceno", "neplacena", "neplacen", "nije placeno", "nije placena",
+            "otvoreno", "unpaid", "not paid", "open", "outstanding", "overdue");
+
+    // {kolona, red} prve vrednosti "Neplaćeno"/"Unpaid" u tekstualnoj koloni, ili null
+    private static int[] unpaidValue(TableInfo info) {
+        for (int c = 0; c < info.headers.size(); c++) {
+            if (info.numeric[c]) {
+                continue;
+            }
+            for (int r = 0; r < info.rows.size(); r++) {
+                List<String> row = info.rows.get(r);
+                String v = c < row.size() && row.get(c) != null ? grammarUtils.normalizeForMatch(row.get(c)).toLowerCase(Locale.ROOT).strip() : "";
+                if (UNPAID.contains(v)) {
+                    return new int[]{c, r};
+                }
+            }
+        }
+        return null;
+    }
+
+    // Kolona pojma date vrste koji ima neku od ovih reci medju frazama ("cena", "price") - ili -1
+    private static int conceptColumn(TableInfo info, List<DataContext.Concept> concepts, DataContext.Kind kind, String... words) {
+        for (DataContext.Concept c : concepts) {
+            if (c.kind() != kind || c.target() == null) {
+                continue;
+            }
+            for (List<String> p : c.phrases()) {
+                if (p.size() == 1 && List.of(words).contains(p.get(0))) {
+                    int col = info.column(c.target());
+                    if (col >= 0 && info.numeric[col]) {
+                        return col;
+                    }
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static final Pattern BELOW = Pattern.compile("\\b(ispod|manje od|nize od|below|under|less than|lower than)\\b");
+    private static final Pattern ABOVE = Pattern.compile("\\b(iznad|preko|vise od|vece od|above|over|more than|exceeds?)\\b");
+
+    // "Koji artikli su ispod minimalne zalihe?": poredjenje dve kolone u istom redu - kolicina naspram kolone granice
+    // ("Min. zaliha", "Max. stock"); null kad pitanje nije takvo ili tabela nema te kolone
+    private Result limitRows(TableInfo info, List<DataContext.Concept> concepts, String query) {
+        Words q = new Words(query);
+        boolean below = BELOW.matcher(q.joined).find();
+        boolean above = ABOVE.matcher(q.joined).find();
+        if (below == above || tableQuery.parseRange(query) != null) {
+            return null;
+        }
+        int limit = -1;
+        for (int c = 0; c < info.headers.size() && limit < 0; c++) {
+            if (!info.numeric[c]) {
+                continue;
+            }
+            for (String hw : ColumnSense.headerWords(info.headers.get(c))) {
+                if ((hw.startsWith("min") || hw.startsWith("max") || hw.startsWith("maks"))
+                        && q.w.stream().anyMatch(w -> w.startsWith(hw.substring(0, 3)))) {
+                    limit = c;
+                    break;
+                }
+            }
+        }
+        if (limit < 0) {
+            return null;
+        }
+        int qty = conceptColumn(info, concepts, DataContext.Kind.MERA, "kolicina", "quantity");
+        if (qty < 0 || qty == limit) {
+            qty = -1;
+            for (int c = 0; c < info.headers.size() && qty < 0; c++) {
+                String h = DataContext.headerKey(info.headers.get(c));
+                if (c != limit && info.numeric[c] && (h.startsWith("kol") || h.startsWith("qty") || h.startsWith("quantit")
+                        || h.startsWith("stanje") || h.startsWith("stock") || h.startsWith("zalih"))) {
+                    qty = c;
+                }
+            }
+        }
+        if (qty < 0) {
+            return null;
+        }
+        double[] have = info.column(qty);
+        double[] bound = info.column(limit);
+        List<Integer> hits = new ArrayList<>();
+        for (int r = 0; r < info.rows.size(); r++) {
+            if (!Double.isNaN(have[r]) && !Double.isNaN(bound[r]) && (below ? have[r] < bound[r] : have[r] > bound[r])) {
+                hits.add(r);
+            }
+        }
+        int labelCol = labelColumn(info, concepts);
+        List<List<String>> rows = new ArrayList<>();
+        for (int r : hits) {
+            rows.add(List.of(rowLabel(info, labelCol, r), info.rows.get(r).get(qty), info.rows.get(r).get(limit)));
+        }
+        String header = info.headers.get(limit);
+        String summary = (below ? "Ispod" : "Iznad") + " „" + header + "” (" + info.headers.get(qty) + (below ? " < " : " > ")
+                + header + "): " + fmtInt(hits.size()) + " (od " + fmtInt(info.rows.size()) + ")";
+        // pitanje je "KOJI artikli" - imena idu u odgovor, ne samo broj
+        List<String> names = rows.stream().limit(15).map(r -> r.get(0) + " (" + r.get(1) + (below ? " < " : " > ") + r.get(2) + ")").toList();
+        List<String> lines = new ArrayList<>(List.of(summary));
+        if (!names.isEmpty()) {
+            lines.add(String.join(", ", names) + (rows.size() > 15 ? ", … i još " + (rows.size() - 15) : ""));
+        }
+        return new Result(lines,List.of(new Section(unitTitle(concepts, info),
+                List.of(labelCol >= 0 ? info.headers.get(labelCol) : "red", info.headers.get(qty), header), rows)),
+                info.headers.get(qty) + (below ? " < " : " > ") + header);
+    }
+
+    private static final List<String> ORDINALS_EN = List.of("first", "second", "third", "fourth", "fifth", "sixth");
+
     static int ordinalValue(String word) {
+        if (ORDINALS_EN.contains(word)) {
+            return ORDINALS_EN.indexOf(word) + 1;
+        }
         Matcher m = ORDINAL_WORD.matcher(word);
         return m.matches() ? ORDINAL_STEMS.indexOf(m.group(1)) + 1 : 0;
     }
@@ -963,7 +1142,9 @@ final class Analytics {
         // ("Novi Pazar" je Нови Пазар, ne i Нови Сад)
         // Ista rec moze da odgovara vrednostima vise kolona ("Beogradu": okrug "Град Београд" i opstina "Нови Београд"):
         // rec pripada koloni cija je vrednost najpotpunije pokrivena upitom (2 od 3 reci pre 1 od 2)
-        record Candidate(int col, Set<String> values, Set<Integer> positions, double coverage) {
+        // closeness: koliko je rec upita bliska reci vrednosti ("Marketing" = Marketing 1.0, a "Marko" samo 5/9) - kod
+        // iste pokrivenosti pobedjuje bliza vrednost
+        record Candidate(int col, Set<String> values, Set<Integer> positions, double coverage, double closeness) {
         }
         // Reci koje imenuju vrstu grupe ("opstina", "grad", "okrug", "region") nisu deo imena - "Градска општина Барајево"
         // se prepoznaje po "Barajevo" i kad je u tabeli samo nekoliko opstina
@@ -988,18 +1169,24 @@ final class Analytics {
             });
             int bestCount = 0;
             double bestCoverage = 0;
+            double bestCloseness = 0;
             Set<String> bestValues = new LinkedHashSet<>();
             Set<Integer> bestPositions = new HashSet<>();
             for (Map.Entry<String, List<String>> e : values.entrySet()) {
                 // broji se koliko RECI VREDNOSTI je pronadjeno ("Beogradu" pokriva i "Beogradski" i "Beograd")
                 Set<Integer> positions = new HashSet<>();
                 int found = 0;
+                double close = 0;
                 for (String w : e.getValue()) {
                     for (int i = 0; i < q.w.size(); i++) {
-                        if (!q.used[i] && q.w.get(i).length() >= 3 && DataContext.sameWord(w, q.w.get(i))
-                                && q.w.get(i).length() <= w.length() + 4) { // "marketingu" nije padez od "Marko"
+                        String qw = q.w.get(i);
+                        boolean match = w.length() == 2
+                                ? qw.equals(w) && q.acronyms.contains(i) // "IT" samo napisano velikim slovima
+                                : qw.length() >= 3 && DataContext.sameWord(w, qw) && qw.length() <= w.length() + 4; // "marketingu" nije padez od "Marko"
+                        if (!q.used[i] && match) {
                             positions.add(i);
                             found++;
+                            close += Math.min(w.length(), qw.length()) / (double) Math.max(w.length(), qw.length());
                             break;
                         }
                     }
@@ -1008,22 +1195,26 @@ final class Analytics {
                     continue;
                 }
                 double coverage = found / (double) e.getValue().size();
+                double closeness = close / found;
                 if (found > bestCount || (found == bestCount && coverage > bestCoverage + 1e-9)) {
                     bestCount = found;
                     bestCoverage = coverage;
+                    bestCloseness = 0;
                     bestValues.clear();
                     bestPositions.clear();
                 }
                 if (found == bestCount && Math.abs(coverage - bestCoverage) < 1e-9) {
                     bestValues.add(e.getKey());
                     bestPositions.addAll(positions);
+                    bestCloseness = Math.max(bestCloseness, closeness);
                 }
             }
             if (!bestValues.isEmpty()) {
-                candidates.add(new Candidate(col, bestValues, bestPositions, bestCoverage));
+                candidates.add(new Candidate(col, bestValues, bestPositions, bestCoverage, bestCloseness));
             }
         }
-        candidates.sort((a, b) -> Double.compare(b.coverage(), a.coverage()));
+        candidates.sort((a, b) -> a.coverage() != b.coverage() ? Double.compare(b.coverage(), a.coverage())
+                : Double.compare(b.closeness(), a.closeness()));
         Map<Integer, Set<String>> filters = new LinkedHashMap<>();
         Set<Integer> matchedWords = new HashSet<>();
         for (Candidate c : candidates) {
@@ -1114,6 +1305,28 @@ final class Analytics {
                         if (plan.range() == null || inRange(rowValue(info, m, r), plan.range())) {
                             hits.add(r);
                         }
+                    }
+                    // "Broj zaposlenih po gradovima": broj po grupi, najveci prvi
+                    List<Integer> groupCols = plan.groupings().stream().filter(g -> g >= 0).toList();
+                    if (!groupCols.isEmpty()) {
+                        int g = groupCols.get(0);
+                        Map<String, Integer> perGroup = new LinkedHashMap<>();
+                        for (int r : hits) {
+                            String v = info.rows.get(r).size() > g ? info.rows.get(r).get(g).strip() : "";
+                            if (!v.isEmpty()) {
+                                perGroup.merge(v, 1, Integer::sum);
+                            }
+                        }
+                        List<Map.Entry<String, Integer>> sorted = new ArrayList<>(perGroup.entrySet());
+                        sorted.sort((x, y) -> y.getValue() - x.getValue());
+                        String header = info.headers.get(g);
+                        summary.add("broj: " + unitPlural + filterText + " po: " + header);
+                        List<List<String>> rows = new ArrayList<>();
+                        for (Map.Entry<String, Integer> e : sorted) {
+                            rows.add(List.of(e.getKey(), fmtInt(e.getValue())));
+                        }
+                        sections.add(new Section(header, List.of(header, "broj"), rows));
+                        break;
                     }
                     summary.add("Broj " + unitPlural + filterText + (m != null && plan.range() != null ? " gde je " + m.label()
                             + " " + rangeText(plan.range(), m) : "") + ": " + fmtInt(hits.size()) + " (od " + fmtInt(rowIdx.size()) + ")");
@@ -1649,7 +1862,17 @@ final class Analytics {
     }
 
     // Kolona sa nazivom reda: iz konteksta (RED), inace prva tekstualna kolona sa skoro svim razlicitim vrednostima
+    // ime osobe; red koji nije osoba (faktura) ostaje imenovan svojim pojmom ("Broj fakture")
+    private static final Set<String> NAME_HEADERS = Set.of("ime", "ime i prezime", "prezime i ime", "name", "full name",
+            "first name");
+
     private static int labelColumn(TableInfo info, List<DataContext.Concept> concepts) {
+        // kolona sa imenom ("Ime", "Naziv") je ime reda i kad pojam reda pokazuje na drugu jedinstvenu kolonu (Email)
+        for (int c = 0; c < info.headers.size(); c++) {
+            if (!info.numeric[c] && NAME_HEADERS.contains(DataContext.headerKey(info.headers.get(c)))) {
+                return c;
+            }
+        }
         for (DataContext.Concept c : concepts) {
             if (c.kind() == DataContext.Kind.RED) {
                 int col = info.column(c.target());
@@ -1673,6 +1896,11 @@ final class Analytics {
         if (labelCol >= 0 && labelCol + 1 < info.headers.size() && labelCol + 1 < row.size()
                 && DataContext.headerKey(info.headers.get(labelCol)).equals("ime")
                 && DataContext.headerKey(info.headers.get(labelCol + 1)).equals("prezime") && label != null && !label.isBlank()) {
+            label = label + " " + row.get(labelCol + 1);
+        }
+        // "Marka" + "Model" (Škoda Octavia), "Name" + "Surname": red se prikazuje sa obe reci
+        if (labelCol >= 0 && labelCol + 1 < info.headers.size() && labelCol + 1 < row.size() && label != null && !label.isBlank()
+                && Set.of("model", "surname", "last name").contains(DataContext.headerKey(info.headers.get(labelCol + 1)))) {
             label = label + " " + row.get(labelCol + 1);
         }
         return label == null || label.isBlank() ? "(bez naziva, red " + (r + 2) + ")" : label;

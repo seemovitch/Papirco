@@ -1,0 +1,62 @@
+# Obuka na demo podacima (Desktop\Data): ceo put kroz prozor (agent.AppDriver u testovima), kao kad korisnik klikne.
+# Skup za PODESAVANJE. Kolone: postavka<TAB>zahtev<TAB>ocekivano (delovi odvojeni sa " && ")
+# Postavke: Z = zaposleni_demo.xlsx, C25/C26 = Cenovnik_2025/2026.xlsx, CC = oba cenovnika prikacena zajedno,
+#           U = Ugovor_o_saradnji.pdf, PZ = sablon Potvrda_o_zaposlenju.docx + zaposleni_demo.xlsx (ocekivano = tekst popunjenih fajlova; "#N" = broj fajlova)
+# Prefiks "en:" ispred postavke = aplikacija na engleskom.
+Z	Koliko ima zaposlenih?	200
+Z	Kolika je prosečna plata?	152427,5
+Z	Ko ima najveću platu?	Nevena && 348000
+Z	Ko ima najmanju platu?	Bojana && 77000
+Z	Koliko zaposlenih radi u Beogradu?	62
+Z	Koliko ljudi radi u IT sektoru?	27
+Z	Prosečna plata po sektorima	IT && 238055,56
+Z	Koji sektor ima najveću prosečnu platu?	IT && 238055,56
+Z	Koji sektor ima najmanju prosečnu platu?	Proizvodnja && 109428,57
+Z	Koliko zaposlenih ima platu veću od 200000?	27
+Z	Koliko zaposlenih ima platu manju od 100000?	29
+Z	Koliko zaposlenih iz IT radi u Beogradu?	13
+Z	Kolika je ukupna plata u sektoru Logistika?	3666000
+Z	Broj zaposlenih po gradovima	Beograd && 62
+Z	Koji grad ima najviše zaposlenih?	Beograd && 62
+Z	Prosečna plata u Nišu	135062,5
+Z	Koliko zaposlenih je u pravnoj službi?	22
+Z	Koji je email Nevene Veljković?	nevena.veljkovic@primer-firma.rs
+Z	Kada je zaposlen Vuk Savić?	28.04.2021
+Z	U kom sektoru radi Igor Filipović?	IT
+Z	Ko je najduže zaposlen?	Vuk && 13.01.2012
+Z	Ko je poslednji zaposlen?	Maja && 19.12.2025
+Z	Koliko je ljudi zaposleno 2024. godine?	18
+Z	Koliki je ukupan trošak plata?	30485500
+Z	Ko ima najveću platu u Novom Sadu?	Dejan && 278500
+C26	Koliko košta Toner HP 85A?	7400
+C26	Koji je najskuplji artikal?	Toner HP 85A && 7400
+C26	Koji je najjeftiniji artikal?	Koverta B5 && 12
+C26	Kolika je prosečna cena?	784,71
+C26	Koliko artikala ima u cenovniku?	31
+C26	Koliko artikala ima jedinicu mere kom?	23
+C26	Koja je šifra artikla Kalkulator stoni?	KM-123
+C26	Koliko artikala košta više od 1000 dinara?	5
+CC	Koji artikli su poskupeli?	Papir A4 80g && Toner HP 85A && Kalkulator stoni
+CC	Koji artikli su pojeftinili?	Toner Brother && USB fleš
+CC	Koji artikli su novi?	Papir A4 reciklirani && Podloga za miša
+CC	Koji artikli su izbačeni iz cenovnika?	Koverta američka
+CC	Koliko je poskupeo Toner HP 85A?	500
+CC	Uporedi cenovnike	Toner HP 85A && Koverta američka && Podloga za miša
+U	Koliko puta se reč Softver pojavljuje u dokumentu?	9
+U	Koliko puta se pominje PDV?	5
+U	Kolika je ukupna cena ugovora?	1.800.000
+U	Koliki je avans?	540.000
+U	Koliki je garantni rok?	12
+U	Kolika je ugovorna kazna?	0,5%
+U	Koji sud je nadležan?	Privredni sud
+U	Ko zastupa izvršioca?	Jelena Demić
+U	Koliko košta mesečno održavanje?	45.000
+PZ	Popuni potvrdu o zaposlenju za Nevenu Veljković	#1 && Nevena && Veljković && 05.04.2025 && IT && Beograd
+PZ	Popuni potvrdu za sve iz IT sektora u Beogradu	#13 && Dragana && Savić
+en:Z	How many employees are there?	200
+en:Z	What is the average salary?	152,427.5
+en:Z	Who has the highest salary?	Nevena && 348,000
+en:Z	How many employees work in Belgrade?	62
+en:C26	What is the most expensive item?	Toner HP 85A && 7,400
+en:U	How many times does the word Softver appear in the document?	9
+en:PZ	Fill the employment certificate for Nevena Veljković	#1 && Nevena && Veljković && IT

@@ -192,6 +192,21 @@ public final class PromptRouter {
         return merge || ((weakMerge || convert) && docs);
     }
 
+    // Pitanje bez glagola popunjavanja ("Koja je šifra artikla X?", "Ko zastupa izvršioca?") - odgovor ide u cet, nikad
+    // u fajl na Desktopu, i kad klasifikator namere pogresno kaze "popuni obrazac"
+    public boolean isPlainQuestion(String input) {
+        List<String> t = tokens(input);
+        if (t.isEmpty()) {
+            return false;
+        }
+        Set<String> none = Set.of();
+        if (t.stream().anyMatch(w -> isFillVerb(w, none)) || EDIT_VERBS.contains(t.get(0))
+                || resultDestination(input) != ResultDestination.CHAT) {
+            return false;
+        }
+        return input.trim().endsWith("?") || QUESTION_START.contains(t.get(0)) || (t.size() > 1 && t.get(1).equals("li"));
+    }
+
     // Da li prompt uopste trazi nesto sto asistent ume: pitanje o podacima, popunjavanje obrasca, izmenu tabele,
     // spajanje/izvoz, agregat, ili bar pominje ime/mesto (entitet). "Napisi mi pesmu" ili "Zdravo" nisu nista od toga.
     public boolean looksActionable(String input) {

@@ -470,20 +470,20 @@ Ukupno:\s	Total:\s
 Zbir\s	Sum\s
 Broj\s	Number of\s
 Procenat\s	Percentage\s
-Izlaznost	Turnout
-Izostavljeno	Omitted
+~Izlaznost	Turnout
+~Izostavljeno	Omitted
 \spo\s	\sby\s
 \s(od\s	\s(of\s
 , vidi spisak	, see the list
 \svidi spisak	\ssee the list
 \suslovi:\s	\sconditions:\s
-zaposlenih	employees
-zaposleni	employees
-studenata	students
-faktura	invoices
-artikala	items
-redova	rows
-reda	rows
+~zaposlenih	employees
+~zaposleni	employees
+~studenata	students
+~faktura	invoices
+~artikala	items
+~redova	rows
+~reda	rows
 \s(od najveće)	\s(highest first)
 \s(od najmanje)	\s(lowest first)
 \s(od najvećeg)	\s(highest first)
@@ -519,3 +519,19 @@ Radim…	Working…
 Popunjavam obrasce	Filling forms
 Čitam popunjene obrasce	Reading filled forms
 još oko	about
+
+# ===== poredjenje dve tabele (agent.TableCompare) =====
+re:^Poskupelo: (\d+) \((.+?), (.+?)\):$	More expensive: $1 ($2, $3):
+re:^Pojeftinilo: (\d+) \((.+?), (.+?)\):$	Cheaper: $1 ($2, $3):
+re:^Novo u (.+?): (\d+)$	New in $1: $2
+re:^Izbačeno iz (.+?): (\d+)$	Removed from $1: $2
+re:^Poređenje (.+?) \((.+?)\): poskupelo (\d+), pojeftinilo (\d+), novo (\d+), izbačeno (\d+), bez promene (\d+)\.$	Comparison $1 ($2): more expensive $3, cheaper $4, new $5, removed $6, unchanged $7.
+re:^Ništa nije poskupelo \((.+)\)\.$	Nothing got more expensive ($1).
+re:^Ništa nije pojeftinilo \((.+)\)\.$	Nothing got cheaper ($1).
+re:^Nema novih stavki u (.+)\.$	There are no new items in $1.
+re:^Nijedna stavka nije izbačena \((.+)\)\.$	No item was removed ($1).
+Poskupelo:	More expensive:
+Pojeftinilo:	Cheaper:
+Novo:	New:
+Izbačeno:	Removed:
+poređenju fajlova	comparing the files

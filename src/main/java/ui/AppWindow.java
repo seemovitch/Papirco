@@ -1797,9 +1797,9 @@ public class AppWindow extends Application {
     }
 
     // Papirco na engleskom: engleski zahtev -> srpski oblik za Zorku (reci iz podataka ostaju); Qwen dobija original
-    private static String forZorka(String input) {
+    private String forZorka(String input) {
         if (utils.I18n.english() && agent.EnglishPrompt.looksEnglish(input)) {
-            String sr = agent.EnglishPrompt.toSerbian(input);
+            String sr = agent.EnglishPrompt.toSerbian(input, currentDocument);
             utils.AppLog.info("Engleski zahtev: " + input + "  ->  " + sr);
             return sr;
         }
@@ -1836,6 +1836,20 @@ public class AppWindow extends Application {
         // Zorka 2.0+: "Koliko puta se rec Grand pojavljuje u dokumentu?" - tacan broj pojavljivanja (agent.WordCounter)
         if (modelAtLeast(2, 0) && countWords(input)) {
             return;
+        }
+        // Zorka 2.0+: dve prikacene verzije iste tabele - "Šta je poskupelo?", "Šta je novo?" (agent.TableCompare, tacno)
+        if (modelAtLeast(2, 0) && attachedDocuments.size() == 2 && compareTables(input)) {
+            return;
+        }
+        // Zorka 2.0+: "Ko je najduže zaposlen?", "Koliko je zaposleno 2024?" - kolona sa datumima (agent.DateQuery)
+        if (modelAtLeast(2, 0) && currentDocument != null && currentFormTemplate == null) {
+            String dated = agent.DateQuery.answer(currentDocument, input);
+            if (dated != null) {
+                utils.AppLog.info("Namera: pitanje o datumu");
+                lastActionUnsure = true;
+                log(dated);
+                return;
+            }
         }
 
         // Zorka 3.0: "Sažmi dokument", "Šta piše u ovom ugovoru?" - Zorka ne ume da sazima; radi Qwen, uz proveru brojeva
@@ -1920,6 +1934,11 @@ public class AppWindow extends Application {
             predicted = Intent.AGGREGATE_QUERY;
         }
 
+        // pitanje bez glagola popunjavanja i bez ucitanog sablona je pitanje - ne pravi se fajl na Desktopu
+        if (!formMode && predicted == Intent.FILL_FORM && router.isPlainQuestion(input)) {
+            predicted = Intent.EXTRACT_INFORMATION;
+        }
+
         List<String> entities = model.extractEntities(input);
 
         if (currentDocument == null) {
@@ -1938,6 +1957,36 @@ public class AppWindow extends Application {
         runAction(input, predicted, route, formMode);
         if (!lastActionUnsure) {
             learning.askFeedback(input, predicted);
+        }
+    }
+
+    // Poredjenje dve prikacene tabele; false - zahtev nije poredjenje ili tabele nemaju sta da se uporedi
+    private boolean compareTables(String input) {
+        if (agent.TableCompare.kind(input) == null) {
+            return false;
+        }
+        try {
+            List<agent.TableCompare.Named> tables = new ArrayList<>();
+            for (File f : attachedDocuments) {
+                progress.step("Čitam fajlove za poređenje", tables.size(), attachedDocuments.size());
+                DocumentData d = new DocumentService().parse(new Document(f.getName(), f.getAbsolutePath(),
+                        docUtils.determineType(f.getName())));
+                if (d.getTables().isEmpty()) {
+                    return false;
+                }
+                tables.add(new agent.TableCompare.Named(f.getName().replaceFirst("(?i)\\.\\w+$", ""), d.getTables().get(0)));
+            }
+            String answer = agent.TableCompare.answer(tables.get(0), tables.get(1), input);
+            if (answer == null) {
+                return false;
+            }
+            utils.AppLog.info("Namera: poređenje tabela   " + agent.TableCompare.kind(input));
+            lastActionUnsure = true;
+            log(answer);
+            return true;
+        } catch (Exception e) {
+            log(utils.AppLog.userMessage("poređenju fajlova", e));
+            return true;
         }
     }
 
@@ -2558,7 +2607,7 @@ public class AppWindow extends Application {
             case EXCEL -> exportExtractionToExcel(query);
             case WORD -> exportExtractionToWord(query);
             default -> {
-                Map<String, String> results = extractor.process(currentDocument, query);
+                Map<String, String> results = extractor.answer(currentDocument, query);
                 // "Nista nije pronadjeno" je takodje odustajanje Zorke - pitanje tada dobija Qwen (ako je izabran novi model)
                 boolean nothing = results.values().stream().allMatch(v -> v == null || v.isBlank());
                 if (nothing && tryQwen(query, false)) {
@@ -2837,6 +2886,7 @@ public class AppWindow extends Application {
             // Polja za koja baza nema odgovarajucu kolonu (ili je ta celija prazna) ostaju prazna - korisniku se kaze koja
             List<String> skippedFields = currentFormTemplate.getFields().stream()
                     .filter(f -> resolvedFieldsList.stream().noneMatch(r -> r.get(f) != null && !r.get(f).isBlank()))
+                    .filter(f -> !Filler.isIssueDateLabel(f)) // datum izdavanja se popunjava danasnjim datumom
                     .toList();
             boolean isPdf = currentFormPath.toLowerCase(Locale.ROOT).endsWith(".pdf");
             Filler filler = new Filler().withProgress((done, all) -> progress.step("Popunjavam obrasce", done, all));

@@ -26,7 +26,17 @@ public class AIInfoExtractor {
     }
 
     public Map<String, String> process(DocumentData data, String request) {
-        Intent intent = model.classify(request);
+        return process(data, request, model.classify(request));
+    }
+
+    // Pitanje o podacima (namera vec odlucena u prozoru): uvek odgovor modela (analitika), nikad pretraga redova za
+    // popunjavanje - klasifikator ponekad "Koliko radnika nije dobilo bonus?" vidi kao FILL_FORM pa bi odgovor bio
+    // samo broj nadjenih redova
+    public Map<String, String> answer(DocumentData data, String request) {
+        return process(data, request, Intent.EXTRACT_INFORMATION);
+    }
+
+    private Map<String, String> process(DocumentData data, String request, Intent intent) {
         Map<String, String> results = new LinkedHashMap<>();
 
         // Cela recenica prvo - filterRows sada kombinuje vise pronadjenih kljucnih reci (AND), pa je obicno precizniji

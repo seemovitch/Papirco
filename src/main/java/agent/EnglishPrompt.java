@@ -87,6 +87,20 @@ public final class EnglishPrompt {
                 {"average", "prosek"}, {"mean", "prosek"}, {"avg", "prosek"},
                 {"in total", "ukupno"}, {"total of", "ukupno"}, {"the total", "ukupno"}, {"total", "ukupno"},
                 {"sum of", "ukupno"}, {"sum", "ukupno"}, {"overall", "ukupno"},
+                // pridevi u superlativu - cela fraza (inace "most expensive" -> "najviše expensive")
+                {"the most expensive", "najskuplji"}, {"most expensive", "najskuplji"}, {"the priciest", "najskuplji"},
+                {"priciest", "najskuplji"}, {"the cheapest", "najjeftiniji"}, {"cheapest", "najjeftiniji"},
+                {"the least expensive", "najjeftiniji"}, {"least expensive", "najjeftiniji"},
+                {"the oldest", "najstariji"}, {"oldest", "najstariji"}, {"the youngest", "najmlađi"}, {"youngest", "najmlađi"},
+                {"the newest", "najnoviji"}, {"newest", "najnoviji"}, {"the latest", "najnoviji"},
+                {"the best paid", "najplaćeniji"}, {"best paid", "najplaćeniji"}, {"best-paid", "najplaćeniji"},
+                {"the highest paid", "najplaćeniji"}, {"highest paid", "najplaćeniji"}, {"highest-paid", "najplaćeniji"},
+                {"the most powerful", "najjači"}, {"most powerful", "najjači"},
+                // granica iz kolone ("Min. stock"): "below the minimum stock" nije "najmanja"
+                {"below the minimum", "ispod minimalne"}, {"below minimum", "ispod minimalne"},
+                {"under the minimum", "ispod minimalne"}, {"under minimum", "ispod minimalne"},
+                {"above the maximum", "iznad maksimalne"}, {"above maximum", "iznad maksimalne"},
+                {"over the maximum", "iznad maksimalne"}, {"over maximum", "iznad maksimalne"},
                 // najvise / najmanje
                 {"the highest", "najveća"}, {"highest", "najveća"}, {"the largest", "najveća"}, {"largest", "najveća"},
                 {"the biggest", "najveća"}, {"biggest", "najveća"}, {"the greatest", "najveća"}, {"greatest", "najveća"},
@@ -98,7 +112,8 @@ public final class EnglishPrompt {
                 {"the best", "najbolji"}, {"best", "najbolji"}, {"the worst", "najlošiji"}, {"worst", "najlošiji"},
                 {"the top", "najbolji"},
                 // poredjenje
-                {"older than", "više od"}, {"younger than", "manje od"}, {"greater than", "veće od"}, {"more than", "više od"}, {"higher than", "veće od"}, {"bigger than", "veće od"},
+                {"older than", "starije od"}, {"younger than", "mlađe od"}, {"newer than", "novije od"},
+                {"earlier than", "pre"}, {"later than", "posle"}, {"greater than", "veće od"}, {"more than", "više od"}, {"higher than", "veće od"}, {"bigger than", "veće od"},
                 {"larger than", "veće od"}, {"over", "više od"}, {"above", "više od"}, {"at least", "najmanje"},
                 {"less than", "manje od"}, {"lower than", "manje od"}, {"smaller than", "manje od"}, {"fewer than", "manje od"},
                 {"below", "ispod"}, {"under", "manje od"}, {"at most", "najviše"},
@@ -174,6 +189,40 @@ public final class EnglishPrompt {
             }
         }
         return en >= 1 && en > sr && (en >= 2 || sr == 0);
+    }
+
+    // engleski naziv mesta -> srpski; menja se SAMO kad ucitani podaci imaju srpski naziv a nemaju engleski
+    private static final String[][] PLACES = {{"Belgrade", "Beograd"}, {"Serbia", "Srbija"}, {"Montenegro", "Crna Gora"},
+            {"Croatia", "Hrvatska"}, {"Bosnia", "Bosna"}, {"Hungary", "Mađarska"}, {"Germany", "Nemačka"},
+            {"Austria", "Austrija"}, {"Vienna", "Beč"}, {"Slovenia", "Slovenija"}, {"North Macedonia", "Severna Makedonija"},
+            {"Macedonia", "Makedonija"}, {"Romania", "Rumunija"}, {"Bulgaria", "Bugarska"}, {"Greece", "Grčka"},
+            {"Italy", "Italija"}, {"Russia", "Rusija"}, {"Nish", "Niš"}};
+
+    // Engleski zahtev -> srpski oblik za Zorku, uz nazive mesta onako kako stoje u ucitanim podacima ("Belgrade" -> "Beograd")
+    public static String toSerbian(String input, model.DocumentData data) {
+        String sr = toSerbian(input);
+        if (data == null) {
+            return sr;
+        }
+        StringBuilder all = new StringBuilder(data.getText() == null ? "" : data.getText());
+        for (model.TableData t : data.getTables()) {
+            for (List<String> row : t.getRows()) {
+                all.append('\n').append(String.join("\n", row));
+            }
+        }
+        String hay = "\n" + utils.grammarUtils.normalizeForMatch(all.toString()).toLowerCase(Locale.ROOT) + "\n";
+        for (String[] p : PLACES) {
+            Pattern en = Pattern.compile("(?i)\\b" + Pattern.quote(p[0]) + "\\b");
+            if (!en.matcher(sr).find()) {
+                continue;
+            }
+            String srName = utils.grammarUtils.normalizeForMatch(p[1]).toLowerCase(Locale.ROOT);
+            String enName = p[0].toLowerCase(Locale.ROOT);
+            if (hay.contains(srName) && !hay.contains(enName)) {
+                sr = en.matcher(sr).replaceAll(Matcher.quoteReplacement(p[1]));
+            }
+        }
+        return sr;
     }
 
     // Engleski zahtev -> srpski oblik za Zorku (reci iz podataka ostaju); tekst pod navodnicima se ne dira

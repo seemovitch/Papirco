@@ -1,0 +1,40 @@
+# Obuka na demo podacima - HELD-OUT skup: napisan pre merenja i ne podesava se prema njemu (vidi data-questions.tsv).
+# postavka<TAB>zahtev<TAB>ocekivano
+Z	Koliko radnika ima firma?	200
+Z	Kolika je prosečna zarada?	152427,5
+Z	Ko je najbolje plaćen?	Nevena && 348000
+Z	Ko najmanje zarađuje?	Bojana && 77000
+Z	Koliko ljudi radi u Novom Sadu?	37
+Z	Koliko zaposlenih ima sektor Marketing?	26
+Z	Prosečna plata po gradovima	Beograd && 160282,26
+Z	Koji grad ima najnižu prosečnu platu?	Niš && 135062,5
+Z	Koliko radnika zarađuje više od 200000?	27
+Z	Koliko zaposlenih iz Logistike radi u Beogradu?	12
+Z	Zbir plata u IT sektoru	6427500
+Z	Koliko zaposlenih ima u Kragujevcu?	20
+Z	Kolika je prosečna plata u sektoru Prodaja?	134571,43
+Z	Koja je plata Milice Marić?	319500
+Z	Iz kog grada je Teodora Janković?	Šabac
+Z	Koliko je zaposlenih primljeno 2012. godine?	18
+Z	Ko je najviše plaćen u IT sektoru?	Nevena && 348000
+Z	Najmanja plata u Beogradu	Bojana && 77000
+C26	Kolika je cena heftalice 24/6?	950
+C26	Koji artikal je najskuplji?	Toner HP 85A
+C26	Koliko artikala košta manje od 100 dinara?	8
+C25	Koliko je koštao Toner HP 85A?	6900
+C25	Koliko artikala ima u cenovniku za 2025?	30
+CC	Šta je poskupelo?	Papir A4 80g && Toner HP 85A
+CC	Koji artikli imaju nižu cenu nego prošle godine?	Toner Brother && USB fleš
+CC	Šta je dodato u novi cenovnik?	Papir A4 reciklirani && Podloga za miša
+CC	Za koliko je poskupeo papir A4?	60
+U	Koliko puta se pominje reč garantni?	3
+U	Koliko iznosi preostali iznos?	1.260.000
+U	U kom roku se isporučuje softver?	90
+U	Koliko primeraka ugovora je sačinjeno?	4
+U	Koliki je otkazni rok?	30
+PZ	Napravi potvrdu o zaposlenju za Milicu Marić	#1 && Milica && Marić && Kragujevac
+PZ	Potvrda o zaposlenju za sve iz pravne službe u Subotici	#2 && Sanja && Tijana
+en:Z	Who earns the least?	Bojana && 77,000
+en:Z	Average salary by sector	IT && 238,055.56
+en:C26	How much does Toner HP 85A cost?	7,400
+en:U	How many times does the word PDV appear?	5

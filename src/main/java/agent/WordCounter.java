@@ -150,9 +150,13 @@ public final class WordCounter {
             String w = words.get(i);
             if (w.equals(t)) {
                 exact++;
-            } else if (sameWord(t, w)) {
+            } else if (sameWord(t, w) || hyphenForm(t, w)) {
                 String lat = grammarUtils.cyrToLat(shown.get(i)).toLowerCase(Locale.ROOT);
-                display.putIfAbsent(w, capital ? capitalize(lat) : lat);
+                // skracenica ostaje velikim slovima: "PDV-a", ne "Pdv-a"
+                String acronym = term.strip();
+                String shownForm = acronym.length() > 1 && acronym.equals(acronym.toUpperCase(Locale.ROOT)) && hyphenForm(t, w)
+                        ? acronym + lat.substring(acronym.length()) : capital ? capitalize(lat) : lat;
+                display.putIfAbsent(w, shownForm);
                 byNorm.merge(w, 1, Integer::sum);
             }
         }
@@ -180,7 +184,18 @@ public final class WordCounter {
 
     // padezni nastavci imenica (i mnozine sa -ov-/-ev-); "Javafx", "models", "Grandiozno" nisu oblici iste reci
     private static final Set<String> ENDINGS = Set.of("a", "e", "i", "o", "u", "om", "em", "ama", "ima", "ju",
-            "ov", "ova", "ove", "ovi", "ovo", "ovu", "ovima", "ev", "eva", "eve", "evi", "evo", "evu", "evima");
+            "ov", "ova", "ove", "ovi", "ovo", "ovu", "ovima", "ev", "eva", "eve", "evi", "evo", "evu", "evima",
+            // pridevi: "garantni" ~ "garantnog", "garantnom", "garantnih"
+            "og", "oj", "ih", "im", "oga", "ome", "emu", "ega");
+
+    // Skracenica sa padeznim nastavkom posle crtice: "PDV" ~ "PDV-a", "PDV-om"; "SMS" ~ "SMS-u"
+    static boolean hyphenForm(String term, String word) {
+        if (!word.startsWith(term + "-")) {
+            return false;
+        }
+        String ending = word.substring(term.length() + 1);
+        return ENDINGS.contains(ending);
+    }
 
     // Recenica odgovora: "Reč „Grand” se u dokumentu pojavljuje 7 puta (tačno „Grand” 5, „Granda” 2)."
     public static String answer(Count c, String where) {

@@ -12,11 +12,11 @@
 # Reci se porede po korenu, pa padezi ne moraju da se nabrajaju.
 
 # --- novac po osobi ---
-plata|plate|zarada|primanja|neto plata|bruto plata|licni dohodak|dohodak	MERA	plata|zarada|zaradjuje|zaradjuju|zaradjivao|primanja|prima|primaju|placen|placeni|placena	prosek
+plata|plate|zarada|primanja|neto plata|bruto plata|licni dohodak|dohodak	MERA	plata|zarada|zaradjuje|zaradjuju|zaradjivao|primanja|prima|primaju|placen|placeni|placena|salary|salaries|wage|wages|pay|earn|earns|earnings|income	prosek
 plata|plate|zarada|primanja|licni dohodak	VISE	najplaceniji|najplacenija|najplacenije|najplacenijeg|najbolje placen|najbolje placeni|najbolje placena
 plata|plate|zarada|primanja|licni dohodak	MANJE	najslabije placen|najslabije placeni|najlosije placen|najlosije placeni|najmanje placen
 bonus|bonusi|nagrada|stimulacija|premija	MERA	bonus|nagrada|stimulacija|premija
-plata|plate|zarada|bonus|sektor|odeljenje|radno mesto|pozicija|staz|zaposlenja|datum zaposlenja	RED	zaposleni|zaposlenih|zaposlena|radnik|radnika|radnici|radnica|ljudi|ljudima|osoba|osobe	zaposlenih
+plata|plate|zarada|bonus|sektor|odeljenje|radno mesto|pozicija|staz|zaposlenja|datum zaposlenja	RED	zaposleni|zaposlenih|zaposlena|radnik|radnika|radnici|radnica|ljudi|ljudima|osoba|osobe|employees|employee|workers|worker|people|staff	zaposlenih
 
 # --- osobe ---
 godine|starost|uzrast|broj godina|godine starosti	MERA	godine|godina|starost|starosti|uzrast|years|age	prosek
@@ -24,34 +24,34 @@ godine|starost|uzrast|broj godina|godine starosti	VISE	najstariji|najstarija|naj
 godine|starost|uzrast|broj godina|godine starosti	MANJE	najmladji|najmladja|najmladje|najmladjeg|najmladjih
 staz|radni staz|godine staza	MERA	staz|staza|iskustvo|iskustva	prosek
 staz|radni staz|godine staza	VISE	najiskusniji|najiskusnija|najduze radi
-grad|mesto|opstina|mesto stanovanja|prebivaliste	GRUPA	grad|gradovima|mesto|mestima|opstina|opstinama
-sektor|odeljenje|odsek|sluzba|organizaciona jedinica	GRUPA	sektor|sektorima|odeljenje|odeljenjima|odsek|sluzba
+grad|mesto|opstina|mesto stanovanja|prebivaliste	GRUPA	grad|gradovima|mesto|mestima|opstina|opstinama|city|cities|town|towns|location
+sektor|odeljenje|odsek|sluzba|organizaciona jedinica	GRUPA	sektor|sektorima|odeljenje|odeljenjima|odsek|sluzba|department|departments|sector|sectors|team|teams
 pozicija|radno mesto|zvanje|funkcija	GRUPA	pozicija|pozicijama|radno mesto|zvanje|funkcija
 
 # --- prodaja i fakture ---
-cena|cene|jedinicna cena|cena po komadu|prodajna cena|nabavna cena	MERA	cena|cene|kosta|kostaju|kostao	prosek
+cena|cene|jedinicna cena|cena po komadu|prodajna cena|nabavna cena	MERA	cena|cene|kosta|kostaju|kostao|price|prices|cost|costs	prosek
 cena|cene|jedinicna cena|cena po komadu|prodajna cena|nabavna cena	VISE	najskuplji|najskuplja|najskuplje|najskupljeg|najskupljih|skuplji|skuplja
 cena|cene|jedinicna cena|cena po komadu|prodajna cena|nabavna cena	MANJE	najjeftiniji|najjeftinija|najjeftinije|najjeftinijeg|najjeftinijih|jeftiniji|jeftinija
-kolicina|komada|komad|broj komada|stanje|na stanju|kolicina na stanju	MERA	kolicina|kolicine|komada|komad|komadi|prodato|prodat|prodata|prodaje|prodaju|prodali|prodavano|na stanju|ima na stanju|lageru|na lageru
+kolicina|komada|komad|broj komada|stanje|na stanju|kolicina na stanju	MERA	kolicina|kolicine|komada|komad|komadi|prodato|prodat|prodata|prodaje|prodaju|prodali|prodavano|na stanju|ima na stanju|lageru|na lageru|quantity|qty|pieces|stock|sold
 ukupno|iznos|ukupan iznos|vrednost|ukupna vrednost|promet|prihod|total|suma|za naplatu|iznos fakture	MERA	promet|prometa|prihod|prihoda|prihodi|iznos|iznosa|vrednost|vrednosti|potrosio|potrosila|potrosili|potroseno|potrosnja|potrosnje|naplaceno|naplata|donosi|doneo|donela|kostalo
 ukupno|iznos|ukupan iznos|vrednost|ukupna vrednost|promet|prihod|total|suma|za naplatu|iznos fakture	VELICINA	velicina
-kupac|klijent|kupci|naziv kupca|firma|komitent	GRUPA	kupac|kupci|kupcima|klijent|klijenti|klijentima|firma|firme|firmama|komitent
-dobavljac|dobavljaci|isporucilac|proizvodjac	GRUPA	dobavljac|dobavljaci|dobavljacima|isporucilac|proizvodjac
-kategorija|vrsta|tip|grupa|grupa proizvoda|kategorija proizvoda	GRUPA	kategorija|kategorijama|vrsta|vrstama|tip|tipovima|grupa|grupama
-proizvod|artikal|roba|usluga	GRUPA	proizvod|proizvodi|proizvodima|artikal|artikli|artiklima|roba
+kupac|klijent|kupci|naziv kupca|firma|komitent	GRUPA	kupac|kupci|kupcima|klijent|klijenti|klijentima|firma|firme|firmama|komitent|customer|customers|client|clients
+dobavljac|dobavljaci|isporucilac|proizvodjac	GRUPA	dobavljac|dobavljaci|dobavljacima|isporucilac|proizvodjac|supplier|suppliers|vendor|vendors
+kategorija|vrsta|tip|grupa|grupa proizvoda|kategorija proizvoda	GRUPA	kategorija|kategorijama|vrsta|vrstama|tip|tipovima|grupa|grupama|category|categories|type|types
+proizvod|artikal|roba|usluga	GRUPA	proizvod|proizvodi|proizvodima|artikal|artikli|artiklima|roba|product|products|item|items
 status|stanje placanja|placeno|naplaceno	GRUPA	status|statusu
-faktura|fakture|broj fakture|iznos fakture	RED	faktura|fakture|racun|racuna|racuni	faktura
-artikal|artikla|artikli|sifra artikla|naziv artikla|naziv art	RED	artikal|artikla|artikala|artikli|proizvod|proizvoda|proizvodi|stavka|stavki	artikala
+faktura|fakture|broj fakture|iznos fakture	RED	faktura|fakture|racun|racuna|racuni|invoice|invoices|bill|bills	faktura
+artikal|artikla|artikli|sifra artikla|naziv artikla|naziv art	RED	artikal|artikla|artikala|artikli|proizvod|proizvoda|proizvodi|stavka|stavki|item|items|product|products|article|articles	artikala
 porudzbina|narudzbina|broj porudzbine	RED	porudzbina|porudzbine|narudzbina|narudzbine	porudzbina
 uplata|uplate|broj uplate|uplatilac	RED	uplata|uplate	uplata
 
 # --- skola i fakultet ---
-ocena|ocene|prosecna ocena|prosek ocena|prosek	MERA	ocena|ocene|prosek|proseku|prosecna ocena|uspeh	prosek
+ocena|ocene|prosecna ocena|prosek ocena|prosek	MERA	ocena|ocene|prosek|proseku|prosecna ocena|uspeh|grade|grades|gpa	prosek
 ocena|ocene|prosecna ocena|prosek ocena|prosek	VISE	najbolji|najbolja|najbolje|najuspesniji|najuspesnija|najbolji student|najbolji ucenik
 ocena|ocene|prosecna ocena|prosek ocena|prosek	MANJE	najlosiji|najlosija|najlosije|najslabiji|najslabija|najgori|najgora|najneuspesniji
 espb|bodovi|broj bodova|krediti|poeni	MERA	espb|bodova|bodovi|boda|bodove|kredita|krediti|poena|poeni
 smer|studijski program|program|odsek|razred|odeljenje	GRUPA	smer|smerovima|smeru|program|programima|razred|razredima|odeljenje
-indeks|broj indeksa|ocena|prosecna ocena|espb|smer|godina studija|studijski program	RED	student|studenta|studenata|studenti|studentima|ucenik|ucenika|ucenici	studenata
+indeks|broj indeksa|ocena|prosecna ocena|espb|smer|godina studija|studijski program	RED	student|studenta|studenata|studenti|studentima|ucenik|ucenika|ucenici|student|students	studenata
 
 # --- godine kao datum (godina izgradnje, godiste): veci broj = noviji ---
 godina izgradnje|godiste|godina proizvodnje|godina gradnje|izgradjen|proizveden	MERA	godina izgradnje|godiste|godista|godina proizvodnje|izgradjen|izgradjena|proizveden|proizvedena
@@ -72,7 +72,7 @@ snaga|snaga motora|ks|kw|konjskih snaga	MANJE	najslabiji|najslabija|najslabije
 #     koje EnglishPrompt daje za opste reci ("best" -> "najbolji") ---
 salary|salaries|wage|wages|pay|earnings|income|gross salary|net salary	MERA	salary|salaries|wage|wages|pay|paid|earn|earns|earned|earning|earnings|income|makes|plata|zarada|zaradjuje	prosek
 salary|salaries|wage|wages|pay|earnings|income	VISE	best paid|highest paid|top paid|best-paid|highest-paid|najplaceniji
-salary|salaries|wage|wages|pay|earnings|income	MANJE	worst paid|lowest paid|least paid|lowest-paid
+salary|salaries|wage|wages|pay|earnings|income	MANJE	worst paid|lowest paid|least paid|lowest-paid|najslabije placen|najmanje placen
 bonus|bonuses|reward|premium	MERA	bonus|bonuses|reward|rewards|premium
 salary|wage|bonus|department|position|job title|hire date|hired|employee|employee id|seniority	RED	employees|employee|workers|worker|people|person|persons|staff|zaposleni|zaposlenih|ljudi	employees
 age|years|years old|age years	MERA	age|ages|years|old|years old	prosek
@@ -104,14 +104,14 @@ grade|grades|average grade|gpa|grade average|mark|marks	MANJE	worst|weakest|lowe
 ects|points|credits|credit points|ects points	MERA	ects|points|point|credits|credit|credit points
 major|program|study program|course|class|field of study	GRUPA	major|majors|program|programs|programme|course|courses|class|classes
 student id|student number|index|grade|average grade|ects|major|year of study|study program	RED	student|students|pupil|pupils	students
-year built|year of construction|construction year|built|year made|model year|year of manufacture	MERA	year built|built|construction|manufactured|made
-year built|year of construction|construction year|built|year made|model year|year of manufacture	VISE	newest|latest|most recent|najnoviji
-year built|year of construction|construction year|built|year made|model year|year of manufacture	MANJE	oldest|najstariji
+year built|year of construction|construction year|built|year made|model year|year of manufacture|year	MERA	year built|built|construction|manufactured|made
+year built|year of construction|construction year|built|year made|model year|year of manufacture|year	VISE	newest|latest|most recent|najnoviji
+year built|year of construction|construction year|built|year made|model year|year of manufacture|year	MANJE	oldest|najstariji
 area|surface|size|square meters|m2|sqm|square feet|sq ft|floor area	MERA	area|surface|square meters|m2|sqm|square feet	prosek
 area|surface|size|square meters|m2|sqm|floor area	VISE	most spacious|largest|biggest
 area|surface|size|square meters|m2|sqm|floor area	VELICINA	size
 rooms|number of rooms|bedrooms	MERA	rooms|room|bedrooms|bedroom	prosek
 mileage|kilometers|kilometres|km|miles|odometer|distance	MERA	mileage|kilometers|kilometres|km|miles|driven	prosek
 power|horsepower|hp|kw|engine power	MERA	power|horsepower|hp|kw	prosek
-power|horsepower|hp|kw|engine power	VISE	most powerful|strongest
+power|horsepower|hp|kw|engine power	VISE	most powerful|strongest|najjaci|najjaca
 power|horsepower|hp|kw|engine power	MANJE	least powerful|weakest

@@ -37,9 +37,15 @@ final class TableQuery {
     // ("veca od", "vecom od", "veci od"...) koji se slaze po rodu/padezu sa imenicom uz koju stoji - red reci
     // moze biti i "platom vecom od" I "vecom platom od" (pridev pre ili posle imenice), a izmedju moze stajati
     // i vise od jedne reci (npr. slozena imenicka fraza "vecom mesecnom platom od") - zato do 3 opcione reci
-    private static final Pattern RANGE_MORE_THAN = Pattern.compile("(?:vise od|preko|iznad|ve[ćc]\\w*\\s+(?:\\w+\\s+){0,3}od)\\s+(\\d+(?:[.,]\\d+)?)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern RANGE_MORE_THAN = Pattern.compile("(?:vise od|preko|iznad|ve[ćc]\\w*\\s+(?:\\w+\\s+){0,3}od|(?:starij|skuplj|duz|visl)\\w*\\s+(?:\\w+\\s+){0,2}od"
+            + "|novij\\w*\\s+(?:\\w+\\s+){0,2}od|\\bposle|\\bnakon|more than|over|above|older than|greater than|higher than"
+            + "|newer than|later than|\\bafter|\\bsince)\\s+(\\d+(?:[.,]\\d+)?)", Pattern.CASE_INSENSITIVE);
+    // "starije od 1990" / "older than 2010": uz GODINU starije je MANJI broj (uz godine starosti - "starije od 50" - veci)
+    private static final Pattern OLDER = Pattern.compile("^(?:starij|older)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern YOUNGER = Pattern.compile("^(?:mladj|younger)", Pattern.CASE_INSENSITIVE);
 
-    private static final Pattern RANGE_LESS_THAN = Pattern.compile("(?:manje od|ispod|manj\\w*\\s+(?:\\w+\\s+){0,3}od)\\s+(\\d+(?:[.,]\\d+)?)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern RANGE_LESS_THAN = Pattern.compile("(?:manje od|ispod|manj\\w*\\s+(?:\\w+\\s+){0,3}od|(?:mladj|jeftinij|krac|niz)\\w*\\s+(?:\\w+\\s+){0,2}od"
+            + "|less than|under|below|younger than|fewer than|lower than|\\bpre|\\bbefore|earlier than)\\s+(\\d+(?:[.,]\\d+)?)", Pattern.CASE_INSENSITIVE);
 
     private static final Pattern NEGATION = Pattern.compile("\\b(nije|nisu)\\b", Pattern.CASE_INSENSITIVE);
 
@@ -70,6 +76,14 @@ final class TableQuery {
         String headerMatch = extractByHeader(data, query);
         if (headerMatch != null) {
             return headerMatch;
+        }
+
+        // dokument samo sa tekstom (ugovor, pravilnik): recenica koja odgovara na pitanje, ne red sa najvise istih reci
+        if (data.getTables().isEmpty() && data.getText() != null && !data.getText().isBlank()) {
+            String sentence = TextAnswer.best(data.getText(), query);
+            if (sentence != null) {
+                return sentence;
+            }
         }
 
         List<String> queryTokens = tokenizer.tokenize(query.toLowerCase(Locale.ROOT));
@@ -110,6 +124,10 @@ final class TableQuery {
         return grammarUtils.normalizeForMatch(query);
     }
 
+    private static boolean isYear(Double v) {
+        return v != null && v >= 1800 && v <= 2100 && v == Math.floor(v);
+    }
+
     RangeCondition parseRange(String rawQuery) {
         String query = forKeywordMatch(rawQuery);
         Matcher between = RANGE_BETWEEN.matcher(query);
@@ -121,11 +139,21 @@ final class TableQuery {
         Double max = null;
         Matcher moreThan = RANGE_MORE_THAN.matcher(query);
         if (moreThan.find()) {
-            min = parseNumber(moreThan.group(1));
+            Double v = parseNumber(moreThan.group(1));
+            if (OLDER.matcher(moreThan.group()).find() && isYear(v)) {
+                max = v;
+            } else {
+                min = v;
+            }
         }
         Matcher lessThan = RANGE_LESS_THAN.matcher(query);
         if (lessThan.find()) {
-            max = parseNumber(lessThan.group(1));
+            Double v = parseNumber(lessThan.group(1));
+            if (YOUNGER.matcher(lessThan.group()).find() && isYear(v)) {
+                min = v;
+            } else {
+                max = v;
+            }
         }
 
         return (min != null || max != null) ? new RangeCondition(min, max, true, true) : null;

@@ -28,7 +28,7 @@ class EnglishPromptTest {
         assertEquals("Koliko employees work u Novi Sad?", EnglishPrompt.toSerbian("How many employees work in Novi Sad?"));
         // iza "highest" kolona u jednini; "older than 50" -> godine
         assertEquals("Koji city ima najveća salary?", EnglishPrompt.toSerbian("Which city has the highest salaries?"));
-        assertEquals("Koliko people je više od 50 years?", EnglishPrompt.toSerbian("How many people are older than 50?"));
+        assertEquals("Koliko people je starije od 50 years?", EnglishPrompt.toSerbian("How many people are older than 50?"));
         // tekst pod navodnicima se ne dira
         assertEquals("Koliko puta se pojavljuje reč „Hotel Grand” u dokumentu?",
                 EnglishPrompt.toSerbian("How many times does the word \"Hotel Grand\" appear in the document?"));

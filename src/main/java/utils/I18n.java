@@ -136,6 +136,16 @@ public final class I18n {
             int start = s.indexOf(trimmed);
             return s.substring(0, start) + EXACT.get(trimmed) + s.substring(start + trimmed.length());
         }
+        // putanje fajlova, mejlovi i adrese se ne prevode ("...\Potvrda o zaposlenju - popunjeno" ostaje kako je)
+        List<String> kept = new ArrayList<>();
+        Matcher keep = KEEP.matcher(s);
+        StringBuilder masked = new StringBuilder();
+        while (keep.find()) {
+            kept.add(keep.group());
+            keep.appendReplacement(masked, Matcher.quoteReplacement("\u0001" + (kept.size() - 1) + "\u0002"));
+        }
+        keep.appendTail(masked);
+        s = masked.toString();
         for (Rule r : RULES) {
             Matcher m = r.pattern.matcher(s);
             if (m.find()) {
@@ -146,8 +156,15 @@ public final class I18n {
         for (Rule r : POST) {
             s = r.pattern.matcher(s).replaceAll(r.replacement);
         }
+        for (int i = 0; i < kept.size(); i++) {
+            s = s.replace("\u0001" + i + "\u0002", kept.get(i));
+        }
         return s;
     }
+
+    // putanja (C:\... do kraja reda ili do " ("), mejl, web adresa
+    private static final Pattern KEEP = Pattern.compile(
+            "[A-Za-z]:\\\\[^\\n]*?(?=\\s\\(|$)|\\\\\\\\[^\\n]*?(?=\\s\\(|$)|[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+|https?://\\S+");
 
     // Zamena poznatih delova, najduzi prvo; deo koji pocinje/zavrsava slovom mora biti cela rec
     static String fragments(String s) {
@@ -227,10 +244,16 @@ public final class I18n {
                     POST.add(new Rule(Pattern.compile(sr.substring(5)), en));
                     continue;
                 }
+                // "~rec" = jedna rec koja se menja i usred teksta ("~zaposlenih" u "Pronađeno: 10 zaposlenih")
+                boolean anywhere = sr.startsWith("~");
+                if (anywhere) {
+                    sr = sr.substring(1);
+                }
                 EXACT.putIfAbsent(sr, en);
-                // kratke reci ("Da", "Ne", "Vi") samo kao ceo tekst - inace bi "Da li ..." postalo "Yes li ..."
-                boolean shortWord = sr.length() <= 3 && sr.matches("\\p{L}+");
-                if (!sr.isBlank() && sr.strip().length() >= 2 && !shortWord) {
+                // jedna rec ("Da", "Potvrda", "Podaci") samo kao ceo tekst - inace bi "Da li ..." postalo "Yes li ...",
+                // a "Potvrda o zaposlenju" (naziv fajla) "Confirmation o zaposlenju"
+                boolean singleWord = sr.matches("\\p{L}+");
+                if (!sr.isBlank() && sr.strip().length() >= 2 && (!singleWord || anywhere)) {
                     FRAGMENTS.computeIfAbsent(sr.charAt(0), k -> new ArrayList<>()).add(new String[]{sr, en});
                 }
             }

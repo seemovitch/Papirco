@@ -463,7 +463,17 @@ public class Filler {
         try (InputStream in = Files.newInputStream(Path.of(templatePath));
              XWPFDocument document = new XWPFDocument(in)) {
 
-            for (XWPFParagraph paragraph : document.getParagraphs()) {
+            // tekst dokumenta i celije tabela (sabloni cesto stoje u tabeli)
+            List<XWPFParagraph> paragraphs = new ArrayList<>(document.getParagraphs());
+            for (org.apache.poi.xwpf.usermodel.XWPFTable table : document.getTables()) {
+                for (org.apache.poi.xwpf.usermodel.XWPFTableRow row : table.getRows()) {
+                    for (org.apache.poi.xwpf.usermodel.XWPFTableCell cell : row.getTableCells()) {
+                        paragraphs.addAll(cell.getParagraphs());
+                    }
+                }
+            }
+            for (XWPFParagraph paragraph : paragraphs) {
+                fillPlaceholders(paragraph, fieldValues, filledAny);
                 fillParagraph(paragraph, fieldValues, filledAny);
             }
 
@@ -534,6 +544,76 @@ public class Filler {
         return "/" + UNICODE_FONT_NAME + " 0 Tf 0 g";
     }
 
+    // Imenovana polja ([/*IME*/], {{IME}}, «IME», <<IME>>) -> vrednost; polje moze biti razbijeno na vise delova
+    // teksta (Word ga cesto podeli), pa se trazi u celom pasusu i menja deo po deo, uz zadrzan izgled prvog dela
+    private void fillPlaceholders(XWPFParagraph paragraph, Map<String, String> fieldValues, boolean[] filledAny) {
+        List<XWPFRun> runs = paragraph.getRuns();
+        if (runs.isEmpty()) {
+            return;
+        }
+        StringBuilder full = new StringBuilder();
+        int[] starts = new int[runs.size()];
+        for (int i = 0; i < runs.size(); i++) {
+            starts[i] = full.length();
+            String t = runs.get(i).getText(0);
+            full.append(t == null ? "" : t);
+        }
+        Matcher m = FormTemplate.PLACEHOLDER.matcher(full);
+        List<int[]> hits = new ArrayList<>();
+        List<String> values = new ArrayList<>();
+        while (m.find()) {
+            String value = fieldValues.get(FormTemplate.placeholderLabel(m));
+            if (value != null && !value.isBlank()) {
+                hits.add(new int[]{m.start(), m.end()});
+                String v = value.strip();
+                values.add(grammarUtils.isCyrillic(full.toString()) ? grammarUtils.latToCyr(v) : v);
+            }
+        }
+        // od kraja ka pocetku - raniji polozaji ostaju tacni
+        for (int h = hits.size() - 1; h >= 0; h--) {
+            int start = hits.get(h)[0];
+            int end = hits.get(h)[1];
+            int first = runAt(starts, start);
+            int last = runAt(starts, end - 1);
+            String firstText = text(runs.get(first));
+            if (first == last) {
+                runs.get(first).setText(firstText.substring(0, start - starts[first]) + values.get(h)
+                        + firstText.substring(end - starts[first]), 0);
+            } else {
+                runs.get(first).setText(firstText.substring(0, start - starts[first]) + values.get(h), 0);
+                for (int r = first + 1; r < last; r++) {
+                    runs.get(r).setText("", 0);
+                }
+                String lastText = text(runs.get(last));
+                runs.get(last).setText(lastText.substring(Math.min(lastText.length(), end - starts[last])), 0);
+            }
+            filledAny[0] = true;
+        }
+    }
+
+    private static int runAt(int[] starts, int offset) {
+        int r = 0;
+        for (int i = 0; i < starts.length; i++) {
+            if (starts[i] <= offset) {
+                r = i;
+            }
+        }
+        return r;
+    }
+
+    private static String text(XWPFRun run) {
+        String t = run.getText(0);
+        return t == null ? "" : t;
+    }
+
+    // Prazno polje za datum izdavanja ("U Novom Sadu, dana ____", "Datum: ____", "Datum izdavanja ____") bez vrednosti iz
+    // baze dobija danasnji datum; "datum rodjenja", "datum zaposlenja" i sl. NE (to su podaci osobe)
+    public static boolean isIssueDateLabel(String label) {
+        String l = grammarUtils.normalizeForMatch(label == null ? "" : label).toLowerCase(java.util.Locale.ROOT).trim();
+        return l.matches("(.*[\\s,])?dana") || l.matches("(.*[\\s,])?(datum|datum izdavanja|datum izdavanja potvrde)")
+                || l.matches("(.*[\\s,])?(date|date of issue)");
+    }
+
     private void fillParagraph(XWPFParagraph paragraph, Map<String, String> fieldValues, boolean[] filledAny) {
         for (XWPFRun run : paragraph.getRuns()) {
             String text = run.getText(0);
@@ -548,6 +628,9 @@ public class Filler {
 
             String label = FormTemplate.cleanLabel(text.substring(0, matcher.start()));
             String value = fieldValues.get(label);
+            if ((value == null || value.isBlank()) && isIssueDateLabel(label)) {
+                value = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy."));
+            }
             if (value == null || value.isBlank()) {
                 continue;
             }
@@ -595,6 +678,12 @@ public class Filler {
                 personName = v;
                 break;
             }
+        }
+        // odvojena polja "ime" i "prezime" ([/*IME*/] [/*PREZIME*/]) - fajl nosi oba ("Milica Marić - ..."), ne samo ime
+        String first = fieldValues.get("ime");
+        String last = fieldValues.get("prezime");
+        if (first != null && !first.isBlank() && last != null && !last.isBlank() && personName != null && personName.equals(first)) {
+            personName = first.strip() + " " + last.strip();
         }
         if (personName == null) {
             personName = fieldValues.values().stream().findFirst().orElse(null);

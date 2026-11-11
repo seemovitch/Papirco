@@ -153,9 +153,22 @@ public final class ColumnSense {
         String redPlural = null;
         List<List<String>> redPhrases = new ArrayList<>();
 
+        // kolona ciji je CEO naziv kljuc nekog reda ("Year" = "year") uzima reci samo od takvih redova za tu vrstu - inace bi
+        // "Year" dobio i reci za starost ("years": najstariji = najvise), a za godinu proizvodnje najstariji = najmanje
+        Set<String> exact = new HashSet<>();
+        for (Entry e : lexicon()) {
+            for (int c = 0; c < headers.size(); c++) {
+                if (e.keys().contains(hws.get(c))) {
+                    exact.add(e.kind() + "\t" + c);
+                }
+            }
+        }
         for (Entry e : lexicon()) {
             for (int c = 0; c < headers.size(); c++) {
                 if (!matchesKey(hws.get(c), e.keys())) {
+                    continue;
+                }
+                if (exact.contains(e.kind() + "\t" + c) && !e.keys().contains(hws.get(c))) {
                     continue;
                 }
                 DataContext.Kind k = e.kind();
