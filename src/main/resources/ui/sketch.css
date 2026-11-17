@@ -1,0 +1,553 @@
+/* Papirco - izgled "skica" (podrazumevani), po logu: rukom crtani listovi papira, debele crne linije, vostani pecat
+   i plava traka. Ucitava se POSLE app.css i menja samo boje, linije i senke; raspored prozora je isti.
+   Ovo je jedini izgled programa (stari tamni izgled je uklonjen).
+
+   papir      #f4f4f1 + sive kose crte (kao senka na logu)   pozadina prozora
+   list       #ffffff                                        paneli, kartice, polje za unos
+   list 2     #ececea                                        poruke korisnika, hover
+   mastilo    #141414   debele linije i tekst;  #4a4a4a sporedni tekst;  #8a8a8a bledi tekst
+   pecat      #d8202a   (vosak na logu #e8101a) glavno dugme, oznake
+   traka      #2b3080   (plava traka na logu) sporedni naglasak
+   zvezda     #f2c230   sitni naglasak
+
+   Senke su "tvrde" (pomak bez zamucenja), kao listovi na logu. */
+
+/* tekst bez sopstvene klase - prvo, da posebne klase ispod imaju prednost */
+.label {
+    -fx-text-fill: #141414;
+}
+
+.root {
+    -fx-font-family: "Segoe UI", sans-serif;
+    /* papir sa sitnim kosim crtama, kao sencenje na logu */
+    -fx-background-color: linear-gradient(from 0px 0px to 9px 9px, repeat, #f4f4f1 0%, #f4f4f1 80%, #e9e9e5 80%, #e9e9e5 100%);
+}
+
+/* --- trake --- */
+
+.top-bar {
+    -fx-background-color: #ffffff;
+    -fx-border-color: transparent transparent #141414 transparent;
+    -fx-border-width: 0 0 3 0;
+}
+
+.bottom-bar {
+    -fx-background-color: transparent;
+    -fx-border-color: #141414 transparent transparent transparent;
+    -fx-border-width: 2 0 0 0;
+}
+
+.middle-area {
+    -fx-background-color: transparent;
+}
+
+.brand-wordmark {
+    -fx-font-family: "Georgia", serif;
+    -fx-font-size: 27px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #141414;
+}
+
+.topbar-button {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 6;
+    -fx-border-color: #141414;
+    -fx-border-width: 2;
+    -fx-border-radius: 6;
+    -fx-text-fill: #141414;
+    -fx-font-weight: bold;
+    -fx-effect: dropshadow(one-pass-box, #141414, 0, 1.0, 3, 3);
+}
+
+.topbar-button:hover {
+    -fx-background-color: #ececea;
+}
+
+.panel-action {
+    -fx-text-fill: #2b3080;
+}
+
+.panel-action:hover {
+    -fx-text-fill: #d8202a;
+}
+
+.panel-action-danger:hover {
+    -fx-text-fill: #d8202a;
+}
+
+/* --- kartice za fajlove: list papira, debela linija, tvrda senka --- */
+
+.card-shape {
+    -fx-stroke: #141414;
+    -fx-stroke-width: 3;
+    -fx-stroke-dash-array: null;
+    -fx-arc-width: 14;
+    -fx-arc-height: 14;
+}
+
+.card-fill-extract,
+.card-fill-form {
+    -fx-fill: #ffffff;
+    -fx-effect: dropshadow(one-pass-box, #141414, 0, 1.0, 6, 6);
+}
+
+.zone-title {
+    -fx-font-family: "Georgia", serif;
+    -fx-font-size: 18px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #141414;
+}
+
+.zone-subtitle {
+    -fx-text-fill: #4a4a4a;
+}
+
+.status-label {
+    -fx-text-fill: #d8202a;
+    -fx-font-weight: bold;
+}
+
+.dot-legend {
+    -fx-text-fill: #4a4a4a;
+    -fx-font-weight: bold;
+}
+
+.dot-doc {
+    -fx-fill: #2b3080;
+}
+
+.dot-pdf {
+    -fx-fill: #d8202a;
+}
+
+.dot-xls {
+    -fx-fill: #2f7a3e;
+}
+
+.cloud-icon {
+    -fx-text-fill: #8a8a8a;
+}
+
+/* --- istorija i sabloni --- */
+
+.history-title {
+    -fx-font-family: "Georgia", serif;
+    -fx-font-size: 11.5px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #141414;
+}
+
+.history-empty {
+    -fx-text-fill: #8a8a8a;
+}
+
+.history-item {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 5;
+    -fx-border-color: #141414;
+    -fx-border-width: 2;
+    -fx-border-radius: 5;
+    -fx-effect: dropshadow(one-pass-box, #141414, 0, 1.0, 3, 3);
+}
+
+.history-item:hover {
+    -fx-background-color: #ececea;
+    -fx-border-color: #d8202a;
+}
+
+.history-filename {
+    -fx-text-fill: #141414;
+}
+
+.history-meta {
+    -fx-text-fill: #8a8a8a;
+}
+
+.history-delete-button {
+    -fx-text-fill: #4a4a4a;
+}
+
+.history-delete-button:hover {
+    -fx-background-color: rgba(216, 32, 42, 0.12);
+    -fx-text-fill: #d8202a;
+}
+
+/* --- cet: beli list sa debelom linijom; odgovori kao zapisi sa linijom levo --- */
+
+.chat-scroll {
+    -fx-background-color: #ffffff;
+    -fx-background: #ffffff;
+    -fx-background-radius: 8;
+    -fx-border-color: #141414;
+    -fx-border-width: 3;
+    -fx-border-radius: 8;
+    -fx-effect: dropshadow(one-pass-box, #141414, 0, 1.0, 5, 5);
+}
+
+.chat-scroll > .viewport {
+    -fx-background-radius: 8;
+}
+
+.chat-name {
+    -fx-font-family: "Georgia", serif;
+    -fx-font-style: normal;
+    -fx-font-weight: bold;
+    -fx-font-size: 13px;
+    -fx-text-fill: #141414;
+}
+
+.chat-time {
+    -fx-font-style: normal;
+    -fx-text-fill: #8a8a8a;
+}
+
+/* avatar = vostani pecat */
+.chat-avatar {
+    -fx-fill: #d8202a;
+    -fx-stroke: #141414;
+    -fx-stroke-width: 2;
+    -fx-effect: null;
+}
+
+.chat-avatar-label {
+    -fx-font-family: "Georgia", serif;
+    -fx-text-fill: #ffffff;
+}
+
+.chat-bubble {
+    -fx-background-radius: 0;
+}
+
+.chat-bubble-ai {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent transparent transparent #141414;
+    -fx-border-width: 0 0 0 3;
+    -fx-border-radius: 0;
+    -fx-padding: 2 4 2 14;
+    -fx-text-fill: #141414;
+}
+
+.chat-bubble-text {
+    -fx-text-fill: #141414;
+}
+
+.chat-bubble-user {
+    -fx-background-color: #ececea;
+    -fx-background-radius: 6;
+    -fx-border-color: #141414;
+    -fx-border-width: 2;
+    -fx-border-radius: 6;
+    -fx-text-fill: #141414;
+    -fx-effect: dropshadow(one-pass-box, #141414, 0, 1.0, 3, 3);
+}
+
+.chat-scroll .scroll-bar .thumb {
+    -fx-background-color: rgba(20, 20, 20, 0.30);
+}
+
+.chat-scroll .scroll-bar .thumb:hover,
+.chat-scroll .scroll-bar .thumb:pressed {
+    -fx-background-color: rgba(20, 20, 20, 0.55);
+}
+
+/* --- polje za unos --- */
+
+.prompt-container {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 8;
+    -fx-border-color: #141414;
+    -fx-border-width: 3;
+    -fx-border-radius: 8;
+    -fx-effect: dropshadow(one-pass-box, #141414, 0, 1.0, 5, 5);
+}
+
+.prompt-field {
+    -fx-text-fill: #141414;
+    -fx-prompt-text-fill: #8a8a8a;
+    -fx-highlight-fill: rgba(43, 48, 128, 0.25);
+    -fx-highlight-text-fill: #141414;
+}
+
+/* izabrani model = plava traka */
+.studio-chip {
+    -fx-background-color: #2b3080;
+    -fx-background-radius: 6;
+    -fx-border-color: #141414;
+    -fx-border-width: 2;
+    -fx-border-radius: 6;
+}
+
+.studio-chip-dot {
+    -fx-fill: #f2c230;
+}
+
+.studio-chip-label,
+.model-menu .list-cell {
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+}
+
+.model-menu:hover .list-cell,
+.model-menu:showing .list-cell {
+    -fx-text-fill: #f2c230;
+}
+
+.model-menu .arrow {
+    -fx-background-color: #ffffff;
+}
+
+/* dugme = vostani pecat */
+.send-button {
+    -fx-background-radius: 22;
+    -fx-background-color: #d8202a;
+    -fx-border-color: #141414;
+    -fx-border-width: 2.5;
+    -fx-border-radius: 22;
+    -fx-text-fill: #ffffff;
+    -fx-effect: dropshadow(one-pass-box, #141414, 0, 1.0, 3, 3);
+}
+
+.send-button:hover {
+    -fx-background-color: #b8161f;
+}
+
+.attach-button {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #141414;
+    -fx-border-width: 2;
+    -fx-text-fill: #d8202a;
+}
+
+.attach-button:hover {
+    -fx-background-color: #ececea;
+}
+
+/* --- padajuce liste, meniji, meni komandi --- */
+
+.combo-box-popup .list-view,
+.settings-combo .list-view {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #141414;
+    -fx-border-width: 2;
+    -fx-background-radius: 5;
+    -fx-border-radius: 5;
+}
+
+.combo-box-popup .list-cell {
+    -fx-text-fill: #141414;
+}
+
+.combo-box-popup .list-cell:filled:hover,
+.combo-box-popup .list-cell:filled:selected,
+.settings-combo .list-cell:filled:hover {
+    -fx-background-color: rgba(43, 48, 128, 0.12);
+    -fx-text-fill: #141414;
+}
+
+.context-menu {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 5;
+    -fx-border-color: #141414;
+    -fx-border-width: 2;
+    -fx-border-radius: 5;
+}
+
+.context-menu .menu-item .label {
+    -fx-text-fill: #141414;
+}
+
+.context-menu .menu-item:focused {
+    -fx-background-color: rgba(43, 48, 128, 0.12);
+}
+
+.context-menu .menu-item:focused .label {
+    -fx-text-fill: #141414;
+}
+
+.context-menu .separator .line {
+    -fx-border-color: #141414;
+}
+
+.slash-menu {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 6;
+    -fx-border-color: #141414;
+    -fx-border-width: 2.5;
+    -fx-border-radius: 6;
+    -fx-effect: dropshadow(one-pass-box, #141414, 0, 1.0, 4, 4);
+}
+
+.slash-item {
+    -fx-background-radius: 3;
+}
+
+.slash-item:hover,
+.slash-item-selected {
+    -fx-background-color: rgba(43, 48, 128, 0.12);
+}
+
+.slash-name {
+    -fx-text-fill: #d8202a;
+}
+
+.slash-hint {
+    -fx-text-fill: #4a4a4a;
+}
+
+/* --- dugmad i polja u porukama ("Da" / "Ne", ispravka) --- */
+
+.feedback-button {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 5;
+    -fx-border-color: #141414;
+    -fx-border-width: 2;
+    -fx-border-radius: 5;
+    -fx-text-fill: #141414;
+    -fx-font-weight: bold;
+    -fx-effect: dropshadow(one-pass-box, #141414, 0, 1.0, 2, 2);
+}
+
+.feedback-button:hover {
+    -fx-background-color: #2b3080;
+    -fx-text-fill: #ffffff;
+}
+
+.feedback-input {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 5;
+    -fx-border-color: #141414;
+    -fx-border-width: 2;
+    -fx-border-radius: 5;
+    -fx-text-fill: #141414;
+    -fx-prompt-text-fill: #8a8a8a;
+}
+
+.feedback-input:focused {
+    -fx-border-color: #2b3080;
+}
+
+/* --- prozori (Podesavanja, prikaceni fajlovi, uredjivac sablona) --- */
+
+.settings-panel {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 8;
+    -fx-border-color: #141414;
+    -fx-border-width: 3;
+    -fx-border-radius: 8;
+    -fx-effect: dropshadow(one-pass-box, #141414, 0, 1.0, 6, 6);
+}
+
+.settings-title {
+    -fx-font-family: "Georgia", serif;
+    -fx-font-size: 19px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #141414;
+}
+
+.settings-label {
+    -fx-text-fill: #4a4a4a;
+}
+
+.settings-check {
+    -fx-text-fill: #141414;
+}
+
+.settings-check .box {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #141414;
+    -fx-border-width: 2;
+    -fx-border-radius: 3;
+    -fx-background-radius: 3;
+}
+
+.settings-check:selected .mark {
+    -fx-background-color: #d8202a;
+}
+
+.settings-combo {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 5;
+    -fx-border-color: #141414;
+    -fx-border-width: 2;
+    -fx-border-radius: 5;
+}
+
+.settings-combo .list-cell {
+    -fx-text-fill: #141414;
+}
+
+.settings-combo .arrow {
+    -fx-background-color: #141414;
+}
+
+.settings-slider .track {
+    -fx-background-color: #141414;
+    -fx-pref-height: 3;
+}
+
+.settings-slider .thumb {
+    -fx-background-color: #d8202a;
+    -fx-border-color: #141414;
+    -fx-border-width: 2;
+    -fx-border-radius: 10;
+}
+
+.modal-close-button {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 5;
+    -fx-border-color: #141414;
+    -fx-border-width: 2;
+    -fx-border-radius: 5;
+    -fx-text-fill: #141414;
+}
+
+.modal-close-button:hover,
+.danger-button:hover {
+    -fx-background-color: #d8202a;
+    -fx-border-color: #141414;
+    -fx-text-fill: #ffffff;
+}
+
+.danger-button {
+    -fx-background-radius: 5;
+    -fx-background-color: #ffffff;
+    -fx-border-color: #d8202a;
+    -fx-border-width: 2;
+    -fx-border-radius: 5;
+    -fx-text-fill: #d8202a;
+}
+
+/* --- linija napretka --- */
+
+.progress-task {
+    -fx-text-fill: #d8202a;
+}
+
+.progress-counts {
+    -fx-text-fill: #141414;
+}
+
+.progress-time {
+    -fx-text-fill: #8a8a8a;
+}
+
+.progress-bar-line > .track {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #141414;
+    -fx-border-width: 1.5;
+    -fx-border-radius: 3;
+}
+
+.progress-bar-line > .bar {
+    -fx-background-color: #2b3080;
+}
+
+.tooltip {
+    -fx-background-color: #141414;
+    -fx-background-radius: 3;
+}
+
+.tooltip .text,
+.tooltip {
+    -fx-text-fill: #ffffff;
+}

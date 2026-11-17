@@ -164,7 +164,9 @@ public final class I18n {
 
     // putanja (C:\... do kraja reda ili do " ("), mejl, web adresa
     private static final Pattern KEEP = Pattern.compile(
-            "[A-Za-z]:\\\\[^\\n]*?(?=\\s\\(|$)|\\\\\\\\[^\\n]*?(?=\\s\\(|$)|[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+|https?://\\S+");
+            "[A-Za-z]:\\\\[^\\n]*?(?=\\s\\(|$)|\\\\\\\\[^\\n]*?(?=\\s\\(|$)|[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+|https?://\\S+"
+            // naziv fajla bez razmaka ("zaposleni_demo.xlsx") - ime fajla se ne prevodi
+            + "|[\\p{L}\\p{N}_.+-]+\\.(?i:xlsx|xls|docx|doc|pdf|csv|txt|papirco-template)\\b");
 
     // Zamena poznatih delova, najduzi prvo; deo koji pocinje/zavrsava slovom mora biti cela rec
     static String fragments(String s) {

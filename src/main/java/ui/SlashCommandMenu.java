@@ -61,7 +61,7 @@ final class SlashCommandMenu {
         if (!slashPopup.isShowing() && promptField.getScene() != null) {
             if (slashPopup.getContent().isEmpty()) {
                 slashItems.getStyleClass().add("slash-menu");
-                slashItems.getStylesheets().add(getClass().getResource("/ui/app.css").toExternalForm());
+                Theme.apply(slashItems.getStylesheets());
                 slashPopup.getContent().add(slashItems);
                 slashPopup.setAutoFix(true);
             }

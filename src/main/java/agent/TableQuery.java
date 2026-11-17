@@ -47,7 +47,7 @@ final class TableQuery {
     private static final Pattern RANGE_LESS_THAN = Pattern.compile("(?:manje od|ispod|manj\\w*\\s+(?:\\w+\\s+){0,3}od|(?:mladj|jeftinij|krac|niz)\\w*\\s+(?:\\w+\\s+){0,2}od"
             + "|less than|under|below|younger than|fewer than|lower than|\\bpre|\\bbefore|earlier than)\\s+(\\d+(?:[.,]\\d+)?)", Pattern.CASE_INSENSITIVE);
 
-    private static final Pattern NEGATION = Pattern.compile("\\b(nije|nisu)\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern NEGATION = Pattern.compile("\\b(nije|nisu|osim|izuzev|van|except)\\b", Pattern.CASE_INSENSITIVE);
 
     // "najve[ćc]a/najveci/..." i "maksimalna/maksimum" za MAX; "najmanj[ai]/..." i "minimalna/minimum" za MIN;
     // "prose[cč]na/prosek/..." za AVERAGE - pokrivaju i cirilicno-normalizovanu latinicu i ASCII bez dijakritika

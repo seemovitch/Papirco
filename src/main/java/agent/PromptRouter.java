@@ -39,7 +39,8 @@ public final class PromptRouter {
             "kuda", "kada", "kad", "gdje", "kako", "zasto", "ciji", "cija", "cije", "odakle", "dal", "kakav", "kakva",
             "kakvo", "kakvi", "zar", "postoji", "postoje", "imali", "imal", "jel", "jeli");
     private static final Set<String> INFO_VERBS = Set.of("prikazi", "pokazi", "nadji", "pronadji", "izlistaj", "izvuci",
-            "izdvoji", "ispisi", "reci", "navedi", "nabroj", "vrati", "potrazi", "pretrazi", "izvadi", "daj");
+            "izdvoji", "izdvoj", "izdvojte", "ispisi", "reci", "navedi", "nabroj", "vrati", "potrazi", "pretrazi", "izvadi", "daj",
+            "prikazite", "pokazite", "nadjite", "pronadjite", "izlistajte", "izvucite", "navedite", "nabrojte");
     private static final Set<String> EDIT_VERBS = Set.of("dodaj", "dodajte", "unesi", "unesite", "upisi", "upisite",
             "izmeni", "promeni", "azuriraj", "obrisi", "izbrisi", "ukloni", "dopuni", "ubaci", "zameni", "ispravi",
             "postavi");
@@ -194,6 +195,12 @@ public final class PromptRouter {
 
     // Pitanje bez glagola popunjavanja ("Koja je šifra artikla X?", "Ko zastupa izvršioca?") - odgovor ide u cet, nikad
     // u fajl na Desktopu, i kad klasifikator namere pogresno kaze "popuni obrazac"
+    // "Izdvoj sve iz Beograda", "Prikaži zaposlene u IT": zahtev za prikaz podataka - nikad izjava koja dodaje red
+    public static boolean startsWithInfoVerb(String input) {
+        List<String> t = tokens(input);
+        return !t.isEmpty() && INFO_VERBS.contains(t.get(0));
+    }
+
     public boolean isPlainQuestion(String input) {
         List<String> t = tokens(input);
         if (t.isEmpty()) {

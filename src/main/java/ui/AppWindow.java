@@ -31,6 +31,7 @@ import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
+import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Alert.AlertType;
@@ -401,22 +402,15 @@ public class AppWindow extends Application {
         extractor = new AIInfoExtractor(model);
         router = new PromptRouter(model);
 
-        // Gornja i donja traka su pune boje (#121114 - ista kao logo); izmedju njih je tamniji srednji deo sa
-        // panelima (kartice, istorija, cet, sabloni)
-        BorderPane middle = new BorderPane();
-        middle.getStyleClass().add("middle-area");
-        middle.setTop(buildTopPanel());
-        middle.setLeft(history.buildPanel());
-        middle.setRight(templates.buildPanel());
-        middle.setCenter(buildOutputPanel());
+        // Delovi prozora koji postoje JEDNOM (cet, istorija, sabloni, meni modela, polje za prompt, dugme za slanje)
+        historyPanel = history.buildPanel();
+        templatesPanel = templates.buildPanel();
+        buildOutputPanel();
+        initPromptField();
+        modelChip = buildModelChip();
 
-        BorderPane root = new BorderPane();
-        root.setTop(buildHeader());
-        root.setCenter(middle);
-        root.setBottom(buildInputPanel());
-
-        Scene scene = new Scene(root, 1260, 640);
-        scene.getStylesheets().add(getClass().getResource("/ui/app.css").toExternalForm());
+        scene = new Scene(buildRoot(), 1260, 640);
+        applyStylesheets();
 
         stage.setTitle("AI asistent za dokumente");
         // vise velicina - Windows za naslovnu traku, traku zadataka i Alt+Tab bira najblizu, umesto da sam grubo smanjuje
@@ -449,18 +443,16 @@ public class AppWindow extends Application {
     // levo, dugmad za izvoz razgovora i podesavanja krajnje desno. Ispod nje idu kartice za prevlacenje fajlova.
     private HBox buildHeader() {
         // Slike se ucitavaju vec u 2x velicini prikaza (za ostre ivice na HiDPI), umesto da ImageView smanjuje veliku sliku
-        ImageView icon = new ImageView(new Image(getClass().getResourceAsStream("/ui/ikonica.png"), 64, 64, true, true));
+        ImageView icon = new ImageView(new Image(getClass().getResourceAsStream("/ui/ikonica.png"), 128, 128, true, true));
         icon.setPreserveRatio(true);
-        icon.setFitHeight(32);
+        icon.setFitHeight(50); // logo: listovi papira sa vostanim pecatom
         icon.setSmooth(true);
 
-        // Logo ima pozadinu #121114 - ISTU kao .root u app.css, pa se stapa sa pozadinom aplikacije (traka nema svoju boju)
-        ImageView logo = new ImageView(new Image(getClass().getResourceAsStream("/ui/papirco-logo.png"), 0, 68, true, true));
-        logo.setPreserveRatio(true);
-        logo.setSmooth(true);
-        logo.setFitHeight(34);
-
-        HBox brandRow = new HBox(4, icon, logo);
+        // naziv se pise slovima (serifno pismo, kao naslovi)
+        Label wordmark = new Label("Papirco");
+        wordmark.getStyleClass().add("brand-wordmark");
+        wordmark.getProperties().put(I18nUi.SKIP, Boolean.TRUE);
+        HBox brandRow = new HBox(10, icon, wordmark);
         brandRow.setAlignment(Pos.CENTER_LEFT);
 
         Region spacer = new Region();
@@ -483,6 +475,33 @@ public class AppWindow extends Application {
         topBar.setAlignment(Pos.CENTER_LEFT);
         topBar.setPadding(new Insets(10, 20, 10, 20));
         return topBar;
+    }
+
+    // ---- Raspored prozora: kartice, istorija, cet, sabloni, prompt; izgled "skica" po logu (vidi Theme) ------------
+
+    private Scene scene;
+    private ScrollPane historyPanel;
+    private ScrollPane templatesPanel;
+    private HBox modelChip;
+
+    private Parent buildRoot() {
+        // Gornja i donja traka su pune boje; izmedju njih je srednji deo sa panelima (kartice, istorija, cet, sabloni)
+        BorderPane middle = new BorderPane();
+        middle.getStyleClass().add("middle-area");
+        middle.setTop(buildTopPanel());
+        middle.setLeft(historyPanel);
+        middle.setRight(templatesPanel);
+        middle.setCenter(chatScroll);
+
+        BorderPane root = new BorderPane();
+        root.setTop(buildHeader());
+        root.setCenter(middle);
+        root.setBottom(buildInputPanel());
+        return root;
+    }
+
+    private void applyStylesheets() {
+        Theme.apply(scene);
     }
 
     // Dve odvojene kartice za prevlacenje fajlova - dashed border, dijagonalni gradijent, u stilu dizajna.
@@ -677,9 +696,11 @@ public class AppWindow extends Application {
         Label fontLabel = new Label("Veličina teksta poruka asistenta");
         fontLabel.getStyleClass().add("settings-label");
         Label small = new Label("A");
-        small.setStyle("-fx-font-size: " + MIN_FONT_SIZE + "px; -fx-text-fill: rgba(255,255,255,0.6);");
+        small.setStyle("-fx-font-size: " + MIN_FONT_SIZE + "px;");
+        small.getStyleClass().add("settings-label");
         Label big = new Label("A");
-        big.setStyle("-fx-font-size: " + MAX_FONT_SIZE + "px; -fx-text-fill: rgba(255,255,255,0.6);");
+        big.setStyle("-fx-font-size: " + MAX_FONT_SIZE + "px;");
+        big.getStyleClass().add("settings-label");
         Label fontValue = new Label(assistantFontSize + " px");
         fontValue.getStyleClass().add("settings-label");
         Slider fontSlider = new Slider(MIN_FONT_SIZE, MAX_FONT_SIZE, assistantFontSize);
@@ -721,6 +742,7 @@ public class AppWindow extends Application {
 
         VBox panel = new VBox(16, title, soundCheck, new VBox(6, langLabel, langCombo), new VBox(6, fontHeader, sliderRow), closeRow);
         panel.getStyleClass().add("settings-panel");
+        panel.setMaxHeight(Region.USE_PREF_SIZE); // visina po sadrzaju, da senka panela ne bude odsecena
         panel.setPadding(new Insets(22));
         panel.setPrefWidth(300);
         panel.setOpacity(0);
@@ -730,13 +752,13 @@ public class AppWindow extends Application {
         StackPane root = new StackPane(panel);
         root.setStyle("-fx-background-color: transparent;");
 
-        Scene scene = new Scene(root, 340, 340, Color.TRANSPARENT);
-        scene.getStylesheets().add(getClass().getResource("/ui/app.css").toExternalForm());
+        Scene scene = new Scene(root, 340, 400, Color.TRANSPARENT);
+        Theme.apply(scene);
         modal.setScene(scene);
 
         modal.setOnShown(e -> {
             modal.setX(primaryStage.getX() + (primaryStage.getWidth() - 340) / 2);
-            modal.setY(primaryStage.getY() + (primaryStage.getHeight() - 340) / 2);
+            modal.setY(primaryStage.getY() + (primaryStage.getHeight() - 400) / 2);
 
             FadeTransition fade = new FadeTransition(Duration.millis(190), panel);
             fade.setToValue(1);
@@ -799,9 +821,9 @@ public class AppWindow extends Application {
             return;
         }
         String colorHex = switch (type) {
-            case xlsx, xls -> "#1b3b2c";
-            case docx, doc -> "#1c2f4d";
-            case pdf -> "#4a2731";
+            case xlsx, xls -> "#dfe9dc";
+            case docx, doc -> "#dde4ee";
+            case pdf -> "#efdcd6";
             default -> null;
         };
         if (colorHex == null) {
@@ -1123,6 +1145,7 @@ public class AppWindow extends Application {
 
         VBox panel = new VBox(14, title, listScroll, removeAllRow);
         panel.getStyleClass().add("settings-panel");
+        panel.setMaxHeight(Region.USE_PREF_SIZE); // visina po sadrzaju, da senka panela ne bude odsecena
         panel.setPadding(new Insets(34, 22, 22, 22));
         panel.setPrefWidth(340);
         panel.setOpacity(0);
@@ -1135,7 +1158,7 @@ public class AppWindow extends Application {
         root.setStyle("-fx-background-color: transparent;");
 
         Scene scene = new Scene(root, 380, 420, Color.TRANSPARENT);
-        scene.getStylesheets().add(getClass().getResource("/ui/app.css").toExternalForm());
+        Theme.apply(scene);
         modal.setScene(scene);
 
         modal.setOnShown(e -> {
@@ -1672,7 +1695,8 @@ public class AppWindow extends Application {
         return avatar;
     }
 
-    private StackPane buildInputPanel() {
+    // Polje za prompt i dugme za slanje - podesavaju se JEDNOM (inace bi se posle promene izgleda prompt slao dvaput)
+    private void initPromptField() {
         promptField.setPromptText("Napiši prompt...");
         promptField.getStyleClass().add("prompt-field");
         promptField.setWrapText(true);
@@ -1695,6 +1719,19 @@ public class AppWindow extends Application {
             }
         });
 
+        sendButton = new Button(sendText(false));
+        sendButton.getStyleClass().add("send-button");
+        sendButton.setDefaultButton(true);
+        sendButton.setOnAction(e -> submitPrompt());
+        addHoverLift(sendButton, 1.05);
+    }
+
+    // Tekst dugmeta za slanje (i dok Papirco radi)
+    private String sendText(boolean working) {
+        return working ? "Radim…" : "Pošalji  ↑";
+    }
+
+    private HBox buildModelChip() {
         Circle chipDot = new Circle(3);
         chipDot.getStyleClass().add("studio-chip-dot");
 
@@ -1734,17 +1771,15 @@ public class AppWindow extends Application {
         HBox studioChip = new HBox(6, chipDot, modelMenu);
         studioChip.getStyleClass().add("studio-chip");
         studioChip.setAlignment(Pos.CENTER_LEFT);
+        return studioChip;
+    }
 
+    // Klasicni izgled: donja traka sa poljem za prompt, menijem modela i dugmetom "Pošalji"
+    private StackPane buildInputPanel() {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        sendButton = new Button("Pošalji  ↑");
-        sendButton.getStyleClass().add("send-button");
-        sendButton.setDefaultButton(true);
-        sendButton.setOnAction(e -> submitPrompt());
-        addHoverLift(sendButton, 1.05);
-
-        HBox actionRow = new HBox(studioChip, spacer, sendButton);
+        HBox actionRow = new HBox(modelChip, spacer, sendButton);
         actionRow.setAlignment(Pos.CENTER_LEFT);
 
         // linija napretka (vidljiva samo dok Papirco radi) - sta radi i koliko je gotovo
@@ -2571,7 +2606,8 @@ public class AppWindow extends Application {
         // podacima - "Prosek plata iz Beograda" NE sme da se protumaci kao nova izjava (dodavanje reda), isto
         // kao ni recenica sa izricitim odredistem
         boolean analytic = modelAtLeast(1, 9) && model.isAnalyticQuery(currentDocument, input);
-        boolean unambiguousQuery = hasDestinationPhrase(input) || model.hasAggregateWord(input) || analytic;
+        boolean unambiguousQuery = hasDestinationPhrase(input) || model.hasAggregateWord(input) || analytic
+                || PromptRouter.startsWithInfoVerb(input) || router.isPlainQuestion(input);
         if (!unambiguousQuery && attachedDocuments.size() <= 1 && isExcelType(currentDocumentType) && fillExcelData(input)) {
             return;
         }
@@ -3091,7 +3127,7 @@ public class AppWindow extends Application {
         busy = value;
         if (sendButton != null) {
             sendButton.setDisable(value);
-            sendButton.setText(value ? "Radim…" : "Pošalji  ↑");
+            sendButton.setText(sendText(value));
         }
     }
 

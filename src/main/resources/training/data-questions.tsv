@@ -60,3 +60,9 @@ en:Z	How many employees work in Belgrade?	62
 en:C26	What is the most expensive item?	Toner HP 85A && 7,400
 en:U	How many times does the word Softver appear in the document?	9
 en:PZ	Fill the employment certificate for Nevena Veljković	#1 && Nevena && Veljković && IT
+# negacija i prikaz (11.11.2026): "Izdvoj sve iz Beograda" je dodavalo red, "nije iz Niša" je brojalo Niš
+Z	Koliko zaposlenih nije iz Niša?	176
+Z	Izdvoj sve iz Beograda	62
+Z	Koliko zaposlenih radi van Beograda?	138
+Z	Prosečna plata osim IT sektora	139063
+Z	Prikaži zaposlene iz Niša	24

@@ -6,6 +6,7 @@ import utils.NumberParser;
 import utils.grammarUtils;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -1219,7 +1220,19 @@ final class Analytics {
         Set<Integer> matchedWords = new HashSet<>();
         for (Candidate c : candidates) {
             if (c.positions().stream().noneMatch(matchedWords::contains)) {
-                filters.put(c.col(), c.values());
+                // "nije iz Niša", "osim IT", "van Beograda": uslov je da vrednost NIJE ta
+                int first = c.positions().stream().min(Integer::compare).orElse(0);
+                int neg = -1;
+                for (int k = first - 1; k >= Math.max(0, first - 2); k--) {
+                    if (!q.used[k] && FILTER_NEGATION.contains(q.w.get(k))) {
+                        neg = k;
+                        break;
+                    }
+                }
+                if (neg >= 0) {
+                    q.use(neg, 1);
+                }
+                filters.put(c.col(), neg >= 0 ? new Not(c.values()) : c.values());
                 matchedWords.addAll(c.positions());
             }
         }
@@ -1584,10 +1597,19 @@ final class Analytics {
 
     // ---- racun ---------------------------------------------------------------------------------------------------
 
+    // Uslov "kolona NIJE ova vrednost" ("nije iz Niša", "osim IT")
+    private static final class Not extends LinkedHashSet<String> {
+        Not(Collection<String> values) {
+            super(values);
+        }
+    }
+
+    private static final Set<String> FILTER_NEGATION = Set.of("nije", "nisu", "ne", "osim", "van", "izuzev", "not", "except");
+
     private static boolean passesFilters(List<String> row, Map<Integer, Set<String>> filters) {
         for (Map.Entry<Integer, Set<String>> f : filters.entrySet()) {
             String v = f.getKey() < row.size() ? row.get(f.getKey()) : "";
-            if (!f.getValue().contains(v)) {
+            if (f.getValue().contains(v) == f.getValue() instanceof Not) {
                 return false;
             }
         }
@@ -1934,7 +1956,7 @@ final class Analytics {
             return "";
         }
         List<String> parts = new ArrayList<>();
-        filters.forEach((c, v) -> parts.add(info.headers.get(c) + " = " + String.join(" ili ", v)));
+        filters.forEach((c, v) -> parts.add(info.headers.get(c) + (v instanceof Not ? " ≠ " : " = ") + String.join(" ili ", v)));
         return " (" + String.join(", ", parts) + ")";
     }
 

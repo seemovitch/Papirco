@@ -125,7 +125,7 @@ public final class TemplateEditorWindow {
         scroll.getStyleClass().add("chat-scroll");
 
         Scene scene = new Scene(scroll, 820, 640);
-        scene.getStylesheets().add(getClass().getResource("/ui/app.css").toExternalForm());
+        Theme.apply(scene);
         stage.setScene(scene);
 
         // docxPane/pdfPane vidljivost se menja na osnovu sourceKind nakon otvaranja fajla
@@ -256,7 +256,7 @@ public final class TemplateEditorWindow {
             Label row = new Label(mark + prefix + shorten(b.text()));
             row.getStyleClass().add("history-item");
             if (configured) {
-                row.setStyle("-fx-text-fill: #7fd17f;");
+                row.setStyle("-fx-text-fill: #2f7a3e;");
             }
             row.setOnMouseClicked(e -> selectBlockForTest(index));
             blockListBox.getChildren().add(row);
